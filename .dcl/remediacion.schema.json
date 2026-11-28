@@ -1,0 +1,101 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Registro de ciclo de remediación de DCL OS",
+  "description": "Una línea JSONL dcl.remediacion/1 en .dcl/remediaciones/. Contrato local, separado de eventos y etapas.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "ts",
+    "proyecto",
+    "tarea",
+    "ciclo",
+    "accion",
+    "rol",
+    "herramienta",
+    "modelo",
+    "esfuerzo",
+    "sesion",
+    "resultado",
+    "commit",
+    "ref_evidencia",
+    "fuente"
+  ],
+  "properties": {
+    "schema": { "const": "dcl.remediacion/1" },
+    "ts": {
+      "type": "string",
+      "maxLength": 40,
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})$"
+    },
+    "proyecto": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^(?!.*[A-Za-z0-9_-]{32,})[a-z0-9][a-z0-9._-]*$"
+    },
+    "tarea": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^(?!.*[A-Za-z0-9_-]{32,})[A-Za-z0-9][A-Za-z0-9._-]*$"
+    },
+    "ciclo": { "type": "string", "pattern": "^[0-9a-f]{16}$" },
+    "accion": { "enum": ["apertura", "correccion", "commit", "cierre"] },
+    "rol": {
+      "enum": [
+        "arquitecto",
+        "constructor",
+        "director-estrategico",
+        "mantenedor",
+        "planificador",
+        "qa",
+        "validador"
+      ]
+    },
+    "herramienta": { "enum": ["codex", "claude", "antigravity"] },
+    "modelo": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^(?!.*[A-Za-z0-9_-]{32,})[A-Za-z0-9][A-Za-z0-9._ -]*$"
+    },
+    "esfuerzo": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^(?!.*[A-Za-z0-9_-]{32,})[A-Za-z0-9][A-Za-z0-9._ -]*$"
+    },
+    "sesion": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 32,
+      "pattern": "^(-|[0-9a-f]{8,32})$"
+    },
+    "resultado": {
+      "enum": [
+        "completado",
+        "parcial",
+        "bloqueado",
+        "fallido",
+        "aprobada",
+        "rechazada",
+        "escalar",
+        "n/a"
+      ]
+    },
+    "commit": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 40,
+      "pattern": "^(-|[0-9a-f]{7,40})$"
+    },
+    "ref_evidencia": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200,
+      "pattern": "^(-|(?!(.*/)?\\.\\.(/|$))(?!.*[A-Za-z0-9]{32,})(?!.*[A-Za-z0-9_-]{49,})(?!(.*[/._-])?(sk|pk|rk|ghp|gho|ghu|ghs|ghr|github_pat|xox[abprs])[-_])(?!(.*[/._-])?(AKIA|AIza)[A-Za-z0-9])[A-Za-z0-9_.][A-Za-z0-9._/-]*)$"
+    },
+    "fuente": { "enum": ["declarada", "observada"] }
+  }
+}

@@ -53,3 +53,7 @@ docs/media/
 .env
 .env.*
 !.env.example
+/.dcl/eventos/
+/.dcl/etapas/
+/.dcl/qa-reservas/
+/.dcl/qa-locks/
