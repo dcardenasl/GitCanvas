@@ -12,6 +12,8 @@
   "noNotes": "No release notes were provided.",
   "openExternalLink": "Open in browser: {{url}}",
   "openLinkFailed": "Could not open this link in your browser.",
+  "htmlNotShown": "This Markdown contains HTML that is not shown; view the source instead.",
+  "imageWithoutAlt": "Image",
   "availabilityTitle": "Tag availability",
   "unavailable": "This release is no longer in the current list.",
   "availableLocally": "Available locally",

@@ -1,11 +1,8 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
+import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 
 import type { FetchTagOutcome, ReleaseAssetInfoIpc } from "../../bindings";
-import { openExternalUrl } from "../../lib/ipc";
 import {
   discardPendingReleaseAction,
   releaseQueryKey,
@@ -24,7 +21,7 @@ import { invalidateLive } from "../../state/queryKeys";
 import { errorKind } from "../../lib/errors";
 import { ErrorMessage } from "../ErrorMessage";
 import { ReleaseAccessForm } from "./ReleaseAccessForm";
-import { resolveMarkdownLink } from "./markdownLinks";
+import { SafeMarkdown } from "../Markdown";
 import {
   formatReleaseDate,
   latestStableReleaseId,
@@ -64,61 +61,6 @@ function focusReleaseRow(releaseId: string): void {
   if (typeof window.requestAnimationFrame === "function")
     window.requestAnimationFrame(focus);
   else window.setTimeout(focus, 0);
-}
-
-function ReleaseNoteLink({
-  href,
-  releaseUrl,
-  children,
-  onError,
-}: {
-  readonly href: string | undefined;
-  readonly releaseUrl: string | null;
-  readonly children: ReactNode;
-  readonly onError: (error: unknown) => void;
-}) {
-  const { t } = useTranslation("releases");
-  const target = resolveMarkdownLink(href, releaseUrl);
-  const [opening, setOpening] = useState(false);
-
-  if (target === null)
-    return (
-      <span className="release-detail__link-text">
-        {children}
-        {href !== undefined && href !== children && (
-          <code className="release-detail__link-destination">{href}</code>
-        )}
-      </span>
-    );
-
-  return (
-    <span className="release-detail__link-group">
-      <button
-        className="release-detail__link"
-        type="button"
-        aria-label={t("openExternalLink", { url: target })}
-        aria-busy={opening}
-        disabled={opening}
-        onClick={() => {
-          onError(null);
-          setOpening(true);
-          void openExternalUrl(target)
-            .then(() => {
-              setOpening(false);
-            })
-            .catch((error: unknown) => {
-              onError(error);
-              setOpening(false);
-            });
-        }}
-      >
-        {children}
-      </button>
-      {target !== children && (
-        <code className="release-detail__link-destination">{target}</code>
-      )}
-    </span>
-  );
 }
 
 /** Central reader for one published GitHub release and its downloadable assets. */
@@ -374,26 +316,13 @@ export function ReleaseDetailView({
             {release.notes === "" ? (
               <p className="tags-releases-panel__notice">{t("noNotes")}</p>
             ) : (
-              <div className="release-detail__notes" dir="auto">
-                <ReactMarkdown
-                  remarkPlugins={[remarkGfm]}
-                  urlTransform={(url) => url}
-                  components={{
-                    a: ({ href, children }) => (
-                      <ReleaseNoteLink
-                        href={href}
-                        releaseUrl={release.html_url}
-                        onError={setLinkError}
-                      >
-                        {children}
-                      </ReleaseNoteLink>
-                    ),
-                    img: () => null,
-                  }}
-                >
-                  {release.notes}
-                </ReactMarkdown>
-              </div>
+              <SafeMarkdown
+                className="release-detail__notes"
+                markdown={release.notes}
+                policy="release-github"
+                releaseUrl={release.html_url}
+                onError={setLinkError}
+              />
             )}
             {linkError !== null && (
               <div className="release-detail__link-error" role="alert">

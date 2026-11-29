@@ -12,6 +12,8 @@
   "noNotes": "Este release no incluye notas.",
   "openExternalLink": "Abrir en el navegador: {{url}}",
   "openLinkFailed": "No se pudo abrir este enlace en el navegador.",
+  "htmlNotShown": "Este Markdown contiene HTML que no se muestra; consulta el código fuente.",
+  "imageWithoutAlt": "Imagen",
   "availabilityTitle": "Disponibilidad de la etiqueta",
   "unavailable": "Este release ya no está en la lista actual.",
   "availableLocally": "Disponible en el repositorio local",
