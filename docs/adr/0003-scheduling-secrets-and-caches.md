@@ -4,6 +4,8 @@
 
 Accepted
 
+The credential callback scope is partially superseded by proposed ADR 0016 for v0.10; other decisions remain in force. See [ADR 0016](0016-provider-capabilities-credentials-and-caches.md).
+
 ## Decision
 
 **Scheduling.** Blocking git work is admitted through two gates, one for reads

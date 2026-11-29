@@ -5,11 +5,7 @@
 > [`ARCHIVES.md`](ARCHIVES.md). Secuencia de versiones:
 > [roadmap](ROADMAP.md).
 
-**Estado al 2026-11-23:** v0.4–v0.8 publicadas; v0.9.0 preparada documentalmente en la PR #24, aún abierta y sin tag remoto ni GitHub Release. El Validador rechazó el cierre documental por desviación de secuencia y registros ADR/CR-17; los hallazgos y la aceptación de David de conservar la secuencia actual están en `docs/verification/v0.9.md`. La cola CR-0–CR-17 está archivada; la verificación y los límites restantes están
-en `ARCHIVES.md`. Siguen abiertos los gates de lector, diálogos/plataformas y las pruebas
-complementarias de CR-17. Próximo trabajo: planificar v0.10, múltiples proveedores,
-conservando el orden aprobado. Crear commits permanece al final de la secuencia (objetivo
-v0.13). El roadmap vigente prevalece sobre asignaciones de versiones de planes anteriores.
+**Estado al 2026-11-29:** v0.4–v0.9.0 publicadas. La PR #24 se fusionó y el tag/GitHub Release v0.9.0 se publicó el 2026-11-23. El Validador rechazó el cierre documental por desviación de secuencia y registros ADR/CR-17; los hallazgos y la aceptación de David de conservar la secuencia actual están en `docs/verification/v0.9.md`. La cola CR-0–CR-17 está archivada; la verificación y los límites restantes están en `ARCHIVES.md`. Siguen abiertos los gates de lector, diálogos/plataformas y las comprobaciones complementarias de CR-17. v0.10 está en curso; el plan cuenta con aprobación de David y del Arquitecto. MV-G3 condiciona proveedores, no Markdown. Crear commits permanece al final de la secuencia (objetivo v0.13). El roadmap vigente prevalece sobre asignaciones de versiones de planes anteriores.
 
 **Estado de trabajo:** rama `dev`. Se preservan sin seguimiento `docs/audits/evidence/`,
 `docs/media/`, `install-backups/` y `tools/demo/record-v05*`; no agregarlos a commits. No
@@ -17,7 +13,35 @@ crear tags ni publicar como parte de la implementación; los bumps son del flujo
 
 ## Siguiente paso
 
-Planificar v0.10, múltiples proveedores, manteniendo el orden aprobado del roadmap. La PR #24 de v0.9.0 permanece abierta; detenerse antes del merge para la aprobación de David. No hay tag remoto ni GitHub Release. Los gates abiertos permanecen aquí y en Known limitations.
+Plan v0.10 aprobado por David y el Arquitecto ([plan](docs/plan/2026-11-29-v0.10-implementacion.md)). MV-0 cierra la planificación; sigue MV-1 para confirmar el contrato de GitLab. MV-G1 está resuelto sin imágenes; MV-G2 excluye PAT GitLab de pull/push/clone. MV-G3 bloquea solo la implementación de proveedores. La PR #24 fue fusionada; v0.9.0 tiene tag y GitHub Release publicados. Los gates externos sin verificar permanecen aquí y en Known limitations.
+
+## Cola activa
+
+### v0.10: Múltiples proveedores y vista previa Markdown
+
+[Plan](docs/plan/2026-11-29-v0.10-implementacion.md) · [ADR 0016](docs/adr/0016-provider-capabilities-credentials-and-caches.md) ·
+[ADR 0017](docs/adr/0017-safe-markdown-preview.md) ·
+[Roadmap](ROADMAP.md#registro-de-cambios-de-alcance). Plan aprobado; cola activa. Orden de ejecución: MV-0, MV-1, Markdown (MV-12–MV-15), proveedores
+(MV-2–MV-11), cierre (MV-16, MV-17).
+
+- [x] **MV-0: Plan, ADR, roadmap y cola.** [Plan](docs/plan/2026-11-29-v0.10-implementacion.md#mv-0-plan-adr-roadmap-y-cola). Plan v0.10 aprobado, ADR 0016 y 0017 aceptados, registro y fila del roadmap, esta cola. Sin código. Depende de nada. → `docs(plan): approve v0.10 implementation plan [MV-0]`
+- [ ] **MV-1: Confirmar el contrato documental de GitLab.** [Plan](docs/plan/2026-11-29-v0.10-implementacion.md#mv-1-confirmar-el-contrato-documental-de-gitlab). Casos MV-G3. Depende de MV-0. → `docs(plan): confirm the gitlab api contract for v0.10`
+- [ ] **MV-12: Interfaz: renderer Markdown seguro compartido.** [Plan](docs/plan/2026-11-29-v0.10-implementacion.md#mv-12-interfaz-renderer-markdown-seguro-compartido). Casos 42–47, 49, 50. Depende de MV-0 y MV-G1 (resuelto). → `refactor(ui): share a safe markdown renderer`
+- [ ] **MV-13: Núcleo e IPC: lado anterior de cambios locales.** [Plan](docs/plan/2026-11-29-v0.10-implementacion.md#mv-13-núcleo-e-ipc-lado-anterior-de-cambios-locales). Casos 39, 41, 57, 58. Depende de MV-0. → `feat(core): read the previous side of local text changes`
+- [ ] **MV-14: Interfaz: vista previa en commit e historial.** [Plan](docs/plan/2026-11-29-v0.10-implementacion.md#mv-14-interfaz-vista-previa-en-commit-e-historial). Casos 34–38, 48, 59. Depende de MV-12. → `feat(ui): preview markdown in commits and file history`
+- [ ] **MV-15: Interfaz: vista previa en cambios locales y stash.** [Plan](docs/plan/2026-11-29-v0.10-implementacion.md#mv-15-interfaz-vista-previa-en-cambios-locales-y-stash). Casos 39–41, 57, 58. Depende de MV-13, MV-14. → `feat(ui): preview markdown in local changes and stash`
+- [ ] **MV-2: Núcleo: host y fuente GitLab.** [Plan](docs/plan/2026-11-29-v0.10-implementacion.md#mv-2-núcleo-host-y-fuente-gitlab). Casos 1–5. Depende de MV-1. → `feat(core): detect gitlab.com release sources`
+- [ ] **MV-3: Núcleo: credenciales por proveedor y callback por alcance.** [Plan](docs/plan/2026-11-29-v0.10-implementacion.md#mv-3-núcleo-credenciales-por-proveedor-y-callback-por-alcance). Casos 6–12. Depende de MV-2 y MV-G2 (resuelto). → `feat(core): isolate provider credentials by host`
+- [ ] **MV-4: Núcleo: cliente REST GitLab acotado.** [Plan](docs/plan/2026-11-29-v0.10-implementacion.md#mv-4-núcleo-cliente-rest-gitlab-acotado). Casos 8, 14–17. Depende de MV-3. → `feat(core): add a bounded gitlab rest client`
+- [ ] **MV-5: Núcleo: capacidades y contrato común de releases.** [Plan](docs/plan/2026-11-29-v0.10-implementacion.md#mv-5-núcleo-capacidades-y-contrato-común-de-releases). Casos 18–20, 25, 31. Depende de MV-4. → `refactor(core): describe release providers by capability`
+- [ ] **MV-6: Núcleo: releases y tags de GitLab.** [Plan](docs/plan/2026-11-29-v0.10-implementacion.md#mv-6-núcleo-releases-y-tags-de-gitlab). Casos 13, 18, 19, 24, 32, 52. Depende de MV-5. → `feat(core): list gitlab releases and tags`
+- [ ] **MV-7: Núcleo: caché de releases por proveedor.** [Plan](docs/plan/2026-11-29-v0.10-implementacion.md#mv-7-núcleo-caché-de-releases-por-proveedor). Casos 21–23, 53, 60. Depende de MV-6. → `feat(core): cache gitlab releases separately`
+- [ ] **MV-8: Núcleo: adjuntos y descargas GitLab.** [Plan](docs/plan/2026-11-29-v0.10-implementacion.md#mv-8-núcleo-adjuntos-y-descargas-gitlab). Casos 26–30, 52, 54–56. Depende de MV-6. → `feat(core): download gitlab release assets`
+- [ ] **MV-9: IPC y bindings de proveedor y cuentas.** [Plan](docs/plan/2026-11-29-v0.10-implementacion.md#mv-9-ipc-y-bindings-de-proveedor-y-cuentas). Casos 9, 16, 52. Depende de MV-7, MV-8. → `feat(ipc): expose provider accounts and capabilities`
+- [ ] **MV-10: Interfaz: cuentas por proveedor y acceso.** [Plan](docs/plan/2026-11-29-v0.10-implementacion.md#mv-10-interfaz-cuentas-por-proveedor-y-acceso). Casos 6, 7, 16, 33. Depende de MV-9. → `feat(ui): manage one github and one gitlab account`
+- [ ] **MV-11: Interfaz: releases GitLab por capacidades.** [Plan](docs/plan/2026-11-29-v0.10-implementacion.md#mv-11-interfaz-releases-gitlab-por-capacidades). Casos 20, 24, 25, 28, 31, 50. Depende de MV-10, MV-12. → `feat(ui): show gitlab releases by provider capability`
+- [ ] **MV-16: Accesibilidad, i18n y E2E.** [Plan](docs/plan/2026-11-29-v0.10-implementacion.md#mv-16-accesibilidad-i18n-y-e2e). Casos 33, 51 y recorridos. Depende de MV-11, MV-15. → `test(e2e): cover gitlab releases and markdown preview`
+- [ ] **MV-17: Verificación final y documentación.** [Plan](docs/plan/2026-11-29-v0.10-implementacion.md#mv-17-verificación-final-y-documentación). Casos todos. Depende de MV-16. → `docs(verification): record v0.10 verification`
 
 ## Gates abiertos y seguimiento histórico
 
@@ -34,10 +58,9 @@ bloquean el desarrollo de v0.9.
       Evidencia macOS: [`seguimiento ARM64`](docs/verification/v0.9-macos-arm64-followup.md).
 - [ ] **V09-VERIFY-CR17-LIVE-GITHUB — Smoke de la release publicada.**
       **Pendiente, sin evidencia:** La app 0.9.0 ya consultó GitHub real y abrió notas/Full Changelog de v0.8.0; también
-      descargó un asset y comprobó su SHA-256. Falta repetir la consulta desde la app contra
-      la release v0.9.0 publicada, comprobar el chip estable, sus notas/adjuntos y verificar
-      el SHA-256 de un asset. La release aún no está publicada, así que este gate no puede
-      cerrarse antes del workflow posterior al merge.
+      descargó un asset y comprobó su SHA-256. Tras publicar v0.9.0, falta repetir la consulta
+      desde la app contra esa release, comprobar el chip estable, sus notas/adjuntos y verificar
+      el SHA-256 de un asset. El gate sigue abierto hasta contar con ese smoke test.
 - [ ] **V09-VERIFY-CR17-UIR05-RESTART — Persistencia tras reinicio de la app.**
       **Pendiente, sin evidencia:** Cerrar y reabrir la app instalada después de plegar Autores y Releases en una raíz;
       confirmar que cada preferencia se restaure solo para esa raíz y que la selección del

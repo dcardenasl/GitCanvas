@@ -8,8 +8,8 @@
 | | |
 |---|---|
 | Estrategia aprobada | 2026-10-19, por David |
-| Última revisión | 2026-11-23 (preparación de release v0.9.0) |
-| Próxima entrega | v0.10 — múltiples proveedores |
+| Última revisión | 2026-11-29 (plan de v0.10) |
+| Próxima entrega | v0.10 — múltiples proveedores y vista previa Markdown |
 
 Este documento planifica: las funcionalidades futuras no están implementadas por él.
 
@@ -39,28 +39,30 @@ alcance aquí y mantener TASKS.md como fuente de ejecución. Cada entrega debe q
 | v0.6 | Historial por archivo | Publicada v0.6.0 | Entrada desde inspector/lista de archivos; commits que modificaron el archivo, diff y contenido histórico; seguimiento de renombrados cuando sea determinable, con límites explícitos. |
 | v0.7 | Stash de solo lectura | Publicada v0.7.0 | Listar los stashes en una sección plegable del panel izquierdo (mensaje, rama base, fecha) y ver su diff y contenido sin aplicar, descartar ni crear. Sin escrituras Git. El nodo de stash en el gráfico queda reservado. |
 | v0.8 | Vista de imágenes | Publicada v0.8.0 | Mostrar como imagen los archivos binarios de imagen en todos los visores de archivos (commit, historial por archivo, stash y cambios locales): formatos comunes, SVG sin ejecutar scripts, comparación anterior/guardada, dimensiones y tamaño. Solo lectura, con los presupuestos existentes. Los demás binarios siguen reportándose sin renderizar. |
-| v0.9 | Contribuyentes y releases | Planificada | Candidata v0.9.0 implementada en PR #24 (abierta); merge, tag y publicación pendientes. Identidades con .mailmap, énfasis y navegación por autor; releases de GitHub en una lista compacta y su detalle central con notas y adjuntos, indicador del release estable más reciente, caché sin conexión, recuperación de acceso y descargas explícitas. Las etiquetas Git locales permanecen en Referencias. |
-| v0.10 | Múltiples proveedores | Planificada | Separar Git local de capacidades del proveedor; GitLab como primera ampliación; cuentas/servidores y credenciales aisladas. Bitbucket, Azure DevOps y servidores propios quedan para ampliaciones según necesidad. |
+| v0.9 | Contribuyentes y releases | Publicada v0.9.0 | Identidades con .mailmap, énfasis y navegación por autor; releases de GitHub en una lista compacta y su detalle central con notas y adjuntos, indicador del release estable más reciente, caché sin conexión, recuperación de acceso y descargas explícitas. Las etiquetas Git locales permanecen en Referencias. PR #24 fusionada el 2026-11-23; tag y GitHub Release v0.9.0 publicados. |
+| v0.10 | Múltiples proveedores y vista previa Markdown | Planificada | Excepción aprobada de dos capacidades (ver registro). (A) Separar Git local de capacidades del proveedor; GitLab.com como primera ampliación para repositorios ya abiertos; una cuenta GitHub y una GitLab con credenciales y cachés aislados; releases, tags y descarga de adjuntos de solo lectura donde el API lo soporte. (B) Vista previa Markdown (`.md`/`.markdown`) en commits, historial por archivo, cambios locales y stash, alternando código y render del lado elegido; sin HTML, imágenes ni recursos remotos; solo enlaces HTTPS absolutos con clic. Fuera: GitLab self-managed, varias cuentas, clonar/crear/conectar en GitLab, Bitbucket y Azure DevOps. Plan en [docs/plan](docs/plan/2026-11-29-v0.10-implementacion.md). |
 | v0.11 | Crear y conectar repositorios | Planificada | Inicializar repositorios locales; crear remotos en proveedores compatibles; elegir cuenta/organización, nombre y visibilidad; conectar proyectos existentes y ofrecer primer push explícito. |
 | v0.12 | Escrituras locales seguras: stash y ramas | Planificada | Primero la base común de escrituras (exclusión por directorio Git común, recuperación, deshacer). Después, stash: guardar todos los cambios, aplicar, aplicar y quitar, descartar con deshacer. Luego crear, renombrar y eliminar ramas con protecciones; crear tags y gestionar remotos; fetch explícito y diferencias local/upstream. Ver [registro de alcance](#registro-de-cambios-de-alcance). |
 | v0.13 | Preparar archivos y crear commits | Planificada | Preparar/retirar archivos completos, título/descripción, borradores por proyecto, hooks y firma, recuperación de errores y actualización del gráfico. |
 
-## Última entrega preparada/candidata: v0.9 — contribuyentes y releases
+## Última entrega publicada: v0.9 — contribuyentes y releases
 
-La candidata v0.9.0 implementa identidades/navegación por autor y consulta de releases de GitHub con
-notas Markdown, adjuntos y descarga explícita. La lista compacta abre un lector central;
-Autores/Releases se pliegan por raíz y el estable conocido más reciente recibe un chip.
-El cierre no declara verificados el lector real, el diálogo Linux/Windows, la confirmación de
-sobrescritura ni los gates de CR-17. Contrato y matriz están en el
-[plan v0.9](docs/plan/2026-11-16-v0.9-implementacion.md) y el [complemento CR-17](docs/plan/2026-11-23-v0.9-sidebar-release-inspection.md);
-arquitectura en [ADR 0011](docs/adr/0011-author-identities-and-catalog.md),
+La versión v0.9.0 está publicada en GitHub desde el 2026-11-23. Implementa identidades y
+navegación por autor, consulta de releases de GitHub con notas Markdown y adjuntos, y acciones
+explícitas para traer tags y descargar assets. La PR [#24](https://github.com/dcardenasl/GitCanvas/pull/24)
+se fusionó a `main` el 2026-11-23; el [tag v0.9.0 y GitHub Release](https://github.com/dcardenasl/GitCanvas/releases/tag/v0.9.0)
+están publicados. Contrato y matriz: [plan v0.9](docs/plan/2026-11-16-v0.9-implementacion.md)
+y [complemento CR-17](docs/plan/2026-11-23-v0.9-sidebar-release-inspection.md). Arquitectura:
+[ADR 0011](docs/adr/0011-author-identities-and-catalog.md),
 [ADR 0012](docs/adr/0012-releases-tag-fetch-and-downloads.md),
 [ADR 0013](docs/adr/0013-release-asset-discovery-and-resolution.md) y
-[ADR 0015](docs/adr/0015-release-inspection-view.md); evidencia en
-[verificación v0.9](docs/verification/v0.9.md). La PR [#24](https://github.com/dcardenasl/GitCanvas/pull/24) está abierta. No existe merge, tag remoto v0.9.0 ni GitHub Release; los pasos de merge, tag y publicación siguen pendientes de autorización y del flujo DCL.
-La siguiente entrega conserva el orden aprobado: v0.10, múltiples proveedores. Evidencia
-anterior: [v0.8](docs/verification/v0.8.md), [plan](docs/plan/2026-11-15-v0.8-implementacion.md)
-y [ADR 0010](docs/adr/0010-image-viewing.md).
+[ADR 0015](docs/adr/0015-release-inspection-view.md). La evidencia y los límites pendientes
+están en [verificación v0.9](docs/verification/v0.9.md) y los gates de `TASKS.md`.
+
+La siguiente entrega conserva el orden aprobado: v0.10, múltiples proveedores y vista previa
+Markdown. Evidencia anterior: [v0.8](docs/verification/v0.8.md),
+[plan](docs/plan/2026-11-15-v0.8-implementacion.md) y
+[ADR 0010](docs/adr/0010-image-viewing.md).
 
 ## Entrega de referencia: v0.4 (plan histórico)
 
@@ -153,6 +155,15 @@ independiente del futuro alcance y de la posición del carril.
   lo mismo. Mantener Git local independiente de REST del proveedor. Reutilizar la
   frontera Rust/keychain; no mezclar cuentas, servidores o cachés. El diseño debe
   permitir extensiones, sin implementar todos los proveedores en esta versión.
+  Depende de v0.9: fuente de releases, cliente REST acotado, caché, descargas, `fetch_tag`
+  con cerrojo por directorio común y el lector de notas Markdown (ADR 0012, 0013 y 0015).
+  Solo GitLab.com y una cuenta por proveedor; el token de cada proveedor solo se envía a
+  su host. La vista previa Markdown depende de los cuatro lectores unificados en v0.7–v0.8
+  y de sus presupuestos (ADR 0002); necesita leer el lado anterior de los cambios locales
+  y reutiliza `react-markdown`/`remark-gfm` sin dependencias nuevas. MV-G1 resuelto: sin imágenes en la vista
+  previa. MV-G2 resuelto: sin PAT GitLab en `pull`, `push` ni clonado. Contrato en el
+  [plan v0.10](docs/plan/2026-11-29-v0.10-implementacion.md), ADR 0016 y 0017 (propuestos).
+  v0.11 reutiliza las cuentas y capacidades de v0.10 para crear y conectar repositorios.
 - **v0.11:** creación remota depende de capacidades y permisos del proveedor. Definir
   recuperación ante creación remota exitosa y fallo local posterior, sin reintentos
   que dupliquen repositorios. No ejecutar primer push automáticamente.
@@ -246,12 +257,50 @@ Sin versión ni implementación comprometida:
   en el layout; hoy solo existe el marcador sobre el commit base).
 - Gestión de worktrees: creación y retirada; reconocimiento/navegación ya planificados para v0.5.
 - Acceso a pull requests/merge requests según proveedor.
-- Proveedores adicionales: Bitbucket, Azure DevOps y servidores propios.
+- Proveedores adicionales: Bitbucket, Azure DevOps y servidores propios (incluido GitLab
+  self-managed); varias cuentas por proveedor.
 - Merge, rebase, cherry-pick y resolución de conflictos: requieren planificación
   específica de seguridad y recuperación.
 - Preparación por líneas y amend: posteriores al flujo de commits por archivos.
 
 ## Registro de cambios de alcance
+
+### 2026-11-29 — v0.10: GitLab.com y vista previa Markdown en una sola versión
+
+Pregunta: ¿qué entra en v0.10 y se puede añadir la vista previa Markdown de archivos, que no
+figuraba en el roadmap, sin crear otra versión?
+
+Decisión: **v0.10 agrupa dos capacidades, como excepción explícita al criterio de tamaño
+del protocolo del roadmap** (aprobada por David). (A) Proveedores: GitLab.com para
+repositorios ya abiertos, una cuenta GitHub y una GitLab, listado y detalle de releases,
+tags y descarga de adjuntos donde el API lo soporte, solo lectura. (B) Vista previa Markdown
+en commits, historial por archivo, cambios preparados/no preparados y stash, alternando
+código fuente y render del lado seleccionado, con GFM, `remark-gfm` y `react-markdown`
+existentes. La entrega acota el alcance original de v0.10 («cuentas/servidores») a GitLab.com
+y una cuenta por proveedor.
+
+- **Excepción de tamaño.** El criterio pide una capacidad principal por versión. Se aceptan
+  dos porque son independientes y verificables por separado (partes A y B del plan, con
+  casos propios), y porque comparten el renderer de notas de v0.9: hacerlo seguro una vez
+  sirve a las notas de GitHub y GitLab y a la vista previa.
+- **Por qué ahora.** La vista previa reutiliza los cuatro lectores unificados y sus
+  presupuestos (v0.7–v0.8) y el lector Markdown de releases (v0.9) mientras están frescos.
+  GitLab reutiliza la fuente, el cliente acotado, la caché y las descargas de v0.9. Separar
+  la vista previa en otra versión obligaría a reabrir el mismo renderer dos veces seguidas.
+- **Por qué no antes ni después.** v0.9.0 se publicó el 2026-11-23 y su alcance está cerrado. Después de v0.10 vienen crear/conectar (v0.11) y escrituras (v0.12–v0.13),
+  que no dependen de la vista previa pero sí de las cuentas y capacidades de v0.10.
+- **Riesgo.** Superficie nueva de red y credenciales (segundo token y host), descargas sin
+  tamaño previo y render de contenido no confiable del repositorio. Mitigación: token solo a
+  su host, cachés separadas, redirecciones a hosts listados, sin HTML ni imágenes ni recursos
+  remotos, enlaces solo HTTPS absolutos con clic y apertura nativa, límites de lectura
+  existentes. Ejecución: la vista previa (lectura local) antes que GitLab (red).
+- **Fuera de alcance.** GitLab self-managed y otros servidores; varias cuentas por proveedor;
+  clonar, crear o conectar repositorios GitLab; Bitbucket y Azure DevOps; merge requests;
+  escribir releases, tags remotos o adjuntos; remotos SSH; Markdown específico de GitLab;
+  editar Markdown; HTML crudo, imágenes embebidas y recursos remotos. Decisiones confirmadas:
+  sin imágenes Markdown (MV-G1) y sin PAT GitLab en `pull`, `push` ni clonado (MV-G2).
+  MV-G3 mantiene pendiente confirmar el contrato documental preciso de GitLab.
+- **Renumeración.** Ninguna. El orden de versiones no cambia y no hay bumps de manifiestos.
 
 ### 2026-11-23 — Releases compactos con inspección central
 
