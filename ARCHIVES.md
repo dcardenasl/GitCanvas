@@ -8,7 +8,7 @@
 
 > Se regenera al archivar una versión; ver el [protocolo de trabajo](docs/protocolo-trabajo.md#2-archivesmd-lo-completado-con-su-evidencia).
 
-- [v0.9 — Contribuyentes y releases (CR-0–CR-17; candidata v0.9.0)](#v09--contribuyentes-y-releases-cr-0cr-17-candidata-v090)
+- [v0.9 — Contribuyentes y releases (CR-0–CR-17; publicada como v0.9.0)](#v09--contribuyentes-y-releases-cr-0cr-17-publicada-como-v090)
 - [Gates externos cerrados (2026-11-16)](#gates-externos-cerrados-2026-11-16)
 - [Colas cerradas movidas desde TASKS.md (2026-11-15)](#colas-cerradas-movidas-desde-tasksmd-2026-11-15)
   - [v0.8 — Vista de imágenes (IMG-0–IMG-8; publicada como v0.8.0)](#v08--vista-de-imágenes-img-0img-8-publicada-como-v080)
@@ -34,7 +34,7 @@
 - [✅ Fase I18N — Internacionalización (6/6)](#-fase-i18n--internacionalización-66)
 - [✅ Auditoría posterior a v0.2.0 (8/8)](#-auditoría-posterior-a-v020-88)
 
-### v0.9 — Contribuyentes y releases (CR-0–CR-17; candidata v0.9.0)
+### v0.9 — Contribuyentes y releases (CR-0–CR-17; publicada como v0.9.0)
 
 Plan: [v0.9](docs/plan/2026-11-16-v0.9-implementacion.md) y [complemento CR-17](docs/plan/2026-11-23-v0.9-sidebar-release-inspection.md).
 Arquitectura: [ADR 0011](docs/adr/0011-author-identities-and-catalog.md), [0012](docs/adr/0012-releases-tag-fetch-and-downloads.md), [0013](docs/adr/0013-release-asset-discovery-and-resolution.md) y [0015](docs/adr/0015-release-inspection-view.md).
