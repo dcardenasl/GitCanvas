@@ -5,22 +5,8 @@
   "type": "object",
   "additionalProperties": false,
   "required": [
-    "schema",
-    "ts",
-    "proyecto",
-    "version",
-    "tarea",
-    "etapa",
-    "rol",
-    "herramienta",
-    "modelo",
-    "esfuerzo",
-    "sesion",
-    "intento",
-    "resultado",
-    "commit",
-    "ref_evidencia",
-    "fuente"
+    "schema", "ts", "proyecto", "version", "tarea", "etapa", "rol", "herramienta", "modelo",
+    "esfuerzo", "sesion", "intento", "resultado", "commit", "ref_evidencia", "fuente"
   ],
   "properties": {
     "schema": { "const": "dcl.etapa/1" },
@@ -51,26 +37,11 @@
       "maxLength": 64,
       "pattern": "^(?!.*[A-Za-z0-9_-]{32,})[A-Za-z0-9][A-Za-z0-9._-]*$"
     },
-    "etapa": {
-      "enum": [
-        "plan",
-        "arquitectura",
-        "implementacion",
-        "qa",
-        "correccion",
-        "validacion",
-        "commit"
-      ]
-    },
+    "etapa": { "enum": ["plan", "arquitectura", "implementacion", "qa", "correccion", "validacion", "commit"] },
     "rol": {
       "enum": [
-        "arquitecto",
-        "constructor",
-        "director-estrategico",
-        "mantenedor",
-        "planificador",
-        "qa",
-        "validador"
+        "arquitecto", "constructor", "director-estrategico", "mantenedor",
+        "planificador", "qa", "validador"
       ]
     },
     "herramienta": { "enum": ["codex", "claude", "antigravity"] },
@@ -103,14 +74,8 @@
     },
     "resultado": {
       "enum": [
-        "completado",
-        "parcial",
-        "bloqueado",
-        "fallido",
-        "aprobada",
-        "rechazada",
-        "escalar",
-        "n/a"
+        "completado", "parcial", "bloqueado", "fallido",
+        "aprobada", "rechazada", "escalar", "n/a"
       ]
     },
     "commit": {
@@ -122,7 +87,7 @@
     },
     "ref_evidencia": {
       "type": "string",
-      "description": "Ruta relativa dentro del repositorio o «-». Sin «..», sin ruta absoluta, sin URL ni correo, sin rachas largas ni prefijos de token conocidos (heurística).",
+      "description": "Ruta relativa dentro del repositorio o «-». Sin «..», sin ruta absoluta, sin URL ni correo, sin rachas largas ni prefijos de token conocidos (heurística; límite declarado en docs/verification/gates-secretos/LIMITE.md).",
       "minLength": 1,
       "maxLength": 200,
       "pattern": "^(-|(?!(.*/)?\\.\\.(/|$))(?!.*[A-Za-z0-9]{32,})(?!.*[A-Za-z0-9_-]{49,})(?!(.*[/._-])?(sk|pk|rk|ghp|gho|ghu|ghs|ghr|github_pat|xox[abprs])[-_])(?!(.*[/._-])?(AKIA|AIza)[A-Za-z0-9])[A-Za-z0-9_.][A-Za-z0-9._/-]*)$"

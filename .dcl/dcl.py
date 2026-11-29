@@ -451,6 +451,53 @@ def release_check(root: Path, cfg: dict, tag: str, skip_git: bool = False) -> Re
     return rep
 
 
+# ------------------------------------------------ archivos gestionados (kit-sync)
+from collections import namedtuple  # noqa: E402  (el kit es un único archivo concatenado)
+
+# Un archivo que el kit instala o actualiza en un proyecto. destino: ruta relativa al proyecto. origen: ruta
+# relativa a kit/ de la que sale el contenido; None si está vacío (los .gitkeep). modo_escritura: reemplazar (el kit
+# lo posee entero), solo_si_existe (solo se actualiza si el proyecto ya lo tiene), clave_config (solo una clave de
+# .dcl/config.json) o solo_alta (lo crea el alta y kit-sync no lo toca). en_alta: lo crea process-init.
+# ejecutable: se escribe con modo 0755. Tupla con nombre: no depende de sys.modules al cargar el kit.
+ArchivoGestionado = namedtuple("ArchivoGestionado", "destino origen modo_escritura en_alta ejecutable", defaults=(True, False))
+
+MODOS_ADOPCION = ("completo", "lite")
+
+
+def archivos_gestionados(kit: Path, perfil: str, modo: str) -> list[ArchivoGestionado]:
+    """Archivos que el kit gestiona para un perfil y un modo de adopción ("completo" o "lite").
+
+    Función pura: solo lee `kit/` y no escribe nada. El orden es el de creación de process-init.
+    Lanza FileNotFoundError si el perfil no existe y ValueError si el modo no es válido.
+    """
+    if modo not in MODOS_ADOPCION:
+        raise ValueError(f"modo de adopción desconocido: {modo}")
+    lite = modo == "lite"
+    prof = load_yaml((kit / "perfiles" / f"{perfil}.yaml").read_text(encoding="utf-8"))
+    docs = ["ROADMAP.md", "TASKS.md", "ARCHIVES.md"] if lite else ["ROADMAP.md", "TASKS.md", "ARCHIVES.md", "CHANGELOG.md", "CLAUDE.md"]
+    lista = [ArchivoGestionado(name, f"plantillas/{name}", "solo_alta") for name in docs]
+    lista.append(ArchivoGestionado("SNAPSHOT.md", "plantillas/SNAPSHOT.md", "solo_alta"))  # K2-D17
+    if not lite:  # adopción-lite: sin protocolos, hooks ni CI
+        for pf in sorted((kit / "protocolos").glob("*.md")):
+            lista.append(ArchivoGestionado(f"docs/protocols/{pf.name}", f"protocolos/{pf.name}", "solo_si_existe"))
+        for sub in ("plan", "adr", "verification"):
+            lista.append(ArchivoGestionado(f"docs/{sub}/.gitkeep", None, "solo_alta"))
+        for h in prof.get("hooks", []):
+            lista.append(ArchivoGestionado(f".dcl/hooks/{h}", f"hooks/{h}", "solo_si_existe", ejecutable=True))
+        lista.append(ArchivoGestionado(".dcl/install-git-hooks.sh", "hooks/install-git-hooks.sh", "solo_alta", ejecutable=True))
+    lista.append(ArchivoGestionado(".dcl/dcl.py", "dcl.py", "reemplazar", ejecutable=True))
+    for nombre in ("evento", "remediacion"):  # PP-Q09: copias de los contratos de eventos y remediaciones
+        if (kit / "contratos" / f"{nombre}.schema.json").is_file():
+            lista.append(ArchivoGestionado(f".dcl/{nombre}.schema.json", f"contratos/{nombre}.schema.json", "reemplazar"))
+    if (kit / "contratos" / "etapa.schema.json").is_file():  # el alta aún no lo instala: lo hace kit-sync
+        lista.append(ArchivoGestionado(".dcl/etapa.schema.json", "contratos/etapa.schema.json", "reemplazar", en_alta=False))
+    lista.append(ArchivoGestionado(".dcl/config.json", f"perfiles/{perfil}.yaml", "clave_config"))
+    for wf in ([] if lite else prof.get("workflows", [])):
+        if (kit / "workflows" / perfil / wf).exists():
+            lista.append(ArchivoGestionado(f".github/workflows/{wf}", f"workflows/{perfil}/{wf}", "solo_alta"))
+    return lista
+
+
 # --------------------------------------------------------------- process-init
 def process_init(kit: Path, profile_name: str, target: Path, project: str, today: str, hooks: bool = True, protocols: bool = True, lite: bool = False):
     if lite:  # adopción-lite: solo documentos de estado y configuración; sin hooks, protocolos, CI ni CLAUDE.md
@@ -484,33 +531,24 @@ def process_init(kit: Path, profile_name: str, target: Path, project: str, today
             text = text.replace(k, v)
         return text
 
-    docs = ["ROADMAP.md", "TASKS.md", "ARCHIVES.md"] if lite else ["ROADMAP.md", "TASKS.md", "ARCHIVES.md", "CHANGELOG.md", "CLAUDE.md"]
-    for name in docs:
-        put(name, render(read(kit / "plantillas" / name)))
-    put("SNAPSHOT.md", render(read(kit / "plantillas" / "SNAPSHOT.md")))  # K2-D17
-    if protocols:  # --no-protocols: el proyecto ya tiene sus propios protocolos de trabajo
-        for pf in sorted((kit / "protocolos").glob("*.md")):
-            put(f"docs/protocols/{pf.name}", read(pf))
-    for sub in (() if lite else ("plan", "adr", "verification")):
-        put(f"docs/{sub}/.gitkeep", "")
-    if hooks:  # --no-hooks: el proyecto ya gestiona sus propios hooks y no se instalan los del kit
-        for h in prof.get("hooks", []):
-            put(f".dcl/hooks/{h}", read(kit / "hooks" / h), 0o755)
-        put(".dcl/install-git-hooks.sh", read(kit / "hooks" / "install-git-hooks.sh"), 0o755)
-    put(".dcl/dcl.py", read(kit / "dcl.py"), 0o755)
-    schema_evento = kit / "contratos" / "evento.schema.json"  # PP-Q09: copia del contrato de eventos
-    if schema_evento.is_file():
-        put(".dcl/evento.schema.json", read(schema_evento))
-    schema_remediacion = kit / "contratos" / "remediacion.schema.json"
-    if schema_remediacion.is_file():
-        put(".dcl/remediacion.schema.json", read(schema_remediacion))
-    cfg = {k: prof[k] for k in ("nombre", "doc_check", "manifiestos", "comandos", "changelog", "readme_latest") if k in prof}
-    cfg["kit_version"] = (kit / "VERSION").read_text(encoding="utf-8").strip()  # K2-D18
-    put(".dcl/config.json", json.dumps(cfg, indent=2, ensure_ascii=False) + "\n")
-    for wf in ([] if lite else prof.get("workflows", [])):
-        src = kit / "workflows" / profile_name / wf
-        if src.exists():
-            put(f".github/workflows/{wf}", read(src))
+    def contenido(a: ArchivoGestionado) -> str:
+        if a.destino == ".dcl/config.json":
+            cfg = {k: prof[k] for k in ("nombre", "doc_check", "manifiestos", "comandos", "changelog", "readme_latest") if k in prof}
+            cfg["kit_version"] = (kit / "VERSION").read_text(encoding="utf-8").strip()  # K2-D18
+            return json.dumps(cfg, indent=2, ensure_ascii=False) + "\n"
+        if a.origen is None:  # .gitkeep: archivo vacío
+            return ""
+        texto = read(kit / a.origen)
+        return render(texto) if a.origen.startswith("plantillas/") else texto
+
+    for a in archivos_gestionados(kit, profile_name, "lite" if lite else "completo"):
+        if not a.en_alta:  # gestionado por el kit, pero el alta no lo instala (etapa.schema.json)
+            continue
+        if not hooks and (a.destino.startswith(".dcl/hooks/") or a.destino == ".dcl/install-git-hooks.sh"):  # --no-hooks
+            continue
+        if not protocols and a.destino.startswith("docs/protocols/"):  # --no-protocols: el proyecto ya tiene los suyos
+            continue
+        put(a.destino, contenido(a), 0o755 if a.ejecutable else None)
     return created, skipped
 
 

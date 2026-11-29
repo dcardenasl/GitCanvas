@@ -42,19 +42,18 @@ privacidad; nunca se cambia un repositorio privado a público para evitar cargos
 
 1. Pausar PR de release y tags en repositorios privados; no se considera publicada una versión
    porque el código esté listo localmente.
-2. Continuar el trabajo local y determinista de la versión siguiente que ya esté en el roadmap.
-   Mantener cada tarea ligada a su versión objetivo y sus criterios de aceptación.
-3. Al planificar la siguiente versión publicable, agrupar las funcionalidades acordadas que
-   ya estén listas. Si la siguiente versión todavía no tiene alcance aprobado, promover las
-   candidatas mediante el protocolo de roadmap antes de implementarlas.
+2. Registrar el alcance, SHA de referencia y gates de la publicación pendiente. Continuar
+   localmente con el trabajo aprobado. Un bloque adicional puede conservar su propio plan,
+   tareas y criterios, con el número de publicación pendiente de decidir.
+3. Al volver al turno de publicación, aplicar la
+   [regla de agrupación del roadmap](protocolo-roadmap.md#agrupar-trabajo-en-una-publicación).
 4. Si se agotan las candidatas aprobadas, llevar ideas nuevas a Reserva y pedir la decisión de
    David. No ampliar una versión en curso, implementada o publicada por inferencia.
 5. Al renovarse el saldo, ejecutar los gates pendientes en el orden de dependencias. Publicar
    solo tras CI verde, QA, Validador y las compuertas humanas habituales.
 
-La falta de minutos cambia el orden del trabajo y puede hacer que la siguiente publicación
-incluya más funcionalidades previamente aprobadas. No relaja los criterios de aceptación ni
-convierte trabajo sin verificar en release.
+La falta de minutos pausa la publicación. Los criterios de aceptación y gates de release
+siguen vigentes durante la pausa.
 
 ## Reglas para Dependabot
 

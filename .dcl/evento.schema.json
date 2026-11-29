@@ -5,20 +5,8 @@
   "type": "object",
   "additionalProperties": false,
   "required": [
-    "schema",
-    "ts",
-    "proyecto",
-    "sesion",
-    "herramienta",
-    "rol",
-    "modelo",
-    "esfuerzo",
-    "tarea",
-    "intento",
-    "tipo",
-    "resultado",
-    "ref_evidencia",
-    "fuente"
+    "schema", "ts", "proyecto", "sesion", "herramienta", "rol", "modelo",
+    "esfuerzo", "tarea", "intento", "tipo", "resultado", "ref_evidencia", "fuente"
   ],
   "properties": {
     "schema": { "const": "dcl.evento/1" },
@@ -45,13 +33,8 @@
     "herramienta": { "enum": ["codex", "claude", "antigravity"] },
     "rol": {
       "enum": [
-        "arquitecto",
-        "constructor",
-        "director-estrategico",
-        "mantenedor",
-        "planificador",
-        "qa",
-        "validador"
+        "arquitecto", "constructor", "director-estrategico", "mantenedor",
+        "planificador", "qa", "validador"
       ]
     },
     "modelo": {
@@ -83,30 +66,19 @@
     },
     "tipo": {
       "enum": [
-        "sesion_inicio",
-        "tarea_inicio",
-        "latido",
-        "tarea_fin",
-        "revision_fin",
-        "bloqueo",
-        "sesion_fin"
+        "sesion_inicio", "tarea_inicio", "latido", "tarea_fin",
+        "revision_fin", "bloqueo", "sesion_fin"
       ]
     },
     "resultado": {
       "enum": [
-        "completado",
-        "parcial",
-        "bloqueado",
-        "fallido",
-        "aprobada",
-        "rechazada",
-        "escalar",
-        "n/a"
+        "completado", "parcial", "bloqueado", "fallido",
+        "aprobada", "rechazada", "escalar", "n/a"
       ]
     },
     "ref_evidencia": {
       "type": "string",
-      "description": "Ruta relativa dentro del repositorio o «-». Sin «..», sin ruta absoluta, sin URL ni correo, sin rachas largas ni prefijos de token conocidos (heurística).",
+      "description": "Ruta relativa dentro del repositorio o «-». Sin «..», sin ruta absoluta, sin URL ni correo, sin rachas largas ni prefijos de token conocidos (heurística; límite declarado en docs/verification/gates-secretos/LIMITE.md).",
       "minLength": 1,
       "maxLength": 200,
       "pattern": "^(-|(?!(.*/)?\\.\\.(/|$))(?!.*[A-Za-z0-9]{32,})(?!.*[A-Za-z0-9_-]{49,})(?!(.*[/._-])?(sk|pk|rk|ghp|gho|ghu|ghs|ghr|github_pat|xox[abprs])[-_])(?!(.*[/._-])?(AKIA|AIza)[A-Za-z0-9])[A-Za-z0-9_.][A-Za-z0-9._/-]*)$"

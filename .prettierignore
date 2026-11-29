@@ -18,3 +18,4 @@ tools/demo/
 # artifact that should stay exactly as it was authored.
 *.md
 docs/
+.dcl/
