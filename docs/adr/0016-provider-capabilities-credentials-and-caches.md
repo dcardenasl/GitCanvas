@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted — 2026-11-29. Approved by David and the Architect with the [v0.10 implementation plan](../plan/2026-11-29-v0.10-implementacion.md) (decisions MV-D10–D25). MV-G3 remains open and blocks provider implementation until MV-1 confirms the API contract. MV-G2 is resolved: no GitLab PAT for pull, push or cloning. Partially supersedes the credential callback scope of [ADR 0003](0003-scheduling-secrets-and-caches.md), the GitLab download size and redirect rules of [ADR 0012](0012-releases-tag-fetch-and-downloads.md), and the provider-scoped IPC identity rule of [ADR 0013](0013-release-asset-discovery-and-resolution.md). Other decisions, including GitHub cache v1 and download requirements, remain in force.
+Accepted — 2026-11-29. Approved by David and the Architect with the [v0.10 implementation plan](../plan/2026-11-29-v0.10-implementacion.md) (decisions MV-D10–D25). MV-1 confirms the documented API contract; MV-G3 is closed for that contract. No GitLab PAT `api`, `write_repository` or `read_user` scope is needed. Any later proposal to expand PAT permissions or in-app network reach requires a David decision. MV-G2 is resolved: no GitLab PAT for pull, push or cloning. Partially supersedes the credential callback scope of [ADR 0003](0003-scheduling-secrets-and-caches.md), the GitLab download size and redirect rules of [ADR 0012](0012-releases-tag-fetch-and-downloads.md), and the provider-scoped IPC identity rule of [ADR 0013](0013-release-asset-discovery-and-resolution.md). Other decisions, including GitHub cache v1 and download requirements, remain in force.
 
 ## Context
 
@@ -25,7 +25,7 @@ implemented by the GitHub and GitLab clients and selected from `ReleaseSource`; 
 names do not change.
 
 **Sources.** `ReleaseSource` gains `Gitlab { path }`, a project path of 2–20
-validated segments including the project. MV-1 must confirm case sensitivity before choosing normalization; no lowercasing is assumed. Only `https://gitlab.com` exactly is accepted (no userinfo, port or
+validated segments including the project. Preserve project path case; official docs do not define normalization. Encode the full path exactly once as the project `:id` parameter. Only `https://gitlab.com` exactly is accepted (no userinfo, port or
 subdomain), mirroring `is_github_https`. The remote selection rule is unchanged and applies
 across providers. SSH and self-managed hosts answer `unsupported_source`.
 
@@ -34,15 +34,15 @@ provider field feeds the graph, history or references.
 
 **Credentials.** One keychain entry per provider. GitHub keeps its existing service and
 account; GitLab uses `dev.gitcanvas.gitlab` / `personal-access-token`. A token is sent only
-to its provider's exact API host for REST, never placed in a URL, and never returned over IPC. Git credentials are offered only to the exact Git host in their allowed operation scope. The
+to its provider's exact API host for REST, never placed in a URL, and never returned over IPC. GitLab PAT uses `read_api` for REST; `read_repository` is needed only for explicit `fetch_tag` ([PAT scopes](https://docs.gitlab.com/security/tokens/access_token_scopes/)). Never require `api`, `write_repository` or `read_user`; do not call `/user` or expose a username. The UI reports that a credential is saved, and scoped resource requests distinguish invalid token from insufficient scope. Git credentials are offered only to the exact Git host in their allowed operation scope. The
 credential callback takes an operation scope: the GitLab token is offered to `gitlab.com`
 over HTTPS only during `fetch_tag`; `pull`, `push` and cloning keep v0.9 behavior unless
-MV-G2 explicitly excludes those operations. MV-1 must confirm PAT scopes and Git HTTPS credentials: `read_api` covers REST reads, while `fetch_tag` requires `read_repository`; a nonempty username and PAT as password must be verified instead of copying the GitHub callback format. The UI states required permissions and verification behavior. Each credential kind is still offered at most once.
+MV-G2 explicitly excludes those operations. Git HTTPS requires a nonempty username with the PAT as password. Each credential kind is still offered at most once.
 
 **HTTP.** The GitLab client has a fixed base `https://gitlab.com/api/v4` (overridable only
 by tests and the loopback E2E transport of [ADR 0014](0014-native-release-e2e-loopback-transport.md)),
 the same timeouts and response bounds as GitHub, and no redirects for metadata. Downloads
-follow at most five redirects to a provider-specific host list; the token is sent only on the initial GitLab request and never on redirected requests, including redirects to the same host. Asset size is optional only for GitLab: use Content-Length when available, otherwise require free disk space for the entire 1 GiB hard cap, enforced while streaming. GitHub still requires declared size. Same-project asset paths are validated component by component, reject traversal/encoded separators and other projects, and must match the documented release-download or generic-package patterns confirmed by MV-1; unconfirmed patterns stay external links.
+follow at most five redirects; the token is sent only on the initial GitLab request and never on redirected requests, including redirects to the same host. GitHub keeps the fixed v0.9 download host list; GitLab has no host list and relies on the existing strict policy or the external opener. Only an exact same-project permanent release asset path is an in-app candidate. If the destination host cannot pass the existing strict policy, use the external opener. No CDN host list is confirmed; this bounds downloads only and does not block release/tag support or local Markdown. Asset size is optional only for GitLab: use Content-Length when available, otherwise require free disk space for the entire 1 GiB hard cap, enforced while streaming. GitHub still requires declared size. Paths reject traversal/encoded separators and other projects.
 
 **Caches.** Caches are separated by provider. GitHub stays in `releases/` with its v1
 format unchanged, so v0.9 offline data keeps loading. GitLab uses the sibling directory
