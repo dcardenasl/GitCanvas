@@ -136,6 +136,31 @@ dispositivo). Vive en `TASKS.md` como `Vxx-VERIFY` con «**Pendiente, sin eviden
   «no verificado» y dejarlo anotado en el README (Known limitations).
 - Los gates no bloquean el desarrollo de la versión siguiente, pero no se ocultan.
 
+## Ramas de tarea y worktrees
+
+Las tareas independientes pueden ejecutarse en paralelo, respetando el límite de ciclos
+simultáneos del proceso DCL. La paralelización no cambia el ciclo de cierre de cada tarea.
+
+- Cada rama `tarea/<ID>` nace desde `dev`, que contiene integradas todas sus dependencias.
+  No se crea la rama de una tarea dependiente desde la rama o el worktree de su predecesora.
+- Si MV-3 depende de MV-2, MV-3 no empieza hasta que MV-2 tenga QA `PASS`, esté integrada
+  en `dev` y su rama y worktree se hayan retirado. Luego MV-3 nace desde el `dev` actualizado.
+- Una tarea independiente sí puede avanzar mientras otra está en QA, bloqueada o cerrada
+  con límite. La tarea bloqueada no se integra y sus dependientes permanecen detenidas.
+- Un ciclo válido termina en uno de estos estados explícitos: integrada y limpiada tras QA
+  `PASS`, o preservada y detenida con el motivo, la evidencia, los intentos permitidos y sus
+  dependencias bloqueadas. `PARTIAL`, un informe de Constructor o pruebas locales no
+  sustituyen el `PASS` de QA exigido para integrar.
+- Después de integrar una tarea, retirar su worktree y rama antes de crear la rama de una
+  dependiente. Usar el mecanismo de limpieza del proyecto; comprobar que el árbol de tarea
+  esté limpio y conservar sus registros locales antes de retirarlo.
+- No dejar worktrees vacíos o ramas sin commits propios. Si se detecta una rama sobrante,
+  comprobar que no tenga cambios, commits exclusivos ni registros que conservar y limpiarla.
+
+La cola puede mostrar varias tareas abiertas a la vez: eso permite paralelismo. El criterio
+de avance no es cerrar todas las tareas antes de continuar, sino no saltarse dependencias y
+cerrar cada rama integrada antes de iniciar sus sucesoras.
+
 ## Comprobación automática
 
 `src/docs/trabajo.test.ts` falla el build si:

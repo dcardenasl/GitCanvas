@@ -57,6 +57,14 @@ el render SVG. El graph es el núcleo de valor: todo lo demás está subordinado
 - `main` solo cambia por merge de un PR `dev → main`, y ese PR solo lo abre el
   flujo de release.
 - `dev` es permanente: nunca se borra después de un merge.
+- Las tareas independientes pueden correr en paralelo, dentro del límite de ciclos DCL.
+  Cada rama nace de `dev` con sus dependencias ya integradas. Una tarea dependiente no se
+  apila sobre la rama de su predecesora: espera su QA `PASS`, integración y limpieza, y luego
+  nace desde el `dev` actualizado. El protocolo completo está en
+  [`docs/protocolo-trabajo.md`](docs/protocolo-trabajo.md#ramas-de-tarea-y-worktrees).
+- Al integrar, retirar la rama y el worktree de esa tarea antes de crear los de sus
+  dependientes. Si una tarea queda en `PARTIAL` o cerrada con límite, preservarla sin
+  integrar y detener solo sus dependientes; las tareas independientes pueden continuar.
 
 ### Mensajes de commit — reglas del skill `/commit-flow`
 
