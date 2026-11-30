@@ -5,7 +5,7 @@
 > [`ARCHIVES.md`](ARCHIVES.md). Secuencia de versiones:
 > [roadmap](ROADMAP.md).
 
-**Estado al 2026-11-29:** v0.4–v0.9.0 publicadas. La PR #24 se fusionó y el tag/GitHub Release v0.9.0 se publicó el 2026-11-23. El Validador rechazó el cierre documental por desviación de secuencia y registros ADR/CR-17; los hallazgos y la aceptación de David de conservar la secuencia actual están en `docs/verification/v0.9.md`. La cola CR-0–CR-17 está archivada; la verificación y los límites restantes están en `ARCHIVES.md`. Siguen abiertos los gates de lector, diálogos/plataformas y las comprobaciones complementarias de CR-17. v0.10 está en curso; el plan cuenta con aprobación de David y del Arquitecto. MV-G3 condiciona proveedores, no Markdown. Crear commits permanece al final de la secuencia (objetivo v0.13). El roadmap vigente prevalece sobre asignaciones de versiones de planes anteriores.
+**Estado al 2026-11-30:** v0.4–v0.9.0 publicadas. La PR #24 se fusionó y el tag/GitHub Release v0.9.0 se publicó el 2026-11-23. El Validador rechazó el cierre documental por desviación de secuencia y registros ADR/CR-17; los hallazgos y la aceptación de David de conservar la secuencia actual están en `docs/verification/v0.9.md`. La cola CR-0–CR-17 está archivada; la verificación y los límites restantes están en `ARCHIVES.md`. Siguen abiertos los gates de lector, diálogos/plataformas y las comprobaciones complementarias de CR-17. v0.10 está en curso; su plan completo está aprobado por David y el Arquitecto. MV-0, MV-1 y MV-12 están cerradas; MV-13 es la próxima tarea según el orden del plan. MV-G1 y MV-G2 están resueltos; el gate V010-VERIFY-MV1-DOCS queda para el cierre de v0.10. Crear commits permanece al final de la secuencia (objetivo v0.13). El roadmap vigente prevalece sobre asignaciones de versiones de planes anteriores.
 
 **Estado de trabajo:** rama `dev`. Se preservan sin seguimiento `docs/audits/evidence/`,
 `docs/media/`, `install-backups/` y `tools/demo/record-v05*`; no agregarlos a commits. No
@@ -13,7 +13,7 @@ crear tags ni publicar como parte de la implementación; los bumps son del flujo
 
 ## Siguiente paso
 
-Plan v0.10 aprobado por David y el Arquitecto ([plan](docs/plan/2026-11-29-v0.10-implementacion.md)). MV-0 cierra la planificación; sigue MV-1 para confirmar el contrato de GitLab. MV-G1 está resuelto sin imágenes; MV-G2 excluye PAT GitLab de pull/push/clone. MV-G3 bloquea solo la implementación de proveedores. La PR #24 fue fusionada; v0.9.0 tiene tag y GitHub Release publicados. Los gates externos sin verificar permanecen aquí y en Known limitations.
+Plan v0.10 aprobado por David y el Arquitecto ([plan](docs/plan/2026-11-29-v0.10-implementacion.md)). MV-0 y MV-1 cierran la planificación y la confirmación documental del contrato GitLab; MV-12 comparte el renderer Markdown seguro. Sigue MV-13, según el orden del plan. MV-G1 y MV-G2 están resueltos; el gate V010-VERIFY-MV1-DOCS requiere recontrastar las fuentes oficiales antes del cierre de v0.10. La PR #24 fue fusionada; v0.9.0 tiene tag y GitHub Release publicados. Los gates externos sin verificar permanecen aquí y en Known limitations.
 
 ## Cola activa
 

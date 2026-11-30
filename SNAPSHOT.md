@@ -1,15 +1,15 @@
 # GitCanvas: Snapshot
 
-> Actualizado: 2026-11-23 · Lo escribe `cerrar-sesion`; lo lee `abrir-sesion` y `./dcl hoy`.
+> Actualizado: 2026-11-30 · Lo escribe `cerrar-sesion`; lo lee `abrir-sesion` y `./dcl hoy`.
 > Mantenerlo corto: esto no es un registro, es la forma de retomar en frío.
 
 ## Dónde quedé
 
-v0.9.0 está publicada: PR #24 fusionado a `main` (`da54371`), tag anotado `v0.9.0` sobre ese commit y GitHub Release publicado (no draft, no prerelease). `latest.json` declara `darwin-aarch64`, `darwin-x86_64`, `linux-x86_64` y `windows-x86_64`. El job aarch64 se canceló tres veces a los 15 minutos sin pasos registrados; pasó al reintentarlo solo (run `45262501399`, intento 2). `dev` está por delante de `origin/dev` con tres commits que no están en el release: `720dc31` y `20a3df5` (e2e de Linux) y `97748c7` (test de Windows). `97748c7` no tiene CI todavía porque el CI solo corre en PR a `main`. El test `pull_fetches_tags_for_new_commits_but_not_unrelated_remote_tags` fallaba a veces en Windows; ya no reproduce en local (18/18, 15 repeticiones), pero no está validado en Windows.
+v0.9.0 está publicada: PR #24 fusionado a `main` (`da54371`), tag anotado `v0.9.0` sobre ese commit y GitHub Release publicado. `dev` está por delante de `origin/dev`; el árbol de trabajo estaba limpio al iniciar esta sesión. v0.10 está en curso. Su plan carril L, ADR 0016/0017 y cola fueron aprobados por David y el Arquitecto el 2026-11-29. MV-0, MV-1 y MV-12 están marcadas completadas; MV-13 es el siguiente paso del plan.
 
 ## Próximo paso
 
-Domingo: (1) corregir la fila v0.9 de `ROADMAP.md` (sigue como «Planificada» y PR abierta) y decidir con David si el PR `dev → main` se abre ya para validar `97748c7`; (2) planificar v0.10 (múltiples proveedores) con el skill `plan-version`, carril L, y confirmar el alcance con David: GitLab en solo lectura, gitlab.com, una cuenta por proveedor; (3) implementar v0.10 por tareas, con `implement-task` y `commit-flow`, y QA independiente antes del release. Repositorios, cuentas y credenciales ya están delimitados en el roadmap.
+Continuar v0.10 con MV-13, siguiendo `TASKS.md` y `docs/plan/2026-11-29-v0.10-implementacion.md`; despachar los roles con Codex según la instrucción vigente de David. Antes del cierre de v0.10, completar el gate `V010-VERIFY-MV1-DOCS` contrastando las URL y los campos de GitLab con la documentación oficial. Después de MV-13, seguir el orden y dependencias del plan, con QA independiente y evidencia de cada gate.
 
 ## Bloqueos
 
@@ -17,14 +17,13 @@ Domingo: (1) corregir la fila v0.9 de `ROADMAP.md` (sigue como «Planificada» y
 
 ## Decisiones pendientes de David
 
-- ¿Se abre el PR `dev → main` ahora o con la siguiente versión? Recomendación: con la siguiente versión, para no gastar un ciclo de CI solo por el fix.
-- ¿Qué versión sigue, `0.9.1` (parche) o `0.10.0`? Recomendación: `0.9.1` si el alcance es solo estos fixes; `0.10.0` si entran funcionalidades nuevas.
-- ¿Se registra en el radar el riesgo del test flaky de Windows? Recomendación: sí, con dueño y fecha de revisión.
+(ninguna para completar el plan v0.10; el alcance y el orden ya están aprobados.)
 
 ## Verificado y no verificado
 
-- Verificado (salida real): `doc-check` en orden; `release-check v0.9.0 --skip-git` en orden; PR #24 con cinco checks en verde sobre `720dc31` (run `45245942517`, Windows en intento 2); release `v0.9.0` publicado con `latest.json` que incluye `darwin-aarch64`; `cargo test -p gitcanvas-core --test actions` 18/18 y 15/15 repeticiones en macOS; `cargo clippy -D warnings` y `cargo fmt --check` limpios.
-- No verificado: la firma del updater (`TAURI_SIGNING_PRIVATE_KEY` no está disponible en local y no se revisó su uso en el job); instalación y arranque de los instaladores en Linux y Windows; el test flaky en Windows con `97748c7`; el rechazo del validador sobre el cierre documental de v0.9.0 sigue citado en la descripción del PR y no tiene registro de cierre propio.
+- Verificado en esta sesión: `python3 .dcl/dcl.py doc-check` → `doc-check: todo en orden`; el plan v0.10 contiene las siete secciones requeridas, 60 casos de aceptación y 18 tareas; el historial DCL registra Planificador y Arquitecto completados el 2026-11-29. No se repitieron esas etapas para evitar una ejecución duplicada. `TASKS.md` y este snapshot ya apuntan a MV-13.
+- Verificado previamente: PR #24 y release v0.9.0 publicados; las suites documentadas para v0.9 pasaron según `docs/verification/v0.9.md`.
+- No verificado: el contraste vivo de la documentación GitLab (gate `V010-VERIFY-MV1-DOCS`); límites de v0.9 indicados en `docs/verification/v0.9.md`; ninguna suite de implementación se ejecutó en esta sesión.
 
 ## Comandos para retomar
 
@@ -32,7 +31,7 @@ Domingo: (1) corregir la fila v0.9 de `ROADMAP.md` (sigue como «Planificada» y
 git branch --show-current
 git log --oneline -5
 git status -sb
-gh release view v0.9.0 --json isDraft,publishedAt,url
-gh run list --workflow quality.yml --limit 3
 python3 .dcl/dcl.py doc-check
+git status -sb
+sed -n '20,45p' TASKS.md
 ```
