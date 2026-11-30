@@ -6,12 +6,13 @@ pub struct GitLabProjectPath(String);
 
 impl GitLabProjectPath {
     /// Parses a project path with one through twenty safe path segments.
+    #[must_use]
     pub fn parse(path: &str) -> Option<Self> {
         if path.is_empty() || path.len() > 255 || path.contains(['?', '#']) {
             return None;
         }
         let path = path.strip_suffix(".git").unwrap_or(path);
-        if path.ends_with(".atom") {
+        if path.as_bytes().ends_with(b".atom") {
             return None;
         }
         let segments: Vec<_> = path.split('/').collect();
@@ -44,25 +45,36 @@ mod tests {
     fn preserves_case_and_validates_gitlab_path_bounds() {
         let parsed = GitLabProjectPath::parse("Grupo/Sub/Proyecto.git").unwrap();
         assert_eq!(parsed.as_str(), "Grupo/Sub/Proyecto");
+        assert_eq!(
+            GitLabProjectPath::parse("Grupo/Sub/Proyecto.GIT")
+                .unwrap()
+                .as_str(),
+            "Grupo/Sub/Proyecto.GIT"
+        );
+        assert_eq!(
+            GitLabProjectPath::parse("Grupo/Sub/Proyecto.ATOM")
+                .unwrap()
+                .as_str(),
+            "Grupo/Sub/Proyecto.ATOM"
+        );
+        assert!(GitLabProjectPath::parse("a/b.atom").is_none());
+        assert!(GitLabProjectPath::parse("a/b.git.atom").is_none());
+        assert!(GitLabProjectPath::parse("a/b.atom.git").is_none());
+        assert_eq!(
+            GitLabProjectPath::parse("a/b.git.git").unwrap().as_str(),
+            "a/b.git"
+        );
         let twenty = std::iter::repeat_n("a", 20).collect::<Vec<_>>().join("/");
         assert!(GitLabProjectPath::parse(&twenty).is_some());
         for invalid in [
-            "project",
-            "a//b",
-            "a/./b",
-            "a/../b",
-            "a/-b",
-            "a/b.atom",
-            "a/b.git.atom",
-            "a/b/",
-            "a\\b/c",
-            "a/b?x",
-            "a/b#x",
+            "project", "a//b", "a/./b", "a/../b", "a/-b", "a/b/", "a\\b/c", "a/b?x", "a/b#x",
         ] {
             assert!(GitLabProjectPath::parse(invalid).is_none(), "{invalid}");
         }
         let twenty_one = std::iter::repeat_n("a", 21).collect::<Vec<_>>().join("/");
         assert!(GitLabProjectPath::parse(&twenty_one).is_none());
         assert!(GitLabProjectPath::parse(&format!("{}/b", "a".repeat(254))).is_none());
+        assert!(GitLabProjectPath::parse(&format!("{}/b.git", "a".repeat(249))).is_some());
+        assert!(GitLabProjectPath::parse(&format!("{}/b.git", "a".repeat(250))).is_none());
     }
 }
