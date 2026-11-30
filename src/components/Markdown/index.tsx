@@ -48,19 +48,25 @@ function originalDestination(value: string | undefined): string | undefined {
 
 interface MarkdownNode {
   type: string;
+  value?: string;
   children?: MarkdownNode[];
 }
 
 function removeHtml(nodes: MarkdownNode[]): boolean {
   let found = false;
-  for (let index = nodes.length - 1; index >= 0; index -= 1) {
-    const node = nodes[index];
-    if (node === undefined) continue;
-    if (node.type === "html") {
-      found = true;
-      nodes.splice(index, 1);
-    } else if (node.children !== undefined) {
-      found = removeHtml(node.children) || found;
+  const pending = [nodes];
+  while (pending.length > 0) {
+    const siblings = pending.pop();
+    if (siblings === undefined) continue;
+    for (let index = siblings.length - 1; index >= 0; index -= 1) {
+      const node = siblings[index];
+      if (node === undefined) continue;
+      if (node.type === "html") {
+        found = true;
+        siblings.splice(index, 1);
+      } else if (node.children !== undefined) {
+        pending.push(node.children);
+      }
     }
   }
   return found;
@@ -73,6 +79,132 @@ function htmlNoticePlugin(message: string) {
       type: "paragraph",
       children: [{ type: "text", value: message }],
     });
+  };
+}
+
+const MAX_MARKDOWN_NESTING = 64;
+
+function clampPathologicalLines(markdown: string): {
+  readonly text: string;
+  readonly limited: boolean;
+} {
+  let limited = false;
+  const lines = markdown.split("\n");
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index];
+    if (line === undefined) continue;
+    let position = 0;
+    let quotes = 0;
+    while (position < line.length) {
+      const code = line.charCodeAt(position);
+      if (code === 32 || code === 9) {
+        position += 1;
+      } else if (code === 62) {
+        quotes += 1;
+        position += 1;
+        if (quotes === MAX_MARKDOWN_NESTING) {
+          let rest = position;
+          let extra = false;
+          while (rest < line.length) {
+            const nextCode = line.charCodeAt(rest);
+            if (nextCode === 32 || nextCode === 9) {
+              rest += 1;
+            } else if (nextCode === 62) {
+              extra = true;
+              rest += 1;
+            } else {
+              break;
+            }
+          }
+          if (extra) {
+            limited = true;
+            lines[index] = `${line.slice(0, position)} ${line.slice(rest)}`;
+          }
+          break;
+        }
+      } else {
+        break;
+      }
+    }
+  }
+  return { text: limited ? lines.join("\n") : markdown, limited };
+}
+
+function textFromTree(node: MarkdownNode): string {
+  let text = "";
+  const pending = [node];
+  while (pending.length > 0) {
+    const current = pending.pop();
+    if (current === undefined) continue;
+    if (typeof current.value === "string") text += current.value;
+    if (current.children !== undefined) {
+      for (let index = current.children.length - 1; index >= 0; index -= 1) {
+        const child = current.children[index];
+        if (child !== undefined) pending.push(child);
+      }
+    }
+  }
+  return text;
+}
+
+function boundedNestingPlugin(message: string, preLimited = false) {
+  return () => (tree: Root) => {
+    const root = tree as unknown as MarkdownNode;
+    const pending: {
+      node: MarkdownNode;
+      parent: MarkdownNode;
+      depth: number;
+    }[] = [];
+    for (let index = root.children?.length ?? 0; index > 0; index -= 1) {
+      const node = root.children?.[index - 1];
+      if (node !== undefined) pending.push({ node, parent: root, depth: 1 });
+    }
+    let limited = preLimited;
+    while (pending.length > 0) {
+      const entry = pending.pop();
+      if (entry === undefined) continue;
+      const { node, parent, depth } = entry;
+      if (depth >= MAX_MARKDOWN_NESTING && node.children !== undefined) {
+        const value = textFromTree(node);
+        const replacement: MarkdownNode =
+          parent.type === "list"
+            ? {
+                type: "listItem",
+                children: [
+                  { type: "paragraph", children: [{ type: "text", value }] },
+                ],
+              }
+            : parent.type === "paragraph" ||
+                parent.type === "heading" ||
+                parent.type === "emphasis" ||
+                parent.type === "strong" ||
+                parent.type === "delete" ||
+                parent.type === "link"
+              ? { type: "text", value }
+              : { type: "paragraph", children: [{ type: "text", value }] };
+        const siblings = parent.children;
+        if (siblings !== undefined) {
+          const index = siblings.indexOf(node);
+          if (index >= 0) siblings[index] = replacement;
+        }
+        limited = true;
+        continue;
+      }
+      if (node.children !== undefined) {
+        for (let index = node.children.length - 1; index >= 0; index -= 1) {
+          const child = node.children[index];
+          if (child !== undefined) {
+            pending.push({ node: child, parent: node, depth: depth + 1 });
+          }
+        }
+      }
+    }
+    if (limited) {
+      root.children?.unshift({
+        type: "paragraph",
+        children: [{ type: "text", value: message }],
+      });
+    }
   };
 }
 
@@ -157,6 +289,7 @@ export function SafeMarkdown({
   className,
 }: SafeMarkdownProps) {
   const { t } = useTranslation("releases");
+  const clamped = clampPathologicalLines(markdown);
   const components: Components = {
     a: ({ href, children }) => (
       <MarkdownLink
@@ -179,11 +312,15 @@ export function SafeMarkdown({
   return (
     <div className={className} dir="auto">
       <ReactMarkdown
-        remarkPlugins={[remarkGfm, htmlNoticePlugin(t("htmlNotShown"))]}
+        remarkPlugins={[
+          remarkGfm,
+          htmlNoticePlugin(t("htmlNotShown")),
+          boundedNestingPlugin(t("nestingLimited"), clamped.limited),
+        ]}
         urlTransform={transformUrl}
         components={components}
       >
-        {markdown}
+        {clamped.text}
       </ReactMarkdown>
     </div>
   );

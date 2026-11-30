@@ -13,6 +13,7 @@
   "openExternalLink": "Abrir en el navegador: {{url}}",
   "openLinkFailed": "No se pudo abrir este enlace en el navegador.",
   "htmlNotShown": "Este Markdown contiene HTML que no se muestra; consulta el código fuente.",
+  "nestingLimited": "Este Markdown tiene demasiados niveles; el contenido más profundo se muestra como texto.",
   "imageWithoutAlt": "Imagen",
   "availabilityTitle": "Disponibilidad de la etiqueta",
   "unavailable": "Este release ya no está en la lista actual.",

@@ -27,6 +27,8 @@ import { DiffViewer } from "../DiffViewer";
 import { DiffStat } from "../DiffStat/DiffStat";
 import { ErrorMessage } from "../ErrorMessage";
 import { ImageCompare } from "../ImageCompare";
+import { SafeMarkdown } from "../Markdown";
+import { isMarkdownPath } from "../Markdown/isMarkdownPath";
 
 import "./FileDiffView.css";
 
@@ -55,7 +57,7 @@ export type FileDiffViewProps =
       readonly snapshot?: never;
     });
 
-type Mode = "diff" | "file" | "image";
+type Mode = "diff" | "file" | "image" | "preview";
 
 /** One commit or one local file, with an impossible-to-confuse source. */
 export function FileDiffView(props: FileDiffViewProps) {
@@ -66,6 +68,8 @@ export function FileDiffView(props: FileDiffViewProps) {
   const { selectFile, expandFile, openFileHistory } = useNavigationActions();
   const expandPath = useNavigation((navigation) => navigation.expandedFilePath);
   const [wrap, setWrap] = useState(true);
+  const [previewSide, setPreviewSide] = useState<"previous" | "saved">("saved");
+  const [previewCode, setPreviewCode] = useState(false);
   const [choice, setChoice] = useState<{
     key: string;
     mode: Mode;
@@ -202,16 +206,56 @@ export function FileDiffView(props: FileDiffViewProps) {
     (worktreeSavedImageRequest !== null && worktreeSavedImage.isPending);
   const mode: Mode =
     selectedMode ??
-    (isSnapshot
-      ? probeImage
-        ? "image"
-        : "file"
-      : file?.omitted === "Binary" && (imageAvailable || imageProbePending)
-        ? "image"
-        : "diff");
+    (file !== undefined &&
+    !isSnapshot &&
+    !isWorktree &&
+    isMarkdownPath(path) &&
+    file.omitted !== "Binary"
+      ? "preview"
+      : isSnapshot
+        ? probeImage
+          ? "image"
+          : "file"
+        : file?.omitted === "Binary" && (imageAvailable || imageProbePending)
+          ? "image"
+          : "diff");
   // A commit that deleted a file has no content of its own. Its previous version
   // is the file at the first parent, which the whole-file view shows instead.
   const previousCommitId = deleted ? (props.commit?.parents[0] ?? null) : null;
+  const previewPreviousCommitId =
+    props.commit === undefined ? null : (props.commit.parents[0] ?? null);
+  const hasPrevious =
+    file !== undefined &&
+    previewPreviousCommitId !== null &&
+    file.change !== "Added";
+  const hasSaved = file !== undefined && file.change !== "Deleted";
+  const activePreviewSide = hasSaved ? previewSide : "previous";
+  const previewPath =
+    activePreviewSide === "previous" ? (previousPath ?? path) : path;
+  const previewCommitId =
+    activePreviewSide === "previous"
+      ? previewPreviousCommitId
+      : props.commit?.id;
+  const canReadPreviewSide =
+    activePreviewSide === "previous" ? hasPrevious : hasSaved;
+  const markdownPreview = useQuery<FileContent>({
+    queryKey: queryKeys.file(
+      repositoryPath,
+      { kind: "commit", commitId: previewCommitId ?? "none" },
+      previewPath,
+      expanded,
+      undefined,
+    ),
+    enabled:
+      mode === "preview" && canReadPreviewSide && previewCommitId !== null,
+    queryFn: () =>
+      getFileContent(repositoryPath, {
+        commit_id: previewCommitId ?? "",
+        path: previewPath,
+        expand: expanded,
+      }),
+    staleTime: Infinity,
+  });
 
   useEffect(() => {
     if (
@@ -355,6 +399,22 @@ export function FileDiffView(props: FileDiffViewProps) {
                   {t("diff.modeChanges")}
                 </button>
               )}
+              {!isWorktree &&
+                !isSnapshot &&
+                file !== undefined &&
+                isMarkdownPath(path) &&
+                file.omitted !== "Binary" && (
+                  <button
+                    type="button"
+                    className="segmented__option"
+                    aria-pressed={mode === "preview"}
+                    onClick={() => {
+                      setMode("preview");
+                    }}
+                  >
+                    {t("diff.modePreview")}
+                  </button>
+                )}
               <button
                 type="button"
                 className="segmented__option"
@@ -466,6 +526,115 @@ export function FileDiffView(props: FileDiffViewProps) {
               />
             )}
           </>
+        ) : mode === "preview" ? (
+          <div className="file-diff__preview">
+            <div
+              className="segmented"
+              role="group"
+              aria-label={t("diff.previewSideLabel")}
+            >
+              {hasPrevious && (
+                <button
+                  type="button"
+                  className="segmented__option"
+                  aria-pressed={activePreviewSide === "previous"}
+                  onClick={() => {
+                    setPreviewSide("previous");
+                  }}
+                >
+                  {t("diff.previewPrevious")}
+                </button>
+              )}
+              {hasSaved && (
+                <button
+                  type="button"
+                  className="segmented__option"
+                  aria-pressed={activePreviewSide === "saved"}
+                  onClick={() => {
+                    setPreviewSide("saved");
+                  }}
+                >
+                  {t("diff.previewSaved")}
+                </button>
+              )}
+            </div>
+            <div
+              className="segmented"
+              role="group"
+              aria-label={t("diff.previewFormatLabel")}
+            >
+              <button
+                type="button"
+                className="segmented__option"
+                aria-pressed={!previewCode}
+                disabled={
+                  markdownPreview.data !== undefined &&
+                  BigInt(markdownPreview.data.bytes) > 2n * 1024n * 1024n
+                }
+                onClick={() => {
+                  setPreviewCode(false);
+                }}
+              >
+                {t("diff.previewRender")}
+              </button>
+              <button
+                type="button"
+                className="segmented__option"
+                aria-pressed={previewCode}
+                onClick={() => {
+                  setPreviewCode(true);
+                }}
+              >
+                {t("diff.previewCode")}
+              </button>
+            </div>
+            {(markdownPreview.data?.omitted === "TooLarge" ||
+              (markdownPreview.data !== undefined &&
+                BigInt(markdownPreview.data.bytes) > 2n * 1024n * 1024n)) && (
+              <p className="diff-viewer__notice">{t("diff.previewLimit")}</p>
+            )}
+            {markdownPreview.isPending && (
+              <p className="state file-diff__state">{t("diff.readingFile")}</p>
+            )}
+            {markdownPreview.error !== null && (
+              <div className="state file-diff__state" role="alert">
+                <ErrorMessage error={markdownPreview.error} />
+              </div>
+            )}
+            {markdownPreview.data &&
+              (previewCode ? (
+                <WholeFilePreview
+                  content={markdownPreview.data}
+                  path={previewPath}
+                  wrap={wrap}
+                  fetching={markdownPreview.isFetching}
+                  expanded={expanded}
+                  onExpand={() => {
+                    expandFile(path);
+                  }}
+                />
+              ) : markdownPreview.data.text !== null &&
+                markdownPreview.data.omitted !== "Binary" &&
+                BigInt(markdownPreview.data.bytes) <= 2n * 1024n * 1024n ? (
+                <div
+                  role="region"
+                  aria-label={t("diff.previewRegion", {
+                    path: previewPath,
+                    side: t(
+                      activePreviewSide === "previous"
+                        ? "diff.previewPrevious"
+                        : "diff.previewSaved",
+                    ),
+                  })}
+                >
+                  <SafeMarkdown
+                    className="markdown-preview"
+                    markdown={markdownPreview.data.text}
+                    policy="file"
+                  />
+                </div>
+              ) : null)}
+          </div>
         ) : mode === "image" ? (
           <ImageCompare
             path={path}

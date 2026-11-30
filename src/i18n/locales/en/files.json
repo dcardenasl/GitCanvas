@@ -44,7 +44,16 @@
     "tooLarge_one": "File of {{count}} byte, held back so the view does not freeze.",
     "tooLarge_other": "File of {{count, number}} bytes, held back so the view does not freeze.",
     "wrap": "Wrap lines",
-    "wrapHint": "Wrap long lines instead of scrolling them"
+    "wrapHint": "Wrap long lines instead of scrolling them",
+    "previewPrevious": "Previous",
+    "previewSaved": "Saved",
+    "previewFormatLabel": "Markdown preview format",
+    "previewSideLabel": "Markdown preview side",
+    "previewRender": "Render",
+    "previewCode": "Code",
+    "previewLimit": "This file is too large to render. Use Code to view its source.",
+    "modePreview": "Preview",
+    "previewRegion": "Preview of {{path}} ({{side}})"
   },
   "omitted": {
     "binary": "binary",

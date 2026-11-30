@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { performance } from "node:perf_hooks";
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -33,6 +34,35 @@ describe("SafeMarkdown", () => {
     expect(
       screen.getByRole("button", { name: /https:\/\/example.com/ }),
     ).toBeTruthy();
+  });
+
+  it("bounds pathological blockquote nesting near two MiB within the 500 ms render budget", () => {
+    const markdown = `${"> ".repeat(1_048_570)}nested text`;
+    const byteLength = new TextEncoder().encode(markdown).byteLength;
+    expect(byteLength).toBe(2_097_151);
+    expect(byteLength).toBeLessThanOrEqual(2 * 1024 * 1024);
+    const start = performance.now();
+    const { container } = render(
+      <SafeMarkdown markdown={markdown} policy="file" />,
+    );
+    const elapsedMs = performance.now() - start;
+    expect(elapsedMs).toBeLessThanOrEqual(500);
+    expect(container.textContent).toContain("nested text");
+    expect(container.textContent).toContain("demasiados niveles");
+    expect(container.querySelectorAll("blockquote").length).toBeLessThan(64);
+  });
+
+  it("flattens AST structures that exceed the nesting limit", () => {
+    const nestedLists = Array.from(
+      { length: 40 },
+      (_, index) => `${"  ".repeat(index)}- level ${String(index)}`,
+    ).join("\n");
+    const { container } = render(
+      <SafeMarkdown markdown={`${nestedLists}\n  - deep`} policy="file" />,
+    );
+    expect(container.textContent).toContain("deep");
+    expect(container.textContent).toContain("demasiados niveles");
+    expect(container.querySelectorAll("ul").length).toBeLessThan(64);
   });
 
   it("keeps HTML inert and reports HTML nodes present in react-markdown 10", () => {

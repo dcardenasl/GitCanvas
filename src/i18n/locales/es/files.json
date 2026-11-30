@@ -47,7 +47,16 @@
     "tooLarge_one": "Archivo de {{count}} byte, retenido para no bloquear la vista.",
     "tooLarge_other": "Archivo de {{count, number}} bytes, retenido para no bloquear la vista.",
     "wrap": "Ajustar líneas",
-    "wrapHint": "Ajustar las líneas largas en vez de desplazarlas"
+    "wrapHint": "Ajustar las líneas largas en vez de desplazarlas",
+    "previewPrevious": "Anterior",
+    "previewSaved": "Guardada",
+    "previewFormatLabel": "Formato de vista previa Markdown",
+    "previewSideLabel": "Lado de vista previa Markdown",
+    "previewRender": "Render",
+    "previewCode": "Código",
+    "previewLimit": "El archivo supera el límite de renderizado. Usa Código para ver su fuente.",
+    "modePreview": "Vista previa",
+    "previewRegion": "Vista previa de {{path}} ({{side}})"
   },
   "omitted": {
     "binary": "binario",

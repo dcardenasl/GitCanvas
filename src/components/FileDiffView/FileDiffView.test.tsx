@@ -361,9 +361,220 @@ describe("FileDiffView", () => {
 
     expect(await findLine("export {};")).toBeInstanceOf(HTMLElement);
     expect(getFileContent.mock.calls[0]?.[1]).toMatchObject({
+      commit_id: COMMIT.id,
       path: "src/app.ts",
       expand: false,
     });
+  });
+
+  it("previews Markdown by side using the first parent and renamed path", async () => {
+    const mergeCommit: CommitInfo = {
+      ...COMMIT,
+      parents: ["c".repeat(40), "d".repeat(40)],
+    };
+    getCommitDiff.mockResolvedValue(
+      diff([file({ path: "docs/README.MD", old_path: "README.md" })]),
+    );
+    getFileContent.mockImplementation((_root, request) =>
+      Promise.resolve(
+        content({
+          path: request.path,
+          commit_id: request.commit_id,
+          text:
+            request.commit_id === mergeCommit.parents[0]
+              ? "# Previous"
+              : "# Saved",
+          bytes: "10",
+        }),
+      ),
+    );
+    renderWithQueryClient(
+      <FileDiffView
+        repositoryPath="/tmp/repo"
+        path="docs/README.MD"
+        commit={mergeCommit}
+      />,
+    );
+
+    expect(
+      await screen.findByRole("region", {
+        name: "Vista previa de docs/README.MD (Guardada)",
+      }),
+    ).toBeTruthy();
+    expect(screen.getByText("Saved", { selector: "h1" })).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Anterior" }));
+    expect(
+      await screen.findByText("Previous", { selector: "h1" }),
+    ).toBeTruthy();
+    expect(getFileContent.mock.calls.at(-1)?.[1]).toMatchObject({
+      commit_id: mergeCommit.parents[0],
+      path: "README.md",
+    });
+    await userEvent.click(screen.getByRole("button", { name: "Código" }));
+    expect(
+      screen
+        .getByRole("button", { name: "Código" })
+        .getAttribute("aria-pressed"),
+    ).toBe("true");
+    expect(await findLine("# Previous")).toBeInstanceOf(HTMLElement);
+    await userEvent.click(screen.getByRole("button", { name: "Guardada" }));
+    expect(await findLine("# Saved")).toBeInstanceOf(HTMLElement);
+    expect(
+      getFileContent.mock.calls.some(
+        ([, request]) =>
+          request.commit_id === mergeCommit.id &&
+          request.path === "docs/README.MD",
+      ),
+    ).toBe(true);
+    await userEvent.click(screen.getByRole("button", { name: "Anterior" }));
+    expect(await findLine("# Previous")).toBeInstanceOf(HTMLElement);
+    expect(
+      getFileContent.mock.calls.some(
+        ([, request]) =>
+          request.commit_id === mergeCommit.parents[0] &&
+          request.path === "README.md",
+      ),
+    ).toBe(true);
+    await userEvent.click(screen.getByRole("button", { name: "Render" }));
+    expect(
+      screen
+        .getByRole("button", { name: "Render" })
+        .getAttribute("aria-pressed"),
+    ).toBe("true");
+    expect(
+      await screen.findByText("Previous", { selector: "h1" }),
+    ).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Guardada" }));
+    expect(await screen.findByText("Saved", { selector: "h1" })).toBeTruthy();
+  });
+
+  it("offers only the saved side for added Markdown files", async () => {
+    getCommitDiff.mockResolvedValue(
+      diff([file({ path: "README.md", change: "Added" })]),
+    );
+    getFileContent.mockResolvedValue(
+      content({ path: "README.md", text: "# Added" }),
+    );
+    renderWithQueryClient(
+      <FileDiffView
+        repositoryPath="/tmp/repo"
+        path="README.md"
+        commit={COMMIT}
+      />,
+    );
+    expect(
+      await screen.findByRole("button", { name: "Guardada" }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Anterior" })).toBeNull();
+  });
+
+  it.each(["README.MD", "notas.Markdown"])(
+    "offers preview for %s",
+    async (path) => {
+      getCommitDiff.mockResolvedValue(diff([file({ path })]));
+      getFileContent.mockResolvedValue(content({ path, text: "# Markdown" }));
+      renderWithQueryClient(
+        <FileDiffView repositoryPath="/tmp/repo" path={path} commit={COMMIT} />,
+      );
+      expect(
+        await screen.findByRole("button", { name: "Vista previa" }),
+      ).toBeTruthy();
+      expect(
+        screen
+          .getByRole("button", { name: "Render" })
+          .getAttribute("aria-pressed"),
+      ).toBe("true");
+    },
+  );
+
+  it("offers only the previous side for deleted Markdown files", async () => {
+    getCommitDiff.mockResolvedValue(
+      diff([file({ path: "README.md", change: "Deleted" })]),
+    );
+    getFileContent.mockResolvedValue(
+      content({ path: "README.md", text: "# Before" }),
+    );
+    renderWithQueryClient(
+      <FileDiffView
+        repositoryPath="/tmp/repo"
+        path="README.md"
+        commit={COMMIT}
+      />,
+    );
+    expect(
+      await screen.findByRole("button", { name: "Anterior" }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Guardada" })).toBeNull();
+  });
+
+  it.each(["readme.mdx", "md.txt", "binary.md"])(
+    "does not offer preview for %s",
+    async (path) => {
+      getCommitDiff.mockResolvedValue(
+        diff([file({ path, omitted: path === "binary.md" ? "Binary" : null })]),
+      );
+      renderWithQueryClient(
+        <FileDiffView repositoryPath="/tmp/repo" path={path} commit={COMMIT} />,
+      );
+      await screen.findByRole("button", { name: "Cambios" });
+      expect(screen.queryByRole("button", { name: "Vista previa" })).toBeNull();
+    },
+  );
+
+  it("keeps expanded Markdown over two MiB in source mode", async () => {
+    getCommitDiff.mockResolvedValue(diff([file({ path: "README.md" })]));
+    getFileContent.mockImplementation((_root, request) =>
+      Promise.resolve(
+        request.expand
+          ? content({
+              path: "README.md",
+              bytes: "5242880",
+              text: "x".repeat(5 * 1024 * 1024),
+            })
+          : content({
+              path: "README.md",
+              text: null,
+              bytes: "5242880",
+              omitted: "TooLarge",
+            }),
+      ),
+    );
+    renderWithQueryClient(
+      <FileDiffView
+        repositoryPath="/tmp/repo"
+        path="README.md"
+        commit={COMMIT}
+      />,
+    );
+    expect(
+      await screen.findByText(
+        "El archivo supera el límite de renderizado. Usa Código para ver su fuente.",
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Render" }).getAttribute("disabled"),
+    ).not.toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Código" }));
+    expect(
+      await screen.findByRole("button", { name: "Ver archivo completo" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        "El archivo supera el límite de renderizado. Usa Código para ver su fuente.",
+      ),
+    ).toBeTruthy();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Ver archivo completo" }),
+    );
+    expect(await screen.findByText("x".repeat(5 * 1024 * 1024))).toBeTruthy();
+    expect(
+      screen.getByText(
+        "El archivo supera el límite de renderizado. Usa Código para ver su fuente.",
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Render" }).getAttribute("disabled"),
+    ).not.toBeNull();
   });
 
   it("opens the file's history from its diff, starting at this commit", async () => {
