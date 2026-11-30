@@ -223,11 +223,15 @@ closure; their worktree roots remain presentation identities, never authorizatio
 
 ## Verificación
 
-**Pre-commit (local, instantáneo):** `cargo fmt --check`, `eslint`, `prettier --check`.
+**Pre-commit (local):** `cargo fmt --all --check`; ESLint y Prettier sobre archivos frontend staged.
 
-**Push a `dev` (CI ligero, ubuntu):** `npm run typecheck`,
+**Antes de push a `dev` (verificación local, no CI automático):** `npm run typecheck`,
 `npm run typecheck:e2e`, `npm run typecheck:node`, `npm run lint`,
 `npm run format:check`, `npm run test`, `cargo test -p gitcanvas-core`.
+
+El workflow `quality` no se ejecuta en pushes a `dev`: solo en PR a `main` o manualmente.
+El hook pre-commit local ejecuta `cargo fmt --all --check` y formato/lint de frontend staged,
+no las suites.
 
 **PR `dev → main` (la puerta real, matriz ubuntu/macos/windows):** `npm run typecheck`,
 `npm run typecheck:e2e`, `npm run typecheck:node`, `npm run lint`,
