@@ -57,3 +57,6 @@ docs/media/
 /.dcl/etapas/
 /.dcl/qa-reservas/
 /.dcl/qa-locks/
+
+# Git bundles de respaldo de ramas archivadas (binarios; ver manifest.json)
+*.bundle
