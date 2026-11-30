@@ -60,9 +60,9 @@
     },
     "intento": {
       "type": "integer",
-      "description": "1 a 3 (máximo de intentos por tarea); 0 solo en sesion_inicio.",
+      "description": "1 a 3 son intentos ordinarios; 4 a 6 requieren autorización operativa previa. 0 solo en sesion_inicio.",
       "minimum": 0,
-      "maximum": 3
+      "maximum": 6
     },
     "tipo": {
       "enum": [

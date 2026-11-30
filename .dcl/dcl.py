@@ -1128,7 +1128,7 @@ def etapa_reglas(registro, schema: dict) -> list[tuple[str, str]]:
         return errs
     intento = registro.get("intento")
     if type(intento) is int and intento >= ETAPA_INTENTO_CORRECCION and registro.get("etapa") != "correccion":
-        errs.append(("intento", "2 o 3 solo en la etapa correccion"))
+        errs.append(("intento", "2 a 6 solo en la etapa correccion"))
     return errs
 
 
@@ -1664,7 +1664,7 @@ def main(argv=None) -> int:
                    help="codex, claude o antigravity; nunca se infiere del entorno")
     p.add_argument("--rol", required=True)
     p.add_argument("--tarea", required=True, help="id de la tarea de TASKS.md; `-` explícito significa sin tarea declarada")
-    p.add_argument("--intento", type=int, default=None, help="1 a 3; por defecto 0 en sesion_inicio y 1 en los demás")
+    p.add_argument("--intento", type=int, default=None, help="1 a 3 ordinarios; 4 a 6 con autorización previa; 0 solo en sesion_inicio")
     p.add_argument("--resultado", default="n/a"); p.add_argument("--ref-evidencia", dest="ref_evidencia", default="-")
     p.add_argument("--modelo", default="no verificado"); p.add_argument("--esfuerzo", default="no verificado")
     p.add_argument("--sesion", default=None, help="id de sesión; obligatorio salvo en sesion_inicio, que lo genera")
@@ -1696,7 +1696,7 @@ def main(argv=None) -> int:
     p.add_argument("--rol", required=True); p.add_argument("--herramienta", required=True,
                    help="codex, claude o antigravity; nunca se infiere del entorno")
     p.add_argument("--sesion", required=True, help="id de sesión (hexadecimal) o `-`")
-    p.add_argument("--intento", type=int, default=1, help="1 a 3; 2 o 3 solo en la etapa correccion")
+    p.add_argument("--intento", type=int, default=1, help="1 a 3 ordinarios; 4 a 6 con autorización previa; 2 a 6 solo en correccion")
     p.add_argument("--resultado", default="n/a"); p.add_argument("--modelo", default="no verificado")
     p.add_argument("--esfuerzo", default="no verificado"); p.add_argument("--commit", default="-")
     p.add_argument("--ref-evidencia", dest="ref_evidencia", default="-")
