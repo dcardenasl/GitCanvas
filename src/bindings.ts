@@ -994,12 +994,17 @@ export type ReleaseListIpc = {
 /**  The provider and repository that supply release metadata. */
 export type ReleaseSource =
 /**  A repository hosted by GitHub. */
-{ github: {
+({ github: {
 	/**  Repository owner, normalized to lowercase. */
 	owner: string,
 	/**  Repository name, normalized to lowercase. */
 	name: string,
-} };
+} }) & { gitlab?: never } |
+/**  A repository hosted by GitLab.com. */
+({ gitlab: {
+	/**  Namespace and project path, preserving its original case. */
+	path: string,
+} }) & { github?: never };
 
 export type RepositoryChangedEvent = {
 	path: string,

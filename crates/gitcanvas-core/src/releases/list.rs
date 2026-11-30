@@ -174,6 +174,7 @@ fn get_releases_with_client_and_data_dir(
     let (source, _) = select_source_remote(&repository)?;
     let (owner, name) = match &source {
         ReleaseSource::Github { owner, name } => (owner, name),
+        ReleaseSource::Gitlab { .. } => return Err(AppError::UnsupportedSource),
     };
 
     let (releases, truncated, cached_at, rate_limit_reset) =

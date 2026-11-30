@@ -115,7 +115,7 @@ fn get_release_assets_with_client(
 ) -> Result<ReleaseAssetList, AppError> {
     let repository = active.open()?;
     let (source, _) = select_source_remote(&repository)?;
-    let owner_name = source_owner_name(&source);
+    let owner_name = source_owner_name(&source)?;
     let _release = read_published_release(client, &owner_name, release_id)?;
     let (assets, truncated) = collect_assets(client, &owner_name, release_id, None)?;
     Ok(ReleaseAssetList {
@@ -139,7 +139,7 @@ fn resolve_release_asset_with_client_impl(
     }
     let repository = active.open()?;
     let (source, _) = select_source_remote(&repository)?;
-    let owner_name = source_owner_name(&source);
+    let owner_name = source_owner_name(&source)?;
     let _release = read_published_release(client, &owner_name, release_id)?;
     let (asset, truncated) = collect_assets_for_target(client, &owner_name, release_id, asset_id)?;
     let Some((info, raw)) = asset else {
@@ -173,9 +173,10 @@ fn resolve_release_asset_with_client_impl(
     Ok((info, request))
 }
 
-fn source_owner_name(source: &ReleaseSource) -> String {
+fn source_owner_name(source: &ReleaseSource) -> Result<String, AppError> {
     match source {
-        ReleaseSource::Github { owner, name } => format!("{owner}/{name}"),
+        ReleaseSource::Github { owner, name } => Ok(format!("{owner}/{name}")),
+        ReleaseSource::Gitlab { .. } => Err(AppError::UnsupportedSource),
     }
 }
 

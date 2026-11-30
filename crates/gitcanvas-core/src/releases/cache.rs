@@ -57,7 +57,10 @@ fn cache_root(data_dir: &Path) -> PathBuf {
 }
 
 fn repository_entry(source: &ReleaseSource) -> Result<String, AppError> {
-    let ReleaseSource::Github { owner, name } = source;
+    let (owner, name) = match source {
+        ReleaseSource::Github { owner, name } => (owner, name),
+        ReleaseSource::Gitlab { .. } => return Err(AppError::UnsupportedSource),
+    };
     RepositoryName::parse(&format!("{owner}/{name}"))
         .map(|repository| format!("{}.json", repository.cache_entry()))
 }
@@ -262,7 +265,10 @@ mod tests {
     }
 
     fn cache_file(data_dir: &Path, source: &ReleaseSource) -> std::path::PathBuf {
-        let ReleaseSource::Github { owner, name } = source;
+        let (owner, name) = match source {
+            ReleaseSource::Github { owner, name } => (owner, name),
+            ReleaseSource::Gitlab { .. } => panic!("GitLab does not use the GitHub cache"),
+        };
         data_dir
             .join("releases")
             .join(format!("{owner}__{name}.json"))
