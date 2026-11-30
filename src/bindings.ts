@@ -431,12 +431,25 @@ export type CommitTreeRequest = {
 	offset: number,
 };
 
+/**  Which side of a local text change to read. */
+export type ContentVersion =
+/**  Read the index for unstaged changes and the index for staged changes. */
+"saved" |
+/**  Read HEAD for staged changes and the index for unstaged changes. */
+"previous";
+
 /**  Why a file has no renderable hunks. */
 export type DiffOmission =
 /**  libgit2 reports the content as binary; there is no line diff to show. */
 "Binary" |
 /**  The change is larger than `LARGE_DIFF_LINE_LIMIT` and was not requested. */
-"TooLarge";
+"TooLarge" |
+/**  The selected index path has unresolved conflict stages. */
+"Conflict" |
+/**  The index entry is marked intent-to-add and has no saved blob. */
+"IntentToAdd" |
+/**  The requested previous version does not exist. */
+"NoPrevious";
 
 /**  Bounds and selects the patch returned with commit change summaries. */
 export type DiffRequest = {
@@ -1557,6 +1570,21 @@ export type WorktreeAvailability =
 /**  The location exists but cannot be inspected as a working directory. */
 "unavailable";
 
+/**  Status of a bounded worktree content read. */
+export type WorktreeContentStatus =
+/**  Text was read or intentionally omitted by the standard content policy. */
+"available" |
+/**  The selected path has unresolved index stages. */
+"conflict" |
+/**  The selected index entry is marked intent-to-add. */
+"intentToAdd" |
+/**  The content is binary and is not returned as text. */
+"binary" |
+/**  The content exceeds the ordinary read budget. */
+"tooLarge" |
+/**  The requested previous version does not exist in the selected comparison. */
+"noPrevious";
+
 /**
  *  A bounded page of local file summaries.
  *
@@ -1586,6 +1614,8 @@ export type WorktreeFileContent = {
 	side: WorktreeSide,
 	/**  Revision from which the file was read. */
 	revision: string,
+	/**  Typed reason why no text could be returned, when applicable. */
+	status: WorktreeContentStatus,
 } & FileContentFields;
 
 /**  Reads a local file from the index or disk. */
@@ -1594,6 +1624,10 @@ export type WorktreeFileContentRequest = {
 	side: WorktreeSide,
 	/**  Repository-relative file path. */
 	path: string,
+	/**  Which saved version to read. Defaults to the current side for older callers. */
+	version?: ContentVersion,
+	/**  Previous repository path for detected renames. */
+	previous_path?: string | null,
 	/**  Revision token from the snapshot used to select the file. */
 	expected_revision: string | null,
 	/**  Whether to bypass the ordinary content-size limit. */

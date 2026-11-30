@@ -124,10 +124,27 @@ pub struct WorktreeFileContentRequest {
     pub side: WorktreeSide,
     /// Repository-relative file path.
     pub path: String,
+    /// Which saved version to read. Defaults to the current side for older callers.
+    #[serde(default)]
+    pub version: ContentVersion,
+    /// Previous repository path for detected renames.
+    #[serde(default)]
+    pub previous_path: Option<String>,
     /// Revision token from the snapshot used to select the file.
     pub expected_revision: Option<String>,
     /// Whether to bypass the ordinary content-size limit.
     pub expand: bool,
+}
+
+/// Which side of a local text change to read.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "lowercase")]
+pub enum ContentVersion {
+    /// Read the index for unstaged changes and the index for staged changes.
+    #[default]
+    Saved,
+    /// Read HEAD for staged changes and the index for unstaged changes.
+    Previous,
 }
 
 /// One requested image version from staged or unstaged local changes.
@@ -172,6 +189,26 @@ pub struct WorktreeFileContent {
     /// Shared file content and bounded-read metadata.
     #[serde(flatten)]
     pub fields: FileContentFields,
+    /// Typed reason why no text could be returned, when applicable.
+    pub status: WorktreeContentStatus,
+}
+
+/// Status of a bounded worktree content read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum WorktreeContentStatus {
+    /// Text was read or intentionally omitted by the standard content policy.
+    Available,
+    /// The selected path has unresolved index stages.
+    Conflict,
+    /// The selected index entry is marked intent-to-add.
+    IntentToAdd,
+    /// The content is binary and is not returned as text.
+    Binary,
+    /// The content exceeds the ordinary read budget.
+    TooLarge,
+    /// The requested previous version does not exist in the selected comparison.
+    NoPrevious,
 }
 
 impl std::ops::Deref for WorktreeFileContent {
@@ -274,6 +311,9 @@ pub fn get_worktree_file_content(
     request: &WorktreeFileContentRequest,
 ) -> Result<WorktreeFileContent, AppError> {
     validate_relative_path(&request.path)?;
+    if let Some(path) = request.previous_path.as_deref() {
+        validate_relative_path(path)?;
+    }
     let repo = active.open()?;
     let index = repo.index()?;
     let before = revision(&repo, &index)?;
@@ -281,22 +321,122 @@ pub fn get_worktree_file_content(
         ensure_revision(&before, expected)?;
     }
 
-    let content = if request.side.is_staged() {
-        read_index_content(&repo, &index, &request.path, request.expand)
+    let content_path = if request.side.is_staged() && request.version == ContentVersion::Previous {
+        request.previous_path.as_deref().unwrap_or(&request.path)
     } else {
-        let path = resolve_worktree_file(active, &request.path)?;
-        ensure_visible_worktree_file(&repo, &index, &request.path)?;
-        read_disk_content(&path, active.path(), &request.path, request.expand)
-    }?;
+        &request.path
+    };
+    let path_conflicted = index.conflict_get(Path::new(&request.path)).is_ok();
+    let previous_path_conflicted = request
+        .previous_path
+        .as_deref()
+        .is_some_and(|path| index.conflict_get(Path::new(path)).is_ok());
+    let content = if path_conflicted || previous_path_conflicted {
+        status_content(WorktreeContentStatus::Conflict)
+    } else {
+        match (request.side, request.version) {
+            (WorktreeSide::Staged, ContentVersion::Previous) => {
+                let tree = repo
+                    .head()
+                    .ok()
+                    .and_then(|head| head.peel_to_commit().ok())
+                    .and_then(|commit| commit.tree().ok());
+                match tree.and_then(|tree| tree.get_path(Path::new(content_path)).ok()) {
+                    Some(entry)
+                        if entry.kind() == Some(git2::ObjectType::Blob)
+                            && entry.filemode() != 0o120_000 =>
+                    {
+                        blob::read_blob_by_id(&repo, entry.id(), content_path, request.expand)?
+                    }
+                    _ => status_content(WorktreeContentStatus::NoPrevious),
+                }
+            }
+            (WorktreeSide::Staged, ContentVersion::Saved)
+            | (WorktreeSide::Unstaged, ContentVersion::Previous) => {
+                match index_content_state(&index, content_path) {
+                    IndexContentState::Available(entry) => {
+                        blob::read_blob_by_id(&repo, entry.id, content_path, request.expand)?
+                    }
+                    IndexContentState::Conflict => status_content(WorktreeContentStatus::Conflict),
+                    IndexContentState::IntentToAdd => {
+                        status_content(WorktreeContentStatus::IntentToAdd)
+                    }
+                    IndexContentState::Missing if request.version == ContentVersion::Previous => {
+                        status_content(WorktreeContentStatus::NoPrevious)
+                    }
+                    IndexContentState::Missing => {
+                        return Err(AppError::WorktreeFileUnavailable(content_path.to_owned()))
+                    }
+                }
+            }
+            (WorktreeSide::Unstaged, ContentVersion::Saved) => {
+                if let Some(path) = resolve_worktree_file_optional(active, content_path)? {
+                    ensure_visible_worktree_file(&repo, &index, content_path)?;
+                    read_disk_content(&path, active.path(), content_path, request.expand)?
+                } else {
+                    return Err(AppError::WorktreeFileUnavailable(content_path.to_owned()));
+                }
+            }
+        }
+    };
 
     let after = revision(&repo, &repo.index()?)?;
     ensure_revision(&before, &after)?;
 
+    let status = status_for_content(content.omitted);
     Ok(WorktreeFileContent {
         side: request.side,
         revision: before,
-        fields: content.into_fields(request.path.clone()),
+        fields: content.into_fields(content_path.to_owned()),
+        status,
     })
+}
+
+fn status_for_content(omitted: Option<diff::DiffOmission>) -> WorktreeContentStatus {
+    match omitted {
+        Some(diff::DiffOmission::Binary) => WorktreeContentStatus::Binary,
+        Some(diff::DiffOmission::TooLarge) => WorktreeContentStatus::TooLarge,
+        Some(diff::DiffOmission::Conflict) => WorktreeContentStatus::Conflict,
+        Some(diff::DiffOmission::IntentToAdd) => WorktreeContentStatus::IntentToAdd,
+        Some(diff::DiffOmission::NoPrevious) => WorktreeContentStatus::NoPrevious,
+        _ => WorktreeContentStatus::Available,
+    }
+}
+
+enum IndexContentState {
+    Available(git2::IndexEntry),
+    Conflict,
+    IntentToAdd,
+    Missing,
+}
+
+fn index_content_state(index: &Index, path: &str) -> IndexContentState {
+    let relative = Path::new(path);
+    if index.conflict_get(relative).is_ok() {
+        return IndexContentState::Conflict;
+    }
+    let Some(entry) = index.get_path(relative, 0) else {
+        return IndexContentState::Missing;
+    };
+    if git2::IndexEntryExtendedFlag::from_bits_truncate(entry.flags_extended).is_intent_to_add() {
+        return IndexContentState::IntentToAdd;
+    }
+    IndexContentState::Available(entry)
+}
+
+fn status_content(status: WorktreeContentStatus) -> ContentRead {
+    use diff::DiffOmission;
+    ContentRead {
+        bytes: "0".to_owned(),
+        lines: 0,
+        omitted: match status {
+            WorktreeContentStatus::Conflict => Some(DiffOmission::Conflict),
+            WorktreeContentStatus::IntentToAdd => Some(DiffOmission::IntentToAdd),
+            WorktreeContentStatus::NoPrevious => Some(DiffOmission::NoPrevious),
+            _ => None,
+        },
+        text: None,
+    }
 }
 
 /// Reads one side of a local image comparison with the existing path and revision guards.
@@ -510,24 +650,6 @@ fn page(
     })
 }
 
-fn read_index_content(
-    repo: &Repository,
-    index: &Index,
-    path: &str,
-    expand: bool,
-) -> Result<ContentRead, AppError> {
-    let relative = Path::new(path);
-    if index.conflict_get(relative).is_ok() {
-        return Err(AppError::WorktreeFileUnavailable(format!(
-            "{path} is in an unresolved index conflict"
-        )));
-    }
-    let entry = index
-        .get_path(relative, 0)
-        .ok_or_else(|| AppError::WorktreeFileUnavailable(path.to_owned()))?;
-    blob::read_blob_by_id(repo, entry.id, path, expand)
-}
-
 fn read_disk_content(
     path: &Path,
     repository_root: &Path,
@@ -612,12 +734,6 @@ fn ensure_visible_worktree_file(
             )))
         }
     }
-}
-
-fn resolve_worktree_file(active: &ActiveRepo, path: &str) -> Result<PathBuf, AppError> {
-    resolve_worktree_file_optional(active, path)?.ok_or_else(|| {
-        AppError::WorktreeFileUnavailable(format!("{path} cannot be read: file is missing"))
-    })
 }
 
 fn resolve_worktree_file_optional(
@@ -793,7 +909,7 @@ fn ensure_revision(actual: &str, expected: &str) -> Result<(), AppError> {
 
 #[cfg(test)]
 mod serialization_tests {
-    use super::{WorktreeFileContent, WorktreeSide};
+    use super::{WorktreeContentStatus, WorktreeFileContent, WorktreeSide};
     use crate::{blob::FileContentFields, diff::DiffOmission};
 
     #[test]
@@ -808,6 +924,7 @@ mod serialization_tests {
                 omitted: Some(DiffOmission::TooLarge),
                 text: None,
             },
+            status: WorktreeContentStatus::TooLarge,
         };
 
         assert_eq!(
@@ -819,6 +936,7 @@ mod serialization_tests {
                 "lines": 3,
                 "bytes": "12",
                 "omitted": "TooLarge",
+                "status": "tooLarge",
                 "text": null
             })
         );

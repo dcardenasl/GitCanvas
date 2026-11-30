@@ -47,7 +47,7 @@ use gitcanvas_core::{
     },
     worktree::{
         get_worktree_file_content, get_worktree_file_diff, get_worktree_fingerprint,
-        get_worktree_image, get_worktree_snapshot, WorktreeFileContentRequest,
+        get_worktree_image, get_worktree_snapshot, ContentVersion, WorktreeFileContentRequest,
         WorktreeFileDiffRequest, WorktreeImageRequest, WorktreeSide, WorktreeSnapshotRequest,
     },
     worktrees::get_repository_worktrees,
@@ -373,6 +373,8 @@ fn inspect_worktree(active: &ActiveRepo) {
     get_worktree_file_content(
         active,
         &WorktreeFileContentRequest {
+            version: ContentVersion::Saved,
+            previous_path: None,
             side: WorktreeSide::Unstaged,
             path: "readme.txt".into(),
             expected_revision: Some(worktree.revision.clone()),
@@ -496,6 +498,8 @@ fn inspect_rejected_reads(active: &ActiveRepo, head: &str) {
     assert!(get_worktree_file_content(
         active,
         &WorktreeFileContentRequest {
+            version: ContentVersion::Saved,
+            previous_path: None,
             side: WorktreeSide::Unstaged,
             path: "readme.txt".into(),
             expected_revision: Some("deliberately-stale".into()),

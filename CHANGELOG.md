@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Local file comparisons** — read the previous text version of staged and unstaged changes, including typed outcomes for unavailable content.
+
 ### Fixed
 
 - **Release panel** — show the cache and rate-limit times of release data as readable dates instead of raw Unix timestamps.
