@@ -5,15 +5,15 @@
 
 ## Dónde quedé
 
-v0.9.0 está publicada: PR #24 fusionado a `main` (`da54371`), tag anotado `v0.9.0` sobre ese commit y GitHub Release publicado. `dev` está por delante de `origin/dev`; el árbol de trabajo estaba limpio al iniciar esta sesión. v0.10 está en curso. Su plan carril L, ADR 0016/0017 y cola fueron aprobados por David y el Arquitecto el 2026-11-29. MV-0, MV-1 y MV-12 están marcadas completadas; MV-13 es el siguiente paso del plan.
+v0.9.0 está publicada. v0.10 está en curso; plan, ADR 0016/0017 y alcance aprobados. MV-13 y MV-14 están cerradas. MV-3 sigue abierta con QA r4 PARTIAL (C6 incompleto); el Director autorizó dos pruebas adicionales, pero el extra aún no está registrado. MV-15 sigue PARTIAL con C6 sin demostrar y MV-19 está planificada, bloqueada hasta integrar MV-15 con QA PASS y limpiar su worktree. `dev` está por delante de `origin/dev`. Esta sesión no cambió código; `radar/riesgos.md` y `runs/2026-11-30-revision/MV-3-director-r4.md` siguen sin seguimiento.
 
 ## Próximo paso
 
-Continuar v0.10 con MV-13, siguiendo `TASKS.md` y `docs/plan/2026-11-29-v0.10-implementacion.md`; despachar los roles con Codex según la instrucción vigente de David. Antes del cierre de v0.10, completar el gate `V010-VERIFY-MV1-DOCS` contrastando las URL y los campos de GitLab con la documentación oficial. Después de MV-13, seguir el orden y dependencias del plan, con QA independiente y evidencia de cada gate.
+Retomar MV-3 solo cuando el ciclo DCL operativo admita el proveedor Codex que David indicó para Constructor y QA, con QA independiente y límite de presupuesto verificable; después exigir PASS C1–C6 antes de abrir MV-4. No empezar MV-19 mientras MV-15 no tenga QA PASS, integración y limpieza.
 
 ## Bloqueos
 
-(ninguno)
+El launcher DCL disponible en `/Users/davidcardenas/Developer/dcl-os` aún rechaza Constructor y QA con Codex por ser el mismo proveedor. También limita por tiempo, pero no aplica un tope efectivo de tokens; la autorización del Director para el complemento MV-3 exige QA de proveedor distinto y un límite medible de 8k/6k. El launcher consultado no contiene el INW que David indicó haber completado.
 
 ## Decisiones pendientes de David
 
@@ -21,9 +21,9 @@ Continuar v0.10 con MV-13, siguiendo `TASKS.md` y `docs/plan/2026-11-29-v0.10-im
 
 ## Verificado y no verificado
 
-- Verificado en esta sesión: `python3 .dcl/dcl.py doc-check` → `doc-check: todo en orden`; el plan v0.10 contiene las siete secciones requeridas, 60 casos de aceptación y 18 tareas; el historial DCL registra Planificador y Arquitecto completados el 2026-11-29. No se repitieron esas etapas para evitar una ejecución duplicada. `TASKS.md` y este snapshot ya apuntan a MV-13.
+- Verificado en esta sesión: `python3 .dcl/dcl.py doc-check` → `doc-check: todo en orden`; `TASKS.md`, QA r4 de MV-3 y QA r5 de MV-15; estado limpio de ambos worktrees de tarea; la instrucción vigente de David es Codex para todos los agentes. El launcher DCL actual impone proveedor distinto y solo un límite temporal. `sesion_inicio` se registró como `be376001a5e0a358`; el primer intento falló por rol inválido y no escribió evento.
 - Verificado previamente: PR #24 y release v0.9.0 publicados; las suites documentadas para v0.9 pasaron según `docs/verification/v0.9.md`.
-- No verificado: el contraste vivo de la documentación GitLab (gate `V010-VERIFY-MV1-DOCS`); límites de v0.9 indicados en `docs/verification/v0.9.md`; ninguna suite de implementación se ejecutó en esta sesión.
+- No verificado: las suites de implementación no se ejecutaron; la autorización adicional de MV-3 no se registró ni se inició un ciclo; los informes/radar locales no se han integrado al historial; no se localizó en el launcher consultado la actualización INW mencionada por David.
 
 ## Comandos para retomar
 

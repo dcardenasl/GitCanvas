@@ -1,0 +1,259 @@
+diff --git a/e2e/markdown-omissions.spec.ts b/e2e/markdown-omissions.spec.ts
+index 30c8da8..54094e4 100644
+--- a/e2e/markdown-omissions.spec.ts
++++ b/e2e/markdown-omissions.spec.ts
+@@ -6,12 +6,18 @@ import { waitForHistory } from "./history";
+ const git = (...args: string[]) =>
+   execFileSync("git", ["-C", e2eRepository, ...args], { encoding: "utf8" });
+ 
++async function closeStashDetailIfOpen(): Promise<void> {
++  const closeButton = await browser.$("[data-stash-close]");
++  if (await closeButton.isDisplayed()) await closeButton.click();
++}
++
+ async function openLocalFile(name: string): Promise<void> {
+-  await (
+-    await browser.$(
+-      `//button[contains(@class,"file-row")][.//*[normalize-space()="${name}"]]`,
+-    )
+-  ).click();
++  await closeStashDetailIfOpen();
++  const row = await browser.$(
++    `//button[contains(@class,"file-row")][.//*[normalize-space()="${name}"]]`,
++  );
++  await row.waitForDisplayed({ timeout: 20_000 });
++  await row.click();
+   await browser.$(".file-diff").waitForDisplayed({ timeout: 20_000 });
+   await browser.waitUntil(
+     async () =>
+@@ -78,25 +84,44 @@ describe("native Markdown omission handling", () => {
+   });
+ 
+   it("keeps staged, unstaged, and conflicted local files out of Markdown rendering", async () => {
+-    for (const name of ["staged.md", "unstaged.md", "conflict.md"]) {
++    for (const [name, expectedOmission] of [
++      ["staged.md", "Binary"],
++      ["unstaged.md", "Binary"],
++      ["conflict.md", "Conflict"],
++    ] as const) {
+       await openLocalFile(name);
+-      await browser.waitUntil(
+-        async () =>
+-          browser.execute(() =>
+-            /binary|binario|conflict|conflicto/i.test(
+-              document.querySelector(".file-diff")?.textContent ?? "",
++      try {
++        await browser.waitUntil(
++          async () =>
++            browser.execute(() =>
++              /binary|binario|conflict|conflicto/i.test(
++                document.querySelector(".file-diff")?.textContent ?? "",
++              ),
+             ),
+-          ),
+-        {
+-          timeout: 20_000,
+-          timeoutMsg: `${name} omission notice did not appear`,
+-        },
+-      );
++          {
++            timeout: 20_000,
++            timeoutMsg: `${name} omission notice did not appear`,
++          },
++        );
++      } catch (error) {
++        const state = await browser.execute(() => ({
++          html: document.querySelector(".file-diff")?.innerHTML,
++          rows: [...document.querySelectorAll("button")]
++            .map((button) => button.textContent?.trim())
++            .filter(Boolean),
++        }));
++        throw new Error(`${name} omission missing: ${JSON.stringify(state)}`, {
++          cause: error,
++        });
++      }
+       const state = await browser.execute(() => ({
+         regions: document.querySelectorAll('.file-diff [role="region"]').length,
+         markdown: document.querySelectorAll(".file-diff .markdown-preview")
+           .length,
+         lines: document.querySelectorAll(".file-diff .diff-line__text").length,
++        omission: document
++          .querySelector(".file-diff [data-omission]")
++          ?.getAttribute("data-omission"),
+         text: document.querySelector(".file-diff")?.textContent ?? "",
+         renderEnabled:
+           [
+@@ -110,8 +135,11 @@ describe("native Markdown omission handling", () => {
+       expect(state.markdown).toBe(0);
+       expect(state.lines).toBe(0);
+       expect(state.renderEnabled).toBe(false);
++      expect(state.omission).toBe(expectedOmission);
+       expect(state.text).toMatch(
+-        name === "conflict.md" ? /conflict|conflicto/i : /binary|binario/i,
++        expectedOmission === "Conflict"
++          ? /conflict|conflicto/i
++          : /binary|binario/i,
+       );
+       expect(state.text).not.toContain("live worktree marker");
+       await (await browser.$(".file-diff__back")).click();
+@@ -119,6 +147,7 @@ describe("native Markdown omission handling", () => {
+   });
+ 
+   it("switches immutable stash sides without showing the live worktree marker", async () => {
++    await closeStashDetailIfOpen();
+     await (await browser.$("[data-stash-row]")).click();
+     await browser.$(".stash-detail").waitForDisplayed({ timeout: 20_000 });
+     await (
+@@ -158,8 +187,62 @@ describe("native Markdown omission handling", () => {
+       const text = await browser.execute(
+         () => document.querySelector(".file-diff")?.textContent ?? "",
+       );
+-      if (expectRegion) expect(text).toContain("base stash.md");
+-      else expect(text).toMatch(/binary|binario/i);
++      if (expectRegion) {
++        expect(text).toContain("base stash.md");
++      } else {
++        expect(text).toMatch(/binary|binario/i);
++        const omission = await browser.execute(() =>
++          document
++            .querySelector('.file-diff [data-omission="Binary"]')
++            ?.getAttribute("data-omission"),
++        );
++        expect(omission).toBe("Binary");
++      }
+     }
++
++    await (await browser.$(".file-diff__back")).click();
++    await (
++      await browser.$(
++        '//aside[contains(@class,"stash-detail")]//button[contains(@class,"file-row")][.//span[normalize-space()="large.md"]]',
++      )
++    ).click();
++    await browser.$(".file-diff").waitForDisplayed({ timeout: 20_000 });
++    const largeReadingGroups = await browser.$$(
++      '.file-diff__controls [role="group"]',
++    );
++    const largeReadingGroup = largeReadingGroups[0];
++    if (largeReadingGroup === undefined)
++      throw new Error("large stash reading controls are missing");
++    const largeReadingButtons = await largeReadingGroup.$$("button");
++    await largeReadingButtons[2]?.click();
++    await browser.waitUntil(
++      async () =>
++        browser.execute(() =>
++          Boolean(
++            document.querySelector('.file-diff [data-omission="TooLarge"]'),
++          ),
++        ),
++      {
++        timeout: 20_000,
++        timeoutMsg: "the stash TooLarge omission was not preserved",
++      },
++    );
++    const tooLargeState = await browser.execute(() => ({
++      regions: document.querySelectorAll('.file-diff [role="region"]').length,
++      markdown: document.querySelectorAll(".file-diff .markdown-preview")
++        .length,
++      lines: document.querySelectorAll(".file-diff .diff-line__text").length,
++      text: document.querySelector(".file-diff")?.textContent ?? "",
++      renderEnabled:
++        [
++          ...document.querySelectorAll<HTMLButtonElement>(".file-diff button"),
++        ].find((button) => button.textContent?.trim() === "Render")
++          ?.disabled === false,
++    }));
++    expect(tooLargeState.regions).toBe(0);
++    expect(tooLargeState.markdown).toBe(0);
++    expect(tooLargeState.lines).toBe(0);
++    expect(tooLargeState.renderEnabled).toBe(false);
++    expect(tooLargeState.text).toMatch(/too large|supera el tamaño/i);
+   });
+ });
+diff --git a/src/components/FileDiffView/FileDiffView.tsx b/src/components/FileDiffView/FileDiffView.tsx
+index 320c98d..8cc138f 100644
+--- a/src/components/FileDiffView/FileDiffView.tsx
++++ b/src/components/FileDiffView/FileDiffView.tsx
+@@ -614,7 +614,12 @@ export function FileDiffView(props: FileDiffViewProps) {
+             {(markdownPreview.data?.omitted === "TooLarge" ||
+               (markdownPreview.data !== undefined &&
+                 BigInt(markdownPreview.data.bytes) > 2n * 1024n * 1024n)) && (
+-              <p className="diff-viewer__notice">{t("diff.previewLimit")}</p>
++              <p
++                className="diff-viewer__notice"
++                data-omission={markdownPreview.data.omitted ?? undefined}
++              >
++                {t("diff.previewLimit")}
++              </p>
+             )}
+             {markdownPreview.isPending && (
+               <p className="state file-diff__state">{t("diff.readingFile")}</p>
+@@ -628,7 +633,12 @@ export function FileDiffView(props: FileDiffViewProps) {
+               markdownPreview.data !== undefined &&
+               "status" in markdownPreview.data &&
+               markdownPreview.data.status !== "available" && (
+-                <p className="diff-viewer__notice">
++                <p
++                  className="diff-viewer__notice"
++                  data-omission={
++                    markdownPreview.data.omitted ?? markdownPreview.data.status
++                  }
++                >
+                   {t(`diff.previewStatus.${markdownPreview.data.status}`)}
+                 </p>
+               )}
+diff --git a/src/components/StashView/StashFileView.tsx b/src/components/StashView/StashFileView.tsx
+index 241d370..08182f5 100644
+--- a/src/components/StashView/StashFileView.tsx
++++ b/src/components/StashView/StashFileView.tsx
+@@ -299,14 +299,20 @@ export function StashFileView({
+                 previewCode ||
+                 !markdown ||
+                 whole.data.outcome.content.omitted !== null ? (
+-                  <WholeFilePreview
+-                    content={whole.data.outcome.content}
+-                    path={whole.data.version?.path ?? path}
+-                    wrap={wrap}
+-                    expanded={view.expanded}
+-                    fetching={whole.isFetching}
+-                    onExpand={expand}
+-                  />
++                  <div
++                    data-omission={
++                      whole.data.outcome.content.omitted ?? undefined
++                    }
++                  >
++                    <WholeFilePreview
++                      content={whole.data.outcome.content}
++                      path={whole.data.version?.path ?? path}
++                      wrap={wrap}
++                      expanded={view.expanded}
++                      fetching={whole.isFetching}
++                      onExpand={expand}
++                    />
++                  </div>
+                 ) : whole.data.outcome.content.text !== null &&
+                   BigInt(whole.data.outcome.content.bytes) <=
+                     2n * 1024n * 1024n ? (
+diff --git a/wdio.conf.ts b/wdio.conf.ts
+index 067c723..958a426 100644
+--- a/wdio.conf.ts
++++ b/wdio.conf.ts
+@@ -215,6 +215,7 @@ function createFixtureRepository(
+         "stash.md",
+         "conflict.md",
+         "valid.md",
++        "large.md",
+       ]) {
+         fs.writeFileSync(path.join(repository, name), `base ${name}\n`);
+       }
+@@ -230,6 +231,10 @@ function createFixtureRepository(
+ 
+       fs.writeFileSync(path.join(repository, "stash.md"), "saved index\n");
+       git("add", "stash.md");
++      fs.writeFileSync(
++        path.join(repository, "large.md"),
++        Buffer.alloc(2 * 1024 * 1024 + 1, 0x61),
++      );
+       fs.writeFileSync(
+         path.join(repository, "stash.md"),
+         Buffer.from([0xc3, 0x28]),

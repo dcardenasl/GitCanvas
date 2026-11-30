@@ -1,0 +1,96 @@
+{
+  "schema": "dcl.mv-attempt-manifest/1",
+  "project": "gitcanvas",
+  "version": "v0.10",
+  "task": "MV-3",
+  "global_attempt": 5,
+  "authorized_max": 5,
+  "authorization_reference": ".dcl/respaldos/MV-3/autorizaciones.jsonl#2; runs/2026-11-30-revision/MV-3-presupuesto-enmienda-r4.md",
+  "kit_revision": "a0d166a (local GitCanvas DCL compatibility; ADR 0018)",
+  "original_candidate_head": "00b133a",
+  "latest_dev_at_manifest_creation": "13dbfcd",
+  "constructor_initial_context": {
+    "session_id": null,
+    "dcl_event": "not recorded",
+    "reason": "The local schema rejected ordinal 5 before writing; the new schema permits 4–6. No attempt number is substituted.",
+    "results": "The two authorized tests were added; callback tests 9/9, frontend npm test 1027/1027, lint, cargo fmt and doc-check passed in that context.",
+    "token_usage": "unverified",
+    "failed_event_evidence": {
+      "command": "dcl evento sesion_inicio --proyecto GitCanvas --herramienta codex --rol constructor --tarea MV-3 --intento 5",
+      "result": "rejected before write: invalid project ID; attempt above 3; unsupported source. Updated local DCL schemas on dev now support authorized ordinals 4–6; this failed attempt wrote no event."
+    }
+  },
+  "continuation_constructor": {
+    "session_id": "b869e8881a9040f0",
+    "event_global_attempt": 5,
+    "task_started": true,
+    "task_finished": true,
+    "session_finished": true,
+    "stage": "correccion",
+    "stage_attempt": 5,
+    "commit_stage_attempt": 1,
+    "result": "completado",
+    "merge_dev_commit": "b1e5e06",
+    "implementation_commit": "86b7f29c7f95c59f88c14d210e054752a12533de",
+    "tests": "callback targeted 9/9; npm test 1027/1027; cargo test --workspace PASS; cargo fmt --all --check PASS; cargo clippy --all-targets --all-features -- -D warnings PASS; npm run typecheck/lint/format:check PASS; bindings no drift; doc-check PASS",
+    "token_usage": "unverified, explicitly covered by Director amendment"
+  },
+  "qa": {
+    "session_id": "6eaaebfd4ee6f266",
+    "event_global_attempt": 5,
+    "stage": "qa",
+    "stage_attempt": 1,
+    "mapping": "QA stage attempt 1 belongs to global attempt 5",
+    "result": "PARTIAL",
+    "report": "docs/verification/v0.10/MV-3-qa-r5.md",
+    "tokens": {
+      "input": null,
+      "cache": null,
+      "output": null,
+      "total": null
+    },
+    "profile": "npm test && cargo test --workspace, exit 0 on exact candidate SHA",
+    "result_commit": "a4d8dc8",
+    "execution_id": "c91fae692d7b344d",
+    "selection": {
+      "tool": "codex",
+      "model": "gpt-6-luna",
+      "effort": "medium",
+      "effective": "unverified"
+    },
+    "token_usage": "unverified (DCL result input/cache/output/total null); Director authorized this single QA with no hard-cap claim"
+  },
+  "candidate_sha": "86b7f29c7f95c59f88c14d210e054752a12533de",
+  "full_suite_and_commit": "Constructor commit 86b7f29c7f95c59f88c14d210e054752a12533de; independent QA PARTIAL; not integrated",
+  "architecture": {
+    "session_id": "3f0a994865c8a031",
+    "session_event": "2026-11-30-gitcanvas-codex-3f0a994865c8a031.jsonl#1-4",
+    "stage": "arquitectura",
+    "stage_attempt": 1,
+    "stage_result": "aprobada",
+    "evidence": "docs/adr/0018-local-authorized-attempt-records.md"
+  },
+  "architecture_review": {
+    "session_id": "3f0a994865c8a031",
+    "event_global_attempt": 5,
+    "stage": "arquitectura",
+    "stage_attempt": 1,
+    "result": "aprobada",
+    "reference": "docs/adr/0018-local-authorized-attempt-records.md"
+  },
+  "preflight_failures": [
+    {
+      "id": "a75cea4113a4a6bc",
+      "role": "qa",
+      "category": "pruebas",
+      "reason": "full profile npm test passed, cargo unavailable in PATH; no QA agent launched; QA-only retry used PATH with local cargo"
+    },
+    {
+      "id": "acc8a55ce5907b48",
+      "role": "qa",
+      "category": "paquete",
+      "reason": "acceptance formatting rejected before agent launch; package corrected; no product attempt consumed"
+    }
+  ],
+  "branch_state": "preserved PARTIAL; no integration; QA report committed as a4d8dc8"
+}

@@ -1,0 +1,26 @@
+{
+  "task": "MV-15",
+  "branch": "tarea/MV-15",
+  "head": "dea71242ab71a600c0b5c885a70581af4a79c808",
+  "worktree": "/Users/davidcardenas/Developer/Tauri/GitCanvas-worktrees/MV-15",
+  "worktree_status": "clean at preservation time",
+  "qa_reports_in_git": [
+    "docs/verification/v0.10/MV-15-qa-r1.md",
+    "docs/verification/v0.10/MV-15-qa-r2.md",
+    "docs/verification/v0.10/MV-15-qa-r3.md",
+    "docs/verification/v0.10/MV-15-qa-r4.md",
+    "docs/verification/v0.10/MV-15-qa-r5.md"
+  ],
+  "artifacts": {
+    "MV-15.bundle": {
+      "sha256": "18bd0c9e391fd0580332949a3d1466b55c58fe8c3a54bf7292a8a51a4831b98e",
+      "bytes": 23565340
+    },
+    "MV-15-dcl-records.tgz": {
+      "sha256": "f60fb9f1d304ccad50c74e478845c282eb8d8119142c67b96d58a3c3ee64a9dd",
+      "bytes": 37891
+    }
+  },
+  "bundle_verified": true,
+  "scope": "Local preservation only. MV-15 remains PARTIAL; no PASS or integration is implied."
+}

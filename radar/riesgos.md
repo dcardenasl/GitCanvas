@@ -1,0 +1,10 @@
+# Radar de riesgos — GitCanvas
+
+Revisión: 2026-11-30, MV-3 tras QA r4. Resolución completa: [informe del Director](../runs/2026-11-30-revision/MV-3-director-r4.md).
+
+| Severidad | Riesgo y evidencia | Consecuencia si no se atiende | Tratamiento |
+|---|---|---|---|
+| Alta | MV-3/C6 incompleto: `git show tarea/MV-3:docs/verification/v0.10/MV-3-qa-r4.md` acredita C1–C5, pero no tipos de credencial no permitidos ni agotamiento conjunto PAT+SSH (MV3-T7). | Integración sin aceptación completa; MV-4 bloqueada. No hay evidencia aquí de una vulnerabilidad funcional confirmada. | Único complemento de dos tests, quinto intento condicionado a registro; QA PASS C1–C6 antes de integrar. |
+| Media | Presupuesto histórico sin telemetría: `.dcl/resultados/988b531ff5069f08.json` autorizó 24.000 tokens, sin extra posterior; no se aportan consumos. | Afirmar saldo o cumplimiento inventaría evidencia; riesgo de gasto sin control. | Excepción explícita y prospectiva de 14.000 (8.000 Constructor, 6.000 QA), con medición o límite efectivo antes de despacho; histórico no verificado. |
+| Media | Registro operativo pendiente: `./dcl` no existe en GitCanvas y `python3 .dcl/dcl.py --help` no ofrece intentos; el launcher externo `/Users/davidcardenas/Developer/dcl-os/dcl` sí los ofrece. El ledger contiene una autorización previa, extra=1, tope 4; el nuevo extra de r4 aún no está registrado. `config/modelos.yaml` ausente. | Despacho sin tope registrado o sin comprobar separación de proveedores Constructor/QA. | Antes del despacho, coordinador debe registrar el extra con el launcher externo, verificar el nuevo tope/contador y resolver el requisito de QA con proveedor distinto; no modificar configuración ni iniciar Constructor mientras Codex-only siga incompatible. |
+| Media | npm aislado bloqueado por EPERM en `.vite-temp`, según QA r4; el mismo informe registra perfil completo código 0 en `2b5b6c6`. | Confundir ejecución impedida con test fallido o trasladar el verde a un SHA nuevo sin pruebas. | Registrar SHA, entorno y códigos del nuevo complemento; no inferir cuota ni autorizar proveedor alternativo. |
