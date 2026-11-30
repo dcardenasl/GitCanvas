@@ -51,8 +51,8 @@ Plan v0.10 aprobado por David y el Arquitecto ([plan](docs/plan/2026-11-29-v0.10
 Verificaciones que no se pudieron ejecutar o documentar; conservan su plan de origen y no
 bloquean el desarrollo de v0.9.
 
-- [ ] **V010-VERIFY-MV1-DOCS — Re-contrastar con docs.gitlab.com las URL y campos de «Hallazgos de MV-1».**
-      **Pendiente, sin evidencia:** QA r4 no tiene acceso a red; repetir el contraste antes del cierre de v0.10 (MV-17).
+- [x] **V010-VERIFY-MV1-DOCS — Re-contrastar con docs.gitlab.com las URL y campos de «Hallazgos de MV-1».**
+      **Completado 2026-11-30:** contraste en vivo de rutas, campos, scopes y límites oficiales; los límites locales y puntos que la documentación no especifica quedan distinguidos explícitamente. [Evidencia](docs/verification/tasks/MV-1-live-docs-2026-11-30.md).
 - [ ] **V09-VERIFY-CR15-DOWNLOAD-PLATFORMS — Diálogo y no sobrescritura por plataforma.**
       **Pendiente, sin evidencia:** Parcial: el bundle 0.9.0 consultó GitHub real y guardó/renombró un asset de v0.8.0 en
       macOS, con SHA-256 coincidente. Falta comprobar la confirmación de sobrescritura en
