@@ -152,14 +152,23 @@ pub(crate) fn read_content(raw: &[u8], path: &str, expand: bool) -> Result<Conte
     } else {
         MAX_INITIAL_CONTENT_BYTES
     };
-    let Some(text) = crate::text::bounded_utf8(raw, maximum) else {
+    let Ok(text) = std::str::from_utf8(raw) else {
+        return Ok(ContentRead {
+            bytes: byte_string,
+            lines: 0,
+            omitted: Some(DiffOmission::Binary),
+            text: None,
+        });
+    };
+    if text.len() > maximum {
         if expand {
             return Err(AppError::ResourceLimitExceeded(format!(
                 "Decoded text for {path} exceeds {maximum} bytes"
             )));
         }
         return too_large_content(u64::try_from(byte_count).unwrap_or(u64::MAX), path, false);
-    };
+    }
+    let text = text.to_owned();
     let lines = u32::try_from(text.lines().count()).unwrap_or(u32::MAX);
 
     if lines > LARGE_FILE_LINE_LIMIT && !expand {

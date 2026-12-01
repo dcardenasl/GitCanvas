@@ -804,7 +804,15 @@ fn reports_binary_invalid_utf8_and_resource_limits_consistently() {
         },
     )
     .unwrap();
-    assert_eq!(invalid.text.as_deref(), Some("�\n"));
+    assert_eq!(
+        invalid.status,
+        gitcanvas_core::worktree::WorktreeContentStatus::Binary
+    );
+    assert_eq!(
+        invalid.omitted,
+        Some(gitcanvas_core::diff::DiffOmission::Binary)
+    );
+    assert!(invalid.text.is_none());
 
     let late_nul = get_worktree_file_content(
         &repository,
@@ -929,6 +937,11 @@ fn rejects_unresolved_index_conflicts() {
         content.status,
         gitcanvas_core::worktree::WorktreeContentStatus::Conflict
     );
+    assert_eq!(
+        content.omitted,
+        Some(gitcanvas_core::diff::DiffOmission::Conflict)
+    );
+    assert!(content.text.is_none());
     let previous = get_worktree_file_content(
         &active(&fixture),
         &WorktreeFileContentRequest {
@@ -944,6 +957,10 @@ fn rejects_unresolved_index_conflicts() {
     assert_eq!(
         previous.status,
         gitcanvas_core::worktree::WorktreeContentStatus::Conflict
+    );
+    assert_eq!(
+        previous.omitted,
+        Some(gitcanvas_core::diff::DiffOmission::Conflict)
     );
     assert!(previous.text.is_none());
 

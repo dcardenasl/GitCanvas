@@ -446,8 +446,10 @@ fn added_deleted_renamed_and_empty_files_resolve_both_sides_explicitly() {
     let page = saved.page(Mode::All);
     let rename = file(&page, "new.txt");
     assert_eq!(rename.file.change, FileChange::Renamed);
+    assert_eq!(rename.file.path, "new.txt");
     assert_eq!(rename.file.old_path.as_deref(), Some("old.txt"));
     assert_eq!(rename.previous.as_ref().unwrap().path, "old.txt");
+    assert_eq!(rename.saved.as_ref().unwrap().path, "new.txt");
     assert_eq!(saved.text(Mode::All, rename, Side::Previous), "rename me\n");
     assert_eq!(saved.text(Mode::All, rename, Side::Saved), "rename me\n");
     for (path, side) in [("added.txt", Side::Previous), ("deleted.txt", Side::Saved)] {
@@ -652,6 +654,85 @@ fn binary_and_oversized_content_use_shared_omissions_and_explicit_expansion() {
         ),
         Err(AppError::ResourceLimitExceeded(_))
     ));
+}
+
+#[test]
+fn invalid_utf8_on_each_stash_side_is_binary_without_text() {
+    for (mode, side, base, index, saved_bytes, valid_text) in [
+        (
+            Mode::Staged,
+            Side::Previous,
+            b"\xff\n".as_slice(),
+            b"index\n".as_slice(),
+            b"saved\n".as_slice(),
+            "index\n",
+        ),
+        (
+            Mode::Staged,
+            Side::Saved,
+            b"base\n".as_slice(),
+            b"\xff\n".as_slice(),
+            b"saved\n".as_slice(),
+            "base\n",
+        ),
+        (
+            Mode::Unstaged,
+            Side::Previous,
+            b"base\n".as_slice(),
+            b"\xff\n".as_slice(),
+            b"saved\n".as_slice(),
+            "saved\n",
+        ),
+        (
+            Mode::Unstaged,
+            Side::Saved,
+            b"base\n".as_slice(),
+            b"index\n".as_slice(),
+            b"\xff\n".as_slice(),
+            "index\n",
+        ),
+    ] {
+        let saved = Saved::new(
+            &[("file.md", base)],
+            &[("file.md", index)],
+            &[("file.md", saved_bytes)],
+            None,
+        );
+        let page = saved.page(mode);
+        let selected = saved.request(mode, file(&page, "file.md"));
+        for (candidate, expected_omission) in [
+            (side, Some(DiffOmission::Binary)),
+            (
+                if side == Side::Previous {
+                    Side::Saved
+                } else {
+                    Side::Previous
+                },
+                None,
+            ),
+        ] {
+            let response = get_stash_file_content(
+                &saved.active(),
+                &StashFileContentRequest {
+                    file: selected.clone(),
+                    side: candidate,
+                    expand: true,
+                },
+            )
+            .unwrap();
+            match response.outcome {
+                StashContentOutcome::Available { content } => {
+                    assert_eq!(content.omitted, expected_omission);
+                    if expected_omission.is_some() {
+                        assert!(content.text.is_none());
+                    } else {
+                        assert_eq!(content.text.as_deref(), Some(valid_text));
+                    }
+                }
+                other => panic!("Expected available content, got {other:?}"),
+            }
+        }
+    }
 }
 
 #[test]
@@ -1242,4 +1323,28 @@ fn five_thousand_files_benchmark() {
     let reading = start.elapsed();
     assert!(response.patch.is_some());
     eprintln!("5,000 files: first 250 summaries {listing:?}; one patch {reading:?}");
+}
+
+#[test]
+fn prepared_rename_takes_previous_path_from_head_and_saved_path_from_the_index() {
+    // MV20-T5 / C4: HEAD conserva old.txt; el índice ya renombró a new.txt. El lado Anterior debe leer
+    // old.txt desde HEAD, y el lado Guardado debe usar la ruta del índice (new.txt), no la de HEAD.
+    let base = [("old.txt", &b"rename me\nHEAD version\n"[..])];
+    let index = [("new.txt", &b"rename me\nINDEX version\n"[..])];
+    let saved = Saved::new(&base, &index, &index, None);
+    let page = saved.page(Mode::Staged);
+    let rename = file(&page, "new.txt");
+    assert_eq!(rename.file.change, FileChange::Renamed);
+    assert_eq!(rename.file.path, "new.txt");
+    assert_eq!(rename.file.old_path.as_deref(), Some("old.txt"));
+    assert_eq!(rename.previous.as_ref().unwrap().path, "old.txt");
+    assert_eq!(rename.saved.as_ref().unwrap().path, "new.txt");
+    assert_eq!(
+        saved.text(Mode::Staged, rename, Side::Previous),
+        "rename me\nHEAD version\n"
+    );
+    assert_eq!(
+        saved.text(Mode::Staged, rename, Side::Saved),
+        "rename me\nINDEX version\n"
+    );
 }
