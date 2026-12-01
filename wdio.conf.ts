@@ -191,7 +191,8 @@ function createFixtureRepository(
     | "file-history"
     | "images"
     | "stash"
-    | "authors-releases",
+    | "authors-releases"
+    | "mv19",
 ): OwnedFixture {
   const repository = fs.mkdtempSync(path.join(os.tmpdir(), "gitcanvas-e2e-"));
   const token = randomUUID();
@@ -206,6 +207,63 @@ function createFixtureRepository(
     });
     git("config", "user.email", "e2e@example.com");
     git("config", "user.name", "End To End");
+
+    if (kind === "mv19") {
+      fs.writeFileSync(path.join(repository, "base.md"), "base\n");
+      fs.writeFileSync(path.join(repository, "staged.md"), "base staged\n");
+      fs.writeFileSync(path.join(repository, "unstaged.md"), "base unstaged\n");
+      fs.writeFileSync(path.join(repository, "stash.md"), "base stash\n");
+      fs.writeFileSync(path.join(repository, "nul.md"), "base NUL fixture\n");
+      git("add", ".");
+      git("commit", "-m", "markdown omission base");
+      fs.writeFileSync(path.join(repository, "stash.md"), "stash saved\n");
+      git("add", "stash.md");
+      fs.writeFileSync(
+        path.join(repository, "stash.md"),
+        Buffer.from([0x73, 0x61, 0x76, 0x65, 0x64, 0x20, 0xff, 0x0a]),
+      );
+      git("stash", "push", "-m", "invalid markdown stash");
+      fs.writeFileSync(path.join(repository, "stash.md"), "base stash\n");
+      // A genuine unmerged index, with readable HEAD/worktree bytes around it.
+      fs.writeFileSync(path.join(repository, "conflict.md"), "base conflict\n");
+      git("add", "conflict.md");
+      git("commit", "-m", "conflict base");
+      fs.writeFileSync(
+        path.join(repository, "nul.md"),
+        Buffer.from([
+          0x6e, 0x75, 0x6c, 0x20, 0x00, 0x20, 0x6f, 0x6d, 0x69, 0x74, 0x74,
+          0x65, 0x64, 0x0a,
+        ]),
+      );
+      git("add", "nul.md");
+      fs.writeFileSync(
+        path.join(repository, "staged.md"),
+        Buffer.from([0x69, 0x6e, 0x64, 0x65, 0x78, 0x20, 0xff, 0x0a]),
+      );
+      git("add", "staged.md");
+      fs.writeFileSync(path.join(repository, "staged.md"), "valid worktree\n");
+      fs.writeFileSync(
+        path.join(repository, "unstaged.md"),
+        Buffer.from([0x64, 0x69, 0x73, 0x6b, 0x20, 0xff, 0x0a]),
+      );
+      const entries = ["ancestor", "ours", "theirs"].map((value, index) => {
+        const oid = execFileSync(
+          "git",
+          ["-C", repository, "hash-object", "-w", "--stdin"],
+          { input: value, encoding: "utf8" },
+        ).trim();
+        return `100644 ${oid} ${index + 1}\tconflict.md`;
+      });
+      execFileSync("git", ["-C", repository, "update-index", "--index-info"], {
+        input: `0 ${"0".repeat(40)}\tconflict.md\n${entries.join("\n")}\n`,
+        stdio: "pipe",
+      });
+      fs.writeFileSync(
+        path.join(repository, "conflict.md"),
+        "readable worktree conflict\n",
+      );
+      return { repository: fs.realpathSync(repository), token };
+    }
 
     if (kind === "graph-performance") {
       const stream: string[] = [];
@@ -463,7 +521,8 @@ if (
   fixtureKind !== "file-history" &&
   fixtureKind !== "images" &&
   fixtureKind !== "stash" &&
-  fixtureKind !== "authors-releases"
+  fixtureKind !== "authors-releases" &&
+  fixtureKind !== "mv19"
 ) {
   throw new Error(`Unsupported E2E fixture kind: ${fixtureKind}`);
 }

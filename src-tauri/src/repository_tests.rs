@@ -424,6 +424,259 @@ fn worktree_content_ipc_returns_previous_intent_to_add_and_binary_statuses() {
 }
 
 #[test]
+fn invoke_repite_t2_t3_serializado() {
+    use git2::{IndexEntry, IndexTime, Repository, Signature};
+    use std::fs;
+
+    let directory = tempfile::tempdir().unwrap();
+    let repository = Repository::init(directory.path()).unwrap();
+    let signature = Signature::now("Test", "test@example.test").unwrap();
+    let head_blob = repository.blob(b"HEAD \xff invalid\n").unwrap();
+    let mut builder = repository.treebuilder(None).unwrap();
+    builder.insert("invalid.md", head_blob, 0o100_644).unwrap();
+    builder.insert("conflict.md", head_blob, 0o100_644).unwrap();
+    let disk_blob = repository.blob(b"HEAD disk side\n").unwrap();
+    builder.insert("disk.md", disk_blob, 0o100_644).unwrap();
+    let tree_id = builder.write().unwrap();
+    let tree = repository.find_tree(tree_id).unwrap();
+    repository
+        .commit(Some("HEAD"), &signature, &signature, "base", &tree, &[])
+        .unwrap();
+    repository.set_head("refs/heads/master").unwrap();
+
+    let invalid = repository.blob(b"index \xff invalid\n").unwrap();
+    let mut index = repository.index().unwrap();
+    index
+        .add(&IndexEntry {
+            ctime: IndexTime::new(0, 0),
+            mtime: IndexTime::new(0, 0),
+            dev: 0,
+            ino: 0,
+            mode: 0o100_644,
+            uid: 0,
+            gid: 0,
+            file_size: 0,
+            id: invalid,
+            flags: 0,
+            flags_extended: 0,
+            path: b"invalid.md".to_vec(),
+        })
+        .unwrap();
+    for stage in 1_u16..=3 {
+        index
+            .add(&IndexEntry {
+                ctime: IndexTime::new(0, 0),
+                mtime: IndexTime::new(0, 0),
+                dev: 0,
+                ino: 0,
+                mode: 0o100_644,
+                uid: 0,
+                gid: 0,
+                file_size: 0,
+                id: repository
+                    .blob(format!("conflict {stage}\n").as_bytes())
+                    .unwrap(),
+                flags: stage << 12,
+                flags_extended: 0,
+                path: b"conflict.md".to_vec(),
+            })
+            .unwrap();
+    }
+    let disk_index_blob = repository.blob(b"index disk side\n").unwrap();
+    index
+        .add(&IndexEntry {
+            ctime: IndexTime::new(0, 0),
+            mtime: IndexTime::new(0, 0),
+            dev: 0,
+            ino: 0,
+            mode: 0o100_644,
+            uid: 0,
+            gid: 0,
+            file_size: 0,
+            id: disk_index_blob,
+            flags: 0,
+            flags_extended: 0,
+            path: b"disk.md".to_vec(),
+        })
+        .unwrap();
+    index.write().unwrap();
+
+    let base_commit = repository.head().unwrap().peel_to_commit().unwrap();
+    let base_tree = base_commit.tree().unwrap();
+    let mut stash_base_builder = repository.treebuilder(Some(&base_tree)).unwrap();
+    stash_base_builder
+        .insert(
+            "stash.md",
+            repository.blob(b"previous \xff\n").unwrap(),
+            0o100_644,
+        )
+        .unwrap();
+    let stash_base_tree = repository
+        .find_tree(stash_base_builder.write().unwrap())
+        .unwrap();
+    let stash_base = repository
+        .commit(
+            Some("HEAD"),
+            &signature,
+            &signature,
+            "stash base",
+            &stash_base_tree,
+            &[&base_commit],
+        )
+        .unwrap();
+    let stash_base_commit = repository.find_commit(stash_base).unwrap();
+    let mut stash_index_builder = repository.treebuilder(Some(&stash_base_tree)).unwrap();
+    stash_index_builder
+        .insert(
+            "stash.md",
+            repository.blob(b"index \xff\n").unwrap(),
+            0o100_644,
+        )
+        .unwrap();
+    let stash_index_tree = repository
+        .find_tree(stash_index_builder.write().unwrap())
+        .unwrap();
+    let stash_index = repository
+        .commit(
+            Some("refs/heads/stash-index"),
+            &signature,
+            &signature,
+            "stash index",
+            &stash_index_tree,
+            &[&stash_base_commit],
+        )
+        .unwrap();
+    let stash_index_commit = repository.find_commit(stash_index).unwrap();
+    let mut stash_worktree_builder = repository.treebuilder(Some(&stash_index_tree)).unwrap();
+    stash_worktree_builder
+        .insert(
+            "stash.md",
+            repository.blob(b"saved \xff\n").unwrap(),
+            0o100_644,
+        )
+        .unwrap();
+    let stash_worktree_tree = repository
+        .find_tree(stash_worktree_builder.write().unwrap())
+        .unwrap();
+    let stash_id = repository
+        .commit(
+            Some("refs/heads/stash-wip"),
+            &signature,
+            &signature,
+            "stash worktree",
+            &stash_worktree_tree,
+            &[&stash_base_commit, &stash_index_commit],
+        )
+        .unwrap();
+    repository.reference_ensure_log("refs/stash").unwrap();
+    repository
+        .reference("refs/stash", stash_id, true, "On main: invalid markdown")
+        .unwrap();
+    fs::write(directory.path().join("invalid.md"), "disk legible\n").unwrap();
+    fs::write(directory.path().join("conflict.md"), "worktree legible\n").unwrap();
+    fs::write(directory.path().join("disk.md"), b"disk \xff invalid\n").unwrap();
+    drop(tree);
+
+    let reopened = Repository::open(directory.path()).unwrap();
+    let reopened_index = reopened.index().unwrap();
+    let conflict_stages = reopened_index
+        .iter()
+        .filter(|entry| entry.path == b"conflict.md")
+        .map(|entry| entry.flags >> 12)
+        .collect::<Vec<_>>();
+    assert_eq!(conflict_stages, vec![1, 2, 3]);
+
+    let path = directory.path().to_str().unwrap();
+    let webview = test_webview();
+    invoke(&webview, "open_repository", json!({"path": path})).unwrap();
+    let snapshot = invoke(&webview, "get_worktree_snapshot", json!({"path": path, "request": {"staged_cursor": null, "unstaged_cursor": null, "limit": null, "expected_revision": null}})).unwrap();
+    for (file, expected_status, expected_omission) in [
+        ("invalid.md", "binary", "Binary"),
+        ("conflict.md", "conflict", "Conflict"),
+    ] {
+        for version in ["previous", "saved"] {
+            let response = invoke(&webview, "get_worktree_file_content", json!({"path": path, "request": {"side": "staged", "path": file, "version": version, "expected_revision": snapshot["revision"], "expand": false}})).unwrap();
+            assert_eq!(
+                response["status"], expected_status,
+                "{file}/{version}: {response}"
+            );
+            assert_eq!(
+                response["omitted"], expected_omission,
+                "{file}/{version}: {response}"
+            );
+            assert!(response["text"].is_null(), "{file}/{version}: {response}");
+            assert!(!response.to_string().contains("\u{fffd}"));
+        }
+    }
+    let previous = invoke(&webview, "get_worktree_file_content", json!({"path": path, "request": {"side": "unstaged", "path": "disk.md", "version": "previous", "expected_revision": snapshot["revision"], "expand": false}})).unwrap();
+    assert_eq!(previous["text"], "index disk side\n", "{previous}");
+    let saved = invoke(&webview, "get_worktree_file_content", json!({"path": path, "request": {"side": "unstaged", "path": "disk.md", "version": "saved", "expected_revision": snapshot["revision"], "expand": false}})).unwrap();
+    assert_eq!(saved["status"], "binary", "{saved}");
+    assert_eq!(saved["omitted"], "Binary", "{saved}");
+    assert!(saved["text"].is_null(), "{saved}");
+
+    let stash_page = invoke(
+        &webview,
+        "get_stash_files",
+        json!({"path": path, "request": {"stash_id": stash_id.to_string(), "mode": "all", "limit": null, "cursor": null}}),
+    )
+    .unwrap();
+    let stash_file = stash_page["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|file| file["file"]["path"] == "stash.md")
+        .unwrap();
+    let stash_selection =
+        json!({"stash_id": stash_id.to_string(), "mode": "all", "file_key": stash_file["key"]});
+    for side in ["previous", "saved"] {
+        let content = invoke(
+            &webview,
+            "get_stash_file_content",
+            json!({"path": path, "request": {"file": stash_selection, "side": side, "expand": false}}),
+        )
+        .unwrap();
+        assert_eq!(content["outcome"]["kind"], "available", "{side}: {content}");
+        assert_eq!(
+            content["outcome"]["content"]["omitted"], "Binary",
+            "{side}: {content}"
+        );
+        assert!(
+            content["outcome"]["content"]["text"].is_null(),
+            "{side}: {content}"
+        );
+    }
+}
+
+#[test]
+fn expand_sobre_32_mib_devuelve_resource_limit() {
+    use git2::{Repository, Signature};
+    use std::fs;
+
+    let directory = tempfile::tempdir().unwrap();
+    let repository = Repository::init(directory.path()).unwrap();
+    let signature = Signature::now("Test", "test@example.test").unwrap();
+    let content = vec![b'x'; 32 * 1024 * 1024 + 1];
+    let blob = repository.blob(&content).unwrap();
+    let mut builder = repository.treebuilder(None).unwrap();
+    builder.insert("large.md", blob, 0o100_644).unwrap();
+    let tree_id = builder.write().unwrap();
+    let tree = repository.find_tree(tree_id).unwrap();
+    repository
+        .commit(Some("HEAD"), &signature, &signature, "large", &tree, &[])
+        .unwrap();
+    repository.set_head("refs/heads/master").unwrap();
+    fs::write(directory.path().join("large.md"), &content).unwrap();
+    drop(tree);
+
+    let path = directory.path().to_str().unwrap();
+    let webview = test_webview();
+    invoke(&webview, "open_repository", json!({"path": path})).unwrap();
+    let error = invoke(&webview, "get_worktree_file_content", json!({"path": path, "request": {"side": "unstaged", "path": "large.md", "version": "saved", "expected_revision": null, "expand": true}})).unwrap_err();
+    assert_eq!(error["kind"], "ResourceLimitExceeded", "{error}");
+}
+
+#[test]
 fn external_link_command_validates_and_forwards_only_https_destinations() {
     use std::sync::{Arc, Mutex};
 
