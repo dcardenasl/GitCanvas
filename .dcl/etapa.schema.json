@@ -68,7 +68,7 @@
     },
     "intento": {
       "type": "integer",
-      "description": "1 a 3 son intentos ordinarios; 4 a 6 requieren autorización operativa previa. Las etapas de corrección (intento ≥ 2) las comprueba el emisor.",
+      "description": "1 a 6 (máximo autorizado de intentos por tarea). Las reglas de corrección (intento ≥ 2) las comprueba el emisor.",
       "minimum": 1,
       "maximum": 6
     },

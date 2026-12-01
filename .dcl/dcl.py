@@ -207,7 +207,7 @@ def doc_check(root: Path, cfg: dict) -> Report:
             if m and (int(m.group(1)), int(m.group(2))) in pub_set:
                 rep.err("R2", f"{d['tasks']}: la cola de v{m.group(1)}.{m.group(2)} sigue ahí pero está Publicada (debe ir a {d['archives']})")
         ids: dict[str, int] = {}
-        id_re = re.compile(r"^\s*- \[[ xX]\] \*\*([A-Za-z][A-Za-z0-9._-]*?)(?:: |\s+[\u2014\u2013-]\s+|\*\*)")
+        id_re = re.compile(r"^\s*- \[[ xX~]\] \*\*([A-Za-z][A-Za-z0-9._-]*?)(?:: |\s+[\u2014\u2013-]\s+|\*\*)")
         for line in tasks_text.splitlines():
             m = id_re.match(line)
             if m:
@@ -315,7 +315,7 @@ def gate_report(root: Path, cfg: dict, max_age: int = 2):
     text = strip_comments(read(root / d["tasks"]))
     blocks, cur = [], []
     for line in text.splitlines():
-        if re.match(r"^\s*- \[[ xX]\] ", line):
+        if re.match(r"^\s*- \[[ xX~]\] ", line):
             if cur:
                 blocks.append(cur)
             cur = [line]
@@ -330,7 +330,7 @@ def gate_report(root: Path, cfg: dict, max_age: int = 2):
     gates = []
     for b in blocks:
         body = "\n".join(b)
-        m = re.match(r"^\s*- \[([ xX])\] \*\*([A-Za-z][A-Za-z0-9._-]*)", b[0])
+        m = re.match(r"^\s*- \[([ xX~])\] \*\*([A-Za-z][A-Za-z0-9._-]*)", b[0])
         if m is None or m.group(1).lower() != " ":
             continue
         gid = m.group(2)
@@ -1081,7 +1081,7 @@ def evento_emitir(root: Path, schema: dict, *, tipo: str, proyecto: str, herrami
 ETAPA_SCHEMA_CANDIDATOS = ("contracts/etapa.schema.json", ".dcl/etapa.schema.json")
 ETAPA_DIR = ".dcl/etapas"
 ETAPA_CLAVE = ("tarea", "etapa", "intento", "sesion")  # base de unicidad (SG-3)
-ETAPA_INTENTO_CORRECCION = 2  # intento ≥ 2 solo en la etapa correccion (plan v0.3, SG-3)
+ETAPA_INTENTO_CORRECCION = 2  # intento ≥ 2 solo en la etapa correccion (ADR 0021)
 
 
 class EtapaRechazada(ErrorContrato):
@@ -1526,7 +1526,7 @@ _TC_ASUNTO = re.compile(rf"^(?P<base>.*?\S)(?P<ids>\s+\[{_TC_ID}\](?:\s*\[{_TC_I
 # Falso positivo conocido, sin corregir: una negrita-etiqueta con dos puntos en una línea [x], como
 # `- [x] **Nota:** texto`, se toma por un id de tarea. Si esa línea se marca [x] nueva, tarea-check exige
 # que `Nota` exista como id en TASKS.md o ARCHIVES.md.
-_TC_TAREA = re.compile(r"^\s*- \[(?P<m>[ xX])\] \*\*(?P<id>" + _TC_ID + r"?)(?:: |:\*\*|\s+[—–-]\s+|\*\*)")
+_TC_TAREA = re.compile(r"^\s*- \[(?P<m>[ xX~])\] \*\*(?P<id>" + _TC_ID + r"?)(?:: |:\*\*|\s+[—–-]\s+|\*\*)")
 # Palabras que el hook commit-msg bloquea; un id que las contenga no podría citarse.
 _TC_RESERVADAS = ("claude", "anthropic", "co-authored", "generated with")
 _TC_ARBOL_VACIO = "4b825dc642cb6eb9a060e54bf8d69288fbbc9904"
@@ -1664,7 +1664,7 @@ def main(argv=None) -> int:
                    help="codex, claude o antigravity; nunca se infiere del entorno")
     p.add_argument("--rol", required=True)
     p.add_argument("--tarea", required=True, help="id de la tarea de TASKS.md; `-` explícito significa sin tarea declarada")
-    p.add_argument("--intento", type=int, default=None, help="1 a 3 ordinarios; 4 a 6 con autorización previa; 0 solo en sesion_inicio")
+    p.add_argument("--intento", type=int, default=None, help="1 a 2; por defecto 0 en sesion_inicio y 1 en los demás")
     p.add_argument("--resultado", default="n/a"); p.add_argument("--ref-evidencia", dest="ref_evidencia", default="-")
     p.add_argument("--modelo", default="no verificado"); p.add_argument("--esfuerzo", default="no verificado")
     p.add_argument("--sesion", default=None, help="id de sesión; obligatorio salvo en sesion_inicio, que lo genera")
@@ -1696,7 +1696,7 @@ def main(argv=None) -> int:
     p.add_argument("--rol", required=True); p.add_argument("--herramienta", required=True,
                    help="codex, claude o antigravity; nunca se infiere del entorno")
     p.add_argument("--sesion", required=True, help="id de sesión (hexadecimal) o `-`")
-    p.add_argument("--intento", type=int, default=1, help="1 a 3 ordinarios; 4 a 6 con autorización previa; 2 a 6 solo en correccion")
+    p.add_argument("--intento", type=int, default=1, help="1 a 6; 2 a 6 solo en la etapa correccion")
     p.add_argument("--resultado", default="n/a"); p.add_argument("--modelo", default="no verificado")
     p.add_argument("--esfuerzo", default="no verificado"); p.add_argument("--commit", default="-")
     p.add_argument("--ref-evidencia", dest="ref_evidencia", default="-")

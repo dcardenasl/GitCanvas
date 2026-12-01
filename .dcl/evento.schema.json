@@ -60,9 +60,9 @@
     },
     "intento": {
       "type": "integer",
-      "description": "1 a 3 son intentos ordinarios; 4 a 6 requieren autorización operativa previa. 0 solo en sesion_inicio.",
+      "description": "Formato histórico: 0 a 3; 0 solo en sesion_inicio. El runner actual emite intentos de tarea 1–2 (ADR 0022).",
       "minimum": 0,
-      "maximum": 6
+      "maximum": 3
     },
     "tipo": {
       "enum": [
