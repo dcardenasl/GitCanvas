@@ -487,6 +487,122 @@ describe("FileDiffView", () => {
     },
   );
 
+  it("vista_previa_md_y_markdown_en_diff_local", async () => {
+    for (const side of ["staged", "unstaged"] as const) {
+      for (const path of ["README.md", "docs/NOTAS.MARKDOWN"]) {
+        getWorktreeSnapshot.mockResolvedValue(
+          worktreeSnapshot([file({ path })]),
+        );
+        getWorktreeFileDiff.mockResolvedValue({
+          side,
+          revision: "revision",
+          file: file({ path }),
+        });
+        getWorktreeFileContent.mockImplementation((_root, request) =>
+          Promise.resolve({
+            ...content({
+              path: request.path,
+              text: request.version === "previous" ? "# Previous" : "# Saved",
+            }),
+            side: request.side,
+            revision: request.expected_revision ?? "revision",
+            status: "available",
+          }),
+        );
+        patchNavigation({
+          selection: { kind: "worktree", side, filePath: path },
+        });
+
+        const { unmount } = renderWithQueryClient(
+          <FileDiffView
+            repositoryPath="/tmp/repo"
+            path={path}
+            worktree={{ side }}
+          />,
+        );
+
+        expect(
+          await screen.findByRole("button", { name: "Vista previa" }),
+        ).toBeTruthy();
+        expect(
+          await screen.findByRole("region", {
+            name: `Vista previa de ${path} (Guardada)`,
+          }),
+        ).toBeTruthy();
+        await userEvent.click(screen.getByRole("button", { name: "Código" }));
+        expect(
+          screen
+            .getByRole("button", { name: "Código" })
+            .getAttribute("aria-pressed"),
+        ).toBe("true");
+        await userEvent.click(screen.getByRole("button", { name: "Render" }));
+        expect(
+          screen
+            .getByRole("button", { name: "Render" })
+            .getAttribute("aria-pressed"),
+        ).toBe("true");
+        unmount();
+      }
+    }
+  });
+
+  it("lados_de_diff_preparado_y_no_preparado", async () => {
+    for (const side of ["staged", "unstaged"] as const) {
+      const path = "README.md";
+      getWorktreeSnapshot.mockResolvedValue(
+        worktreeSnapshot([file({ path, old_path: "old-README.md" })]),
+      );
+      getWorktreeFileDiff.mockResolvedValue({
+        side,
+        revision: "revision",
+        file: file({ path, old_path: "old-README.md" }),
+      });
+      getWorktreeFileContent.mockImplementation((_root, request) =>
+        Promise.resolve({
+          ...content({
+            path: request.path,
+            text: request.version === "previous" ? "# previous" : "# saved",
+          }),
+          side: request.side,
+          revision: request.expected_revision ?? "revision",
+          status: "available",
+        }),
+      );
+      patchNavigation({
+        selection: { kind: "worktree", side, filePath: path },
+      });
+
+      const { unmount } = renderWithQueryClient(
+        <FileDiffView
+          repositoryPath="/tmp/repo"
+          path={path}
+          worktree={{ side }}
+        />,
+      );
+      await screen.findByRole("region", {
+        name: `Vista previa de ${path} (Guardada)`,
+      });
+      expect(getWorktreeFileContent.mock.calls.at(-1)?.[1]).toMatchObject({
+        side,
+        version: "saved",
+        path,
+        expected_revision: "revision",
+      });
+      await userEvent.click(screen.getByRole("button", { name: "Anterior" }));
+      await screen.findByRole("region", {
+        name: `Vista previa de ${side === "staged" ? "old-README.md" : path} (Anterior)`,
+      });
+      expect(getWorktreeFileContent.mock.calls.at(-1)?.[1]).toMatchObject({
+        side,
+        version: "previous",
+        path: side === "staged" ? "old-README.md" : path,
+        previous_path: "old-README.md",
+        expected_revision: "revision",
+      });
+      unmount();
+    }
+  });
+
   it("offers only the previous side for deleted Markdown files", async () => {
     getCommitDiff.mockResolvedValue(
       diff([file({ path: "README.md", change: "Deleted" })]),

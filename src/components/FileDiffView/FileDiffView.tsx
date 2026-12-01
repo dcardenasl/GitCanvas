@@ -208,7 +208,6 @@ export function FileDiffView(props: FileDiffViewProps) {
     selectedMode ??
     (file !== undefined &&
     !isSnapshot &&
-    !isWorktree &&
     isMarkdownPath(path) &&
     file.omitted !== "Binary"
       ? "preview"
@@ -226,35 +225,59 @@ export function FileDiffView(props: FileDiffViewProps) {
     props.commit === undefined ? null : (props.commit.parents[0] ?? null);
   const hasPrevious =
     file !== undefined &&
-    previewPreviousCommitId !== null &&
+    (isWorktree || previewPreviousCommitId !== null) &&
     file.change !== "Added";
   const hasSaved = file !== undefined && file.change !== "Deleted";
   const activePreviewSide = hasSaved ? previewSide : "previous";
   const previewPath =
-    activePreviewSide === "previous" ? (previousPath ?? path) : path;
+    activePreviewSide === "previous"
+      ? isWorktree && props.worktree.side === "unstaged"
+        ? path
+        : (previousPath ?? path)
+      : path;
   const previewCommitId =
     activePreviewSide === "previous"
       ? previewPreviousCommitId
       : props.commit?.id;
   const canReadPreviewSide =
     activePreviewSide === "previous" ? hasPrevious : hasSaved;
-  const markdownPreview = useQuery<FileContent>({
-    queryKey: queryKeys.file(
-      repositoryPath,
-      { kind: "commit", commitId: previewCommitId ?? "none" },
-      previewPath,
-      expanded,
-      undefined,
-    ),
+  const previewLocalVersion =
+    activePreviewSide === "previous" ? "previous" : "saved";
+  const markdownPreview = useQuery<FileContent | WorktreeFileContent>({
+    queryKey: [
+      ...queryKeys.file(
+        repositoryPath,
+        isWorktree
+          ? { kind: "worktree", side: props.worktree.side }
+          : { kind: "commit", commitId: previewCommitId ?? "none" },
+        previewPath,
+        expanded,
+        isWorktree ? localRevision : undefined,
+      ),
+      isWorktree ? previewLocalVersion : null,
+    ],
     enabled:
-      mode === "preview" && canReadPreviewSide && previewCommitId !== null,
-    queryFn: () =>
-      getFileContent(repositoryPath, {
+      mode === "preview" &&
+      canReadPreviewSide &&
+      (isWorktree ? localRevision !== undefined : previewCommitId !== null),
+    queryFn: () => {
+      if (isWorktree) {
+        return getWorktreeFileContent(repositoryPath, {
+          side: props.worktree.side,
+          version: previewLocalVersion,
+          path: previewPath,
+          previous_path: previousPath,
+          expected_revision: localRevision ?? null,
+          expand: expanded,
+        });
+      }
+      return getFileContent(repositoryPath, {
         commit_id: previewCommitId ?? "",
         path: previewPath,
         expand: expanded,
-      }),
-    staleTime: Infinity,
+      });
+    },
+    staleTime: isWorktree ? 1_000 : Infinity,
   });
 
   useEffect(() => {
@@ -306,6 +329,7 @@ export function FileDiffView(props: FileDiffViewProps) {
     const failure =
       diff.error ??
       whole.error ??
+      markdownPreview.error ??
       worktreePreviousImage.error ??
       worktreeSavedImage.error;
     if (failure === null) return;
@@ -321,6 +345,7 @@ export function FileDiffView(props: FileDiffViewProps) {
   }, [
     diff.error,
     whole.error,
+    markdownPreview.error,
     worktreePreviousImage.error,
     worktreeSavedImage.error,
     isWorktree,
@@ -399,8 +424,7 @@ export function FileDiffView(props: FileDiffViewProps) {
                   {t("diff.modeChanges")}
                 </button>
               )}
-              {!isWorktree &&
-                !isSnapshot &&
+              {!isSnapshot &&
                 file !== undefined &&
                 isMarkdownPath(path) &&
                 file.omitted !== "Binary" && (
