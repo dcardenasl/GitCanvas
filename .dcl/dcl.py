@@ -14,6 +14,8 @@ Subcomandos:
   remediacion    registra una apertura, corrección, commit o cierre de ciclo
   remediacion-check valida los registros dcl.remediacion/1
   remediacion-abierto consulta el único ciclo abierto de una tarea
+  commit-registrar registra un commit de commit-flow o del integrador (H10)
+  commit-check   lista commits de dev sin registro (H10)
 
 La configuracion vive en .dcl/config.json (generada por process-init desde un perfil)
 o se pasa con --config (JSON, o YAML si PyYAML esta disponible).
@@ -1502,6 +1504,49 @@ def remediacion_abierto(root: Path, schema: dict, proyecto: str, tarea: str) -> 
     if len(abiertos) != 1:
         raise ErrorContrato("remediación rechazada: se esperaba exactamente un ciclo abierto")
     return next(iter(abiertos))
+# H10: registro local de los commits creados por `commit-flow` o por el integrador. Vive en el directorio git
+# (`<git-dir>/dcl-commits/<sha>.json`) y no ensucia el árbol. Es detección, no prevención: un commit directo
+# aparece en la siguiente comprobación. Única implementación: `src/dcl_os/commits.py` la carga desde aquí.
+COMMIT_CARPETA = "dcl-commits"
+COMMIT_ORIGENES = ("commit-flow", "integrador")
+
+
+class ErrorCommits(ValueError):
+    """Entrada de registro inválida o git no disponible."""
+
+
+def _commit_git(cwd, *args):
+    r = subprocess.run(["git", "-C", str(cwd), *args], capture_output=True, text=True, check=False)
+    if r.returncode != 0:
+        raise ErrorCommits(f"git {' '.join(args[:2])}: {r.stderr.strip() or 'falló'}")
+    return r.stdout.strip()
+
+
+def commit_registrar(root, sha, origen):
+    """Escribe la entrada de un commit creado por un camino autorizado. Devuelve la ruta escrita."""
+    if origen not in COMMIT_ORIGENES:
+        raise ErrorCommits(f"origen no admitido: {origen}")
+    if not re.fullmatch(r"[0-9a-f]{40}", sha or ""):
+        raise ErrorCommits("el SHA debe tener 40 caracteres")
+    asunto = _commit_git(root, "log", "-1", "--format=%s", sha)
+    carpeta = Path(root) / _commit_git(root, "rev-parse", "--git-path", COMMIT_CARPETA)
+    carpeta.mkdir(parents=True, exist_ok=True)
+    destino = carpeta / f"{sha}.json"
+    destino.write_text(json.dumps({"sha": sha, "asunto": asunto, "origen": origen}, ensure_ascii=False) + "\n",
+                       encoding="utf-8")
+    return destino
+
+
+def commit_sin_registro(root, rama="dev", ventana=30):
+    """Commits recientes de `rama` sin entrada de registro. Solo lectura."""
+    carpeta = Path(root) / _commit_git(root, "rev-parse", "--git-path", COMMIT_CARPETA)
+    faltan = []
+    for sha in filter(None, _commit_git(root, "rev-list", f"--max-count={ventana}", rama).splitlines()):
+        if not (carpeta / f"{sha}.json").is_file():
+            faltan.append({"sha": sha, "asunto": _commit_git(root, "log", "-1", "--format=%s", sha)})
+    return faltan
+
+
 # ----------------------------------------------------------------------- main
 def print_report(rep: Report, ok_msg: str) -> int:
     for w in rep.warnings:
@@ -1707,8 +1752,30 @@ def main(argv=None) -> int:
     p.add_argument("--mensaje", required=True, help="archivo con el mensaje del commit")
     p.add_argument("--amend", action="store_true", help="evalúa contra HEAD~1 (commit --amend)")
     p.add_argument("--root", default="."); p.add_argument("--config", default=None)
+    p = sub.add_parser("commit-registrar", help="registra un commit de commit-flow o del integrador (H10)")
+    p.add_argument("--cwd", required=True); p.add_argument("--sha", required=True)
+    p.add_argument("--origen", required=True, choices=COMMIT_ORIGENES)
+    p = sub.add_parser("commit-check", help="lista commits recientes sin registro de commit-flow o del integrador (H10)")
+    p.add_argument("--cwd", required=True); p.add_argument("--rama", default="dev"); p.add_argument("--ventana", type=int, default=30)
 
     a = ap.parse_args(argv)
+    if a.cmd == "commit-registrar":
+        try:
+            destino = commit_registrar(Path(a.cwd).resolve(), a.sha, a.origen)
+        except ErrorCommits as e:
+            print(json.dumps({"estado": "fallido", "error": str(e)}, ensure_ascii=False))
+            return 2
+        print(json.dumps({"estado": "registrado", "archivo": str(destino)}, ensure_ascii=False))
+        return 0
+    if a.cmd == "commit-check":
+        try:
+            faltan = commit_sin_registro(Path(a.cwd).resolve(), a.rama, a.ventana)
+        except ErrorCommits as e:
+            print(json.dumps({"estado": "fallido", "error": str(e)}, ensure_ascii=False))
+            return 2
+        print(json.dumps({"estado": "limpio" if not faltan else "sin_registro", "commits": faltan},
+                         ensure_ascii=False, indent=2))
+        return 0 if not faltan else 1
     if a.cmd == "tarea-check":
         try:
             root = Path(a.root).resolve()
