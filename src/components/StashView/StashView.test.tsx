@@ -27,6 +27,8 @@ const ipc = vi.hoisted(() => ({
   getStashFileDiff: vi.fn<typeof Ipc.getStashFileDiff>(),
   getStashFileContent: vi.fn<typeof Ipc.getStashFileContent>(),
   getStashImage: vi.fn<typeof Ipc.getStashImage>(),
+  getWorktreeSnapshot: vi.fn<typeof Ipc.getWorktreeSnapshot>(),
+  getWorktreeFileDiff: vi.fn<typeof Ipc.getWorktreeFileDiff>(),
 }));
 vi.mock("../../lib/ipc", async (original) => ({
   ...(await original<typeof Ipc>()),
@@ -265,6 +267,54 @@ describe("stash inventory and saved readers", () => {
       screen.getByRole("button", { name: "Volver al gráfico" }),
     );
     expect(activeNavigation().stash?.center).toBe("graph");
+  });
+
+  it("stash_lado_seleccionado_sin_worktree_vivo", async () => {
+    navigationActionsFor(root).openStash(stashEntry());
+    ipc.getStashFileContent.mockImplementation((_root, request) =>
+      Promise.resolve({
+        inspection: stashFilesPage().inspection,
+        file_key: request.file.file_key,
+        side: request.side,
+        version:
+          request.side === "previous"
+            ? stashFile().previous
+            : stashFile().saved,
+        outcome: {
+          kind: "available",
+          content: {
+            path: "notes.txt",
+            text:
+              request.side === "previous"
+                ? "saved base only"
+                : "saved stash only",
+            bytes: "16",
+            lines: 1,
+            omitted: null,
+          },
+        },
+        limits: stashFilesPage().limits,
+      }),
+    );
+    renderWithQueryClient(<Inspection />);
+    await userEvent.click(
+      await screen.findByRole("button", { name: /notes.txt/ }),
+    );
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Versión anterior" }),
+    );
+    expect(await screen.findByText("saved base only")).toBeTruthy();
+    expect(ipc.getStashFileContent.mock.calls.at(-1)?.[1].side).toBe(
+      "previous",
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: "Versión guardada" }),
+    );
+    expect(await screen.findByText("saved stash only")).toBeTruthy();
+    expect(ipc.getStashFileContent.mock.calls.at(-1)?.[1].side).toBe("saved");
+    expect(ipc.getWorktreeSnapshot).not.toHaveBeenCalled();
+    expect(ipc.getWorktreeFileDiff).not.toHaveBeenCalled();
   });
 
   it("opens and compares exact stash image versions", async () => {

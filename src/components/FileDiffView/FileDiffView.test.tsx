@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, screen } from "@testing-library/react";
+import { act, cleanup, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -793,6 +793,57 @@ describe("FileDiffView", () => {
       });
       renderView("local.ts", { side: "unstaged" });
     }
+
+    it("worktree_changed_oculta_contenido_hasta_relectura", async () => {
+      getWorktreeSnapshot.mockResolvedValue(worktreeSnapshot([local()]));
+      getWorktreeFileDiff.mockResolvedValue({
+        side: "unstaged",
+        revision: "revision",
+        file: local(),
+      });
+      patchNavigation({
+        selection: { kind: "worktree", side: "unstaged", filePath: "local.ts" },
+      });
+      const client = createTestQueryClient();
+      renderWithQueryClient(
+        <FileDiffView
+          repositoryPath="/tmp/repo"
+          path="local.ts"
+          worktree={{ side: "unstaged" }}
+        />,
+        client,
+      );
+      expect(await findLine("const b = 3;")).toBeInstanceOf(HTMLElement);
+
+      let finishSnapshot!: (snapshot: WorktreeSnapshot) => void;
+      getWorktreeSnapshot.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finishSnapshot = resolve;
+          }),
+      );
+      getWorktreeFileDiff.mockRejectedValueOnce(
+        Object.assign(new Error("stale revision"), { kind: "WorktreeChanged" }),
+      );
+      await client.invalidateQueries({
+        queryKey: ["worktree-file-diff", "/tmp/repo"],
+      });
+      expect(await screen.findByRole("status")).toBeTruthy();
+      expect(screen.queryByText("const b = 3;")).toBeNull();
+
+      getWorktreeFileDiff.mockResolvedValueOnce({
+        side: "unstaged",
+        revision: "newer",
+        file: local(),
+      });
+      act(() => {
+        finishSnapshot({ ...worktreeSnapshot([local()]), revision: "newer" });
+      });
+      expect(await findLine("const b = 3;")).toBeInstanceOf(HTMLElement);
+      expect(getWorktreeFileDiff.mock.calls.at(-1)?.[1]).toMatchObject({
+        expected_revision: "newer",
+      });
+    });
 
     it("reads it again under the new revision instead of closing", async () => {
       getWorktreeSnapshot.mockResolvedValueOnce(worktreeSnapshot([local()]));

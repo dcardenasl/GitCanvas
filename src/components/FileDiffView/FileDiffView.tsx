@@ -324,6 +324,16 @@ export function FileDiffView(props: FileDiffViewProps) {
   });
 
   const refetchLocalSnapshot = localSnapshot.refetch;
+  const worktreeRevisionStale =
+    isWorktree &&
+    localRevision !== undefined &&
+    [
+      diff.error,
+      whole.error,
+      markdownPreview.error,
+      worktreePreviousImage.error,
+      worktreeSavedImage.error,
+    ].some((failure) => errorKind(failure) === "WorktreeChanged");
   useEffect(() => {
     if (!isWorktree) return;
     const failure =
@@ -350,6 +360,7 @@ export function FileDiffView(props: FileDiffViewProps) {
     worktreeSavedImage.error,
     isWorktree,
     refetchLocalSnapshot,
+    localRevision,
   ]);
 
   useEffect(() => {
@@ -522,7 +533,11 @@ export function FileDiffView(props: FileDiffViewProps) {
             <ErrorMessage error={localSnapshot.error} />
           </div>
         )}
-        {mode === "diff" ? (
+        {worktreeRevisionStale ? (
+          <p className="state file-diff__state" role="status">
+            {t("diff.readingFile")}
+          </p>
+        ) : mode === "diff" ? (
           <>
             {diff.isPending && (
               <p className="state file-diff__state">{t("diff.readingDiff")}</p>
