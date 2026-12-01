@@ -40,6 +40,11 @@
   "filesCount": "{{count}} files",
   "readFailed": "Could not read this saved state.",
   "hardLimit": "This file exceeds the maximum preview size.",
+  "previewFormatLabel": "Markdown preview format",
+  "previewRender": "Render",
+  "previewCode": "Code",
+  "previewRegion": "Preview of {{path}} ({{side}})",
+  "previewLimit": "This file is too large to render. Use Code to view its source.",
   "sourcePath": "Saved path: {{path}}",
   "graph": {
     "title": "Stashes based on this commit",

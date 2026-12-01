@@ -12,6 +12,8 @@ import { WholeFilePreview } from "../FileDiffView/WholeFilePreview";
 import { ErrorMessage } from "../ErrorMessage";
 import { focusStashControl } from "./metadata";
 import { ImageCompare } from "../ImageCompare";
+import { SafeMarkdown } from "../Markdown";
+import { isMarkdownPath } from "../Markdown/isMarkdownPath";
 import "../FileDiffView/FileDiffView.css";
 
 /** Reads exact immutable versions, with no current-HEAD or working-tree queries. */
@@ -25,6 +27,7 @@ export function StashFileView({
   const { t } = useTranslation(["stash", "common"]);
   const { updateStash } = useNavigationActions();
   const [wrap, setWrap] = useState(true);
+  const [previewCode, setPreviewCode] = useState(false);
   const id = view.entry.stash_id;
   const selected = view.file;
   const key = selected?.key ?? "";
@@ -98,6 +101,18 @@ export function StashFileView({
     staleTime: Infinity,
   });
   const current = effectiveReading === "diff" ? diff : whole;
+  const content = whole.data?.outcome;
+  const markdown =
+    isMarkdownPath(path) &&
+    selected?.file.omitted == null &&
+    content?.kind === "available" &&
+    content.content.text !== null &&
+    content.content.omitted === null &&
+    BigInt(content.content.bytes) <= 2n * 1024n * 1024n;
+  const previewLimit =
+    content?.kind === "available" &&
+    (content.content.omitted === "TooLarge" ||
+      BigInt(content.content.bytes) > 2n * 1024n * 1024n);
   const expand = () => {
     updateStash(id, (state) => ({ ...state, expanded: true }));
   };
@@ -166,6 +181,35 @@ export function StashFileView({
               </button>
             )}
           </div>
+          {markdown &&
+            (view.reading === "previous" || view.reading === "saved") && (
+              <div
+                className="segmented"
+                role="group"
+                aria-label={t("previewFormatLabel")}
+              >
+                <button
+                  type="button"
+                  className="segmented__option"
+                  aria-pressed={!previewCode}
+                  onClick={() => {
+                    setPreviewCode(false);
+                  }}
+                >
+                  {t("previewRender")}
+                </button>
+                <button
+                  type="button"
+                  className="segmented__option"
+                  aria-pressed={previewCode}
+                  onClick={() => {
+                    setPreviewCode(true);
+                  }}
+                >
+                  {t("previewCode")}
+                </button>
+              </div>
+            )}
           {effectiveReading !== "image" && (
             <button
               type="button"
@@ -249,15 +293,34 @@ export function StashFileView({
                   {whole.data.version.path_lossy && <> · {t("lossy")}</>}
                 </p>
               )}
+              {previewLimit && (
+                <p className="diff-viewer__notice">{t("previewLimit")}</p>
+              )}
               {whole.data.outcome.kind === "available" ? (
-                <WholeFilePreview
-                  content={whole.data.outcome.content}
-                  path={whole.data.version?.path ?? path}
-                  wrap={wrap}
-                  expanded={view.expanded}
-                  fetching={whole.isFetching}
-                  onExpand={expand}
-                />
+                previewCode || !markdown ? (
+                  <WholeFilePreview
+                    content={whole.data.outcome.content}
+                    path={whole.data.version?.path ?? path}
+                    wrap={wrap}
+                    expanded={view.expanded}
+                    fetching={whole.isFetching}
+                    onExpand={expand}
+                  />
+                ) : (
+                  <div
+                    role="region"
+                    aria-label={t("previewRegion", {
+                      path: whole.data.version?.path ?? path,
+                      side: t(side),
+                    })}
+                  >
+                    <SafeMarkdown
+                      className="markdown-preview"
+                      markdown={whole.data.outcome.content.text ?? ""}
+                      policy="file"
+                    />
+                  </div>
+                )
               ) : (
                 <p className="diff-viewer__notice">
                   {t(whole.data.outcome.reason)}
