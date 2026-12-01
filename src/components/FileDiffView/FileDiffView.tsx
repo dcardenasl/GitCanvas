@@ -206,10 +206,7 @@ export function FileDiffView(props: FileDiffViewProps) {
     (worktreeSavedImageRequest !== null && worktreeSavedImage.isPending);
   const mode: Mode =
     selectedMode ??
-    (file !== undefined &&
-    !isSnapshot &&
-    isMarkdownPath(path) &&
-    file.omitted !== "Binary"
+    (file !== undefined && !isSnapshot && isMarkdownPath(path)
       ? "preview"
       : isSnapshot
         ? probeImage
@@ -279,6 +276,12 @@ export function FileDiffView(props: FileDiffViewProps) {
     },
     staleTime: isWorktree ? 1_000 : Infinity,
   });
+  const previewBlocked =
+    markdownPreview.data !== undefined &&
+    (markdownPreview.data.omitted !== null ||
+      markdownPreview.data.text === null ||
+      BigInt(markdownPreview.data.bytes) > 2n * 1024n * 1024n);
+  const showPreviewCode = previewCode || previewBlocked;
 
   useEffect(() => {
     if (
@@ -435,21 +438,18 @@ export function FileDiffView(props: FileDiffViewProps) {
                   {t("diff.modeChanges")}
                 </button>
               )}
-              {!isSnapshot &&
-                file !== undefined &&
-                isMarkdownPath(path) &&
-                file.omitted !== "Binary" && (
-                  <button
-                    type="button"
-                    className="segmented__option"
-                    aria-pressed={mode === "preview"}
-                    onClick={() => {
-                      setMode("preview");
-                    }}
-                  >
-                    {t("diff.modePreview")}
-                  </button>
-                )}
+              {!isSnapshot && file !== undefined && isMarkdownPath(path) && (
+                <button
+                  type="button"
+                  className="segmented__option"
+                  aria-pressed={mode === "preview"}
+                  onClick={() => {
+                    setMode("preview");
+                  }}
+                >
+                  {t("diff.modePreview")}
+                </button>
+              )}
               <button
                 type="button"
                 className="segmented__option"
@@ -605,11 +605,8 @@ export function FileDiffView(props: FileDiffViewProps) {
               <button
                 type="button"
                 className="segmented__option"
-                aria-pressed={!previewCode}
-                disabled={
-                  markdownPreview.data !== undefined &&
-                  BigInt(markdownPreview.data.bytes) > 2n * 1024n * 1024n
-                }
+                aria-pressed={!showPreviewCode}
+                disabled={previewBlocked}
                 onClick={() => {
                   setPreviewCode(false);
                 }}
@@ -619,7 +616,7 @@ export function FileDiffView(props: FileDiffViewProps) {
               <button
                 type="button"
                 className="segmented__option"
-                aria-pressed={previewCode}
+                aria-pressed={showPreviewCode}
                 onClick={() => {
                   setPreviewCode(true);
                 }}
@@ -641,7 +638,7 @@ export function FileDiffView(props: FileDiffViewProps) {
               </div>
             )}
             {markdownPreview.data &&
-              (previewCode ? (
+              (showPreviewCode ? (
                 <WholeFilePreview
                   content={markdownPreview.data}
                   path={previewPath}
@@ -653,7 +650,7 @@ export function FileDiffView(props: FileDiffViewProps) {
                   }}
                 />
               ) : markdownPreview.data.text !== null &&
-                markdownPreview.data.omitted !== "Binary" &&
+                markdownPreview.data.omitted === null &&
                 BigInt(markdownPreview.data.bytes) <= 2n * 1024n * 1024n ? (
                 <div
                   role="region"

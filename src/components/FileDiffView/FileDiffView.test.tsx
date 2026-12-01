@@ -623,12 +623,10 @@ describe("FileDiffView", () => {
     expect(screen.queryByRole("button", { name: "Guardada" })).toBeNull();
   });
 
-  it.each(["readme.mdx", "md.txt", "binary.md"])(
+  it.each(["readme.mdx", "md.txt"])(
     "does not offer preview for %s",
     async (path) => {
-      getCommitDiff.mockResolvedValue(
-        diff([file({ path, omitted: path === "binary.md" ? "Binary" : null })]),
-      );
+      getCommitDiff.mockResolvedValue(diff([file({ path })]));
       renderWithQueryClient(
         <FileDiffView repositoryPath="/tmp/repo" path={path} commit={COMMIT} />,
       );
@@ -691,6 +689,211 @@ describe("FileDiffView", () => {
     expect(
       screen.getByRole("button", { name: "Render" }).getAttribute("disabled"),
     ).not.toBeNull();
+  });
+
+  it("omision_tipada_en_render_y_codigo_por_estado", async () => {
+    const notices: Record<string, string> = {
+      Binary: "Archivo binario",
+      Conflict: "Archivo con conflictos sin resolver. No se muestra contenido.",
+      IntentToAdd:
+        "Archivo marcado para añadir (intent-to-add). Aún no hay contenido guardado.",
+      NoPrevious: "Este archivo no tiene versión anterior.",
+    };
+    for (const [omitted, notice] of Object.entries(notices)) {
+      getCommitDiff.mockReset().mockResolvedValue(
+        diff([
+          file({
+            path: "README.md",
+            omitted: omitted as FileDiff["omitted"],
+          }),
+        ]),
+      );
+      getFileContent.mockReset().mockResolvedValue(
+        content({
+          path: "README.md",
+          omitted: omitted as FileContent["omitted"],
+          text: null,
+        }),
+      );
+      const { unmount } = renderView("README.md");
+
+      expect(
+        await screen.findByText((text) => text.includes(notice)),
+      ).toBeTruthy();
+      expect(
+        screen.queryByRole("region", { name: /Vista previa de/ }),
+      ).toBeNull();
+      expect(document.querySelector(".diff-line")).toBeNull();
+      const render = screen.getByRole("button", { name: "Render" });
+      expect(render).toHaveProperty("disabled", true);
+      await userEvent.click(screen.getByRole("button", { name: "Código" }));
+      expect(
+        await screen.findByText((text) => text.includes(notice)),
+      ).toBeTruthy();
+      await userEvent.click(
+        screen.getByRole("button", { name: "Archivo completo" }),
+      );
+      expect(
+        await screen.findByText((text) => text.includes(notice)),
+      ).toBeTruthy();
+      expect(
+        screen.queryByRole("region", { name: /Vista previa de/ }),
+      ).toBeNull();
+      expect(document.querySelector(".diff-line")).toBeNull();
+      unmount();
+    }
+  });
+
+  it("cambiar_de_lado_valido_a_omitido_no_deja_texto_residual", async () => {
+    getCommitDiff.mockResolvedValue(
+      diff([file({ path: "README.md" }), file({ path: "other.md" })]),
+    );
+    getFileContent.mockImplementation((_root, request) =>
+      Promise.resolve(
+        request.path === "other.md"
+          ? content({ path: request.path, text: "# contenido de otro" })
+          : request.commit_id === COMMIT.id
+            ? content({ path: request.path, text: "# contenido guardado" })
+            : content({ path: request.path, omitted: "Conflict", text: null }),
+      ),
+    );
+    const { rerender } = renderWithQueryClient(
+      <FileDiffView
+        repositoryPath="/tmp/repo"
+        path="README.md"
+        commit={COMMIT}
+      />,
+    );
+    expect(
+      await screen.findByRole("region", { name: /Vista previa de README.md/ }),
+    ).toBeTruthy();
+    expect(await screen.findByText(/contenido guardado/)).toBeTruthy();
+
+    rerender(
+      <FileDiffView
+        repositoryPath="/tmp/repo"
+        path="other.md"
+        commit={COMMIT}
+      />,
+    );
+    expect(
+      await screen.findByRole("region", { name: /Vista previa de other.md/ }),
+    ).toBeTruthy();
+    expect(await screen.findByText(/contenido de otro/)).toBeTruthy();
+    expect(screen.queryByText(/contenido guardado/)).toBeNull();
+
+    rerender(
+      <FileDiffView
+        repositoryPath="/tmp/repo"
+        path="README.md"
+        commit={COMMIT}
+      />,
+    );
+    expect(await screen.findByText(/contenido guardado/)).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Anterior" }));
+    expect(
+      await screen.findByText(
+        "Archivo con conflictos sin resolver. No se muestra contenido.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(/contenido guardado/)).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Guardada" }));
+    expect(
+      await screen.findByRole("region", { name: /Vista previa de README.md/ }),
+    ).toBeTruthy();
+    expect(await screen.findByText(/contenido guardado/)).toBeTruthy();
+
+    await userEvent.click(screen.getByRole("button", { name: "Anterior" }));
+    expect(
+      await screen.findByText(
+        "Archivo con conflictos sin resolver. No se muestra contenido.",
+      ),
+    ).toBeTruthy();
+    rerender(
+      <FileDiffView
+        repositoryPath="/tmp/repo"
+        path="other.md"
+        commit={COMMIT}
+      />,
+    );
+    expect(
+      await screen.findByRole("region", { name: /Vista previa de other.md/ }),
+    ).toBeTruthy();
+    expect(await screen.findByText(/contenido de otro/)).toBeTruthy();
+    expect(screen.queryByText(/contenido guardado/)).toBeNull();
+  });
+
+  it("too_large_conserva_expansion_y_bloquea_render", async () => {
+    getCommitDiff.mockResolvedValue(diff([file({ path: "README.md" })]));
+    getFileContent.mockImplementation((_root, request) =>
+      Promise.resolve(
+        request.expand
+          ? content({
+              path: "README.md",
+              bytes: "5242880",
+              text: "expanded source",
+            })
+          : content({
+              path: "README.md",
+              bytes: "5242880",
+              omitted: "TooLarge",
+              text: null,
+            }),
+      ),
+    );
+    const { unmount } = renderView("README.md");
+    expect(
+      await screen.findByText(
+        "El archivo supera el límite de renderizado. Usa Código para ver su fuente.",
+      ),
+    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Render" })).toHaveProperty(
+      "disabled",
+      true,
+    );
+    expect(
+      screen.getByRole("button", { name: "Ver archivo completo" }),
+    ).toBeTruthy();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Ver archivo completo" }),
+    );
+    expect(await screen.findByText("expanded source")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Render" })).toHaveProperty(
+      "disabled",
+      true,
+    );
+    unmount();
+
+    getCommitDiff
+      .mockReset()
+      .mockResolvedValue(diff([file({ path: "small.md" })]));
+    getFileContent.mockReset().mockImplementation((_root, request) =>
+      Promise.resolve(
+        request.expand
+          ? content({ path: "small.md", bytes: "42", text: "# expanded" })
+          : content({
+              path: "small.md",
+              bytes: "42",
+              lines: 9000,
+              omitted: "TooLarge",
+              text: null,
+            }),
+      ),
+    );
+    renderView("small.md");
+    expect(
+      await screen.findByRole("button", { name: "Ver archivo completo" }),
+    ).toBeTruthy();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Ver archivo completo" }),
+    );
+    expect(
+      await screen.findByRole("button", { name: "Render" }),
+    ).toHaveProperty("disabled", false);
+    await userEvent.click(screen.getByRole("button", { name: "Render" }));
+    expect(
+      await screen.findByRole("region", { name: /Vista previa de small.md/ }),
+    ).toBeTruthy();
   });
 
   it("opens the file's history from its diff, starting at this commit", async () => {

@@ -30,6 +30,12 @@ export function WholeFilePreview({
         {t("diff.binaryFile", { count: Number(content.bytes) })}
       </p>
     );
+  if (content.omitted === "Conflict")
+    return <p className="diff-viewer__notice">{t("diff.conflictFile")}</p>;
+  if (content.omitted === "IntentToAdd")
+    return <p className="diff-viewer__notice">{t("diff.intentToAddFile")}</p>;
+  if (content.omitted === "NoPrevious")
+    return <p className="diff-viewer__notice">{t("diff.noPreviousFile")}</p>;
   if (content.omitted === "TooLarge")
     return (
       <div className="diff-viewer__notice">
