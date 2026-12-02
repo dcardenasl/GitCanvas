@@ -69,6 +69,85 @@ STATE_OK = re.compile(r"^(planificada|publicada v\d+\.\d+\.\d+)$", re.I)
 
 
 # ----------------------------------------------------------------- utilidades
+import contextlib as _contextlib
+import threading as _threading
+
+
+class _RegistroLock:
+    """Cerrojo entre procesos asociado a la identidad de una raíz DCL."""
+    def __init__(self):
+        self._local = _threading.local()
+
+    @staticmethod
+    def identidad(root: Path):
+        root_stat = root.stat()
+        return (root_stat.st_dev, root_stat.st_ino)
+
+    @staticmethod
+    def validar_identidad(root: Path, identidad) -> None:
+        try:
+            actual = _RegistroLock.identidad(root)
+        except OSError as error:
+            raise ErrorContrato("la raíz de registros fue retirada; no se escribe") from error
+        if actual != identidad:
+            raise ErrorContrato("la raíz de registros cambió durante el cierre; no se escribe")
+
+    @property
+    def _dueños(self):
+        if not hasattr(self._local, "dueños"):
+            self._local.dueños = {}
+        return self._local.dueños
+
+    @_contextlib.contextmanager
+    def __call__(self, raiz):
+        import fcntl
+        try:
+            root = Path(raiz).resolve(strict=True)
+        except OSError as error:
+            raise ErrorContrato("la raíz de registros no existe; no se escribe") from error
+        clave = str(root)
+        dueño = self._dueños.get(clave)
+        if dueño is not None:
+            dueño["profundidad"] += 1
+            try:
+                self.validar_identidad(root, dueño["identidad"])
+                yield
+            finally:
+                dueño["profundidad"] -= 1
+            return
+        if not root.is_dir():
+            raise ErrorContrato("la raíz de registros no existe; no se escribe")
+        try:
+            identidad = self.identidad(root)
+            import hashlib
+            import stat
+            import tempfile
+            carpeta = Path(tempfile.gettempdir()) / f"dcl-registros-{os.getuid()}"
+            carpeta.mkdir(mode=0o700, exist_ok=True)
+            estado_carpeta = carpeta.lstat()
+            if not stat.S_ISDIR(estado_carpeta.st_mode) or estado_carpeta.st_uid != os.getuid():
+                raise ErrorContrato("el directorio temporal de cerrojos no es privado")
+            os.chmod(carpeta, 0o700)
+            ruta_lock = carpeta / f"{identidad[0]}-{identidad[1]}-{hashlib.sha256(os.fsencode(root)).hexdigest()}.lock"
+            fd = os.open(ruta_lock, os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
+        except OSError as error:
+            raise ErrorContrato("la raíz de registros fue retirada; no se escribe") from error
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            self.validar_identidad(root, identidad)
+            dueño = {"identidad": identidad, "profundidad": 1, "fd": fd}
+            self._dueños[clave] = dueño
+            try:
+                yield
+            finally:
+                self._dueños.pop(clave, None)
+        finally:
+            os.close(fd)
+
+
+registro_lock = _RegistroLock()
+
+
 def load_yaml(text: str):
     """Lee YAML. PyYAML solo hace falta en dcl-os (perfiles y portfolio), nunca en un proyecto instalado."""
     try:
@@ -305,9 +384,55 @@ def doc_check(root: Path, cfg: dict) -> Report:
             if sec.lower() not in titulos:
                 rep.err("R7", f"SNAPSHOT.md: falta la sección '{sec}'")
 
+    check_tasks_registro(root, cfg, rep)
     return rep
 
 
+# R8 (DCL-REG-3, ADR 0025): filas de TASKS frente al registro de estado, y límites de tamaño.
+# Con registro (lo crea la migración DCL-REG-5) los incumplimientos son errores; sin registro son avisos.
+TASKS_MAX_LINEAS = 250
+TASKS_MAX_FILA = 1200
+MARCA_ESTADO = {" ": "abierta", "x": "hecha", "X": "hecha", "~": "limitada"}
+FILA_R8 = re.compile(r"^\s*- \[([ xX~])\] \*\*([A-Za-z0-9][A-Za-z0-9._-]*)")
+
+
+def registro_estado_path(root: Path, cfg: dict) -> Path:
+    return root / ".dcl" / "estado" / f"{cfg.get('nombre', '')}.json"
+
+
+def check_tasks_registro(root: Path, cfg: dict, rep: Report) -> None:
+    d = cfg["doc_check"]
+    ruta = root / d["tasks"]
+    if not ruta.exists():
+        return
+    lineas = read(ruta).splitlines()
+    reg = registro_estado_path(root, cfg)
+    con_registro = reg.exists()
+    sev = rep.err if con_registro else rep.warn
+    if len(lineas) > TASKS_MAX_LINEAS:  # aviso: un error aquí impedía planificar una sola tarea nueva
+        rep.warn("R8", f"{d['tasks']}: {len(lineas)} líneas (límite {TASKS_MAX_LINEAS}); archiva filas cerradas")
+    for n, linea in enumerate(lineas, 1):
+        if FILA_R8.match(linea) and len(linea) > TASKS_MAX_FILA:
+            sev("R8", f"{d['tasks']}:{n}: fila de {len(linea)} caracteres (límite {TASKS_MAX_FILA})")
+    if not con_registro:
+        rep.warn("R8", "sin registro de estado: consistencia fila/registro pendiente de la migración (DCL-REG-5)")
+        return
+    try:
+        tareas = json.loads(reg.read_text(encoding="utf-8")).get("tareas", {})
+    except (OSError, ValueError) as error:
+        rep.err("R8", f"{reg}: registro ilegible ({error})")
+        return
+    for n, linea in enumerate(lineas, 1):
+        m = FILA_R8.match(linea)
+        if not m:
+            continue
+        tid, esperado, real = m.group(2), MARCA_ESTADO[m.group(1)], tareas.get(m.group(2))
+        if real is None and esperado == "abierta":  # fila recién planificada: `worktree crear` la registra
+            rep.warn("R8", f"{d['tasks']}:{n}: {tid} aún no está en el registro (se registra al crear su worktree)")
+        elif real is None:
+            rep.err("R8", f"{d['tasks']}:{n}: {tid} no está en el registro")
+        elif real != esperado:
+            rep.err("R8", f"{d['tasks']}:{n}: {tid} es '{esperado}' en la fila y '{real}' en el registro")
 # ---------------------------------------------------------------- gate-report
 def gate_report(root: Path, cfg: dict, max_age: int = 2):
     d = cfg["doc_check"]
@@ -960,6 +1085,43 @@ def json_estricto(texto: str):
     return json.loads(texto, object_pairs_hook=pares, parse_constant=constante)
 
 
+# DCL-REG-11: el diario tipado `dcl.diario/1` es el formato que se escribe; `dcl.evento/1` sigue leyéndose.
+# Los lectores trabajan siempre con la forma `dcl.evento/1`: `evento_normalizar` convierte la línea nueva a ella.
+DIARIO_ESQUEMA = "dcl.diario/1"
+DIARIO_TIPO_POR_LEGADO = {
+    "sesion_inicio": "sesion", "sesion_fin": "sesion", "latido": "sesion",
+    "tarea_inicio": "tarea", "tarea_fin": "tarea", "revision_fin": "revision", "bloqueo": "ciclo",
+}
+DIARIO_CAMPOS_DATOS = ("herramienta", "rol", "modelo", "esfuerzo", "intento", "resultado", "ref_evidencia", "fuente")
+
+
+def evento_a_diario(evento: dict) -> dict:
+    """Línea `dcl.diario/1` de un evento `dcl.evento/1`. Conserva el tipo original y todos sus campos."""
+    tipo = DIARIO_TIPO_POR_LEGADO.get(evento.get("tipo"))
+    if tipo is None:
+        raise ValueError(f"tipo de evento sin equivalencia en el diario: {evento.get('tipo')!r}")
+    return {"schema": DIARIO_ESQUEMA, "ts": evento["ts"], "proyecto": evento["proyecto"], "tipo": tipo,
+            "sesion": evento["sesion"], "tarea": evento["tarea"],
+            "datos": {"tipo_original": evento["tipo"], **{c: evento[c] for c in DIARIO_CAMPOS_DATOS}}}
+
+
+def evento_desde_diario(linea: dict) -> dict:
+    """Forma `dcl.evento/1` de una línea `dcl.diario/1`. Lanza ValueError si le falta el tipo original."""
+    datos = linea.get("datos")
+    if not isinstance(datos, dict) or datos.get("tipo_original") not in DIARIO_TIPO_POR_LEGADO:
+        raise ValueError("línea del diario sin tipo original reconocible")
+    return {"schema": "dcl.evento/1", "ts": linea.get("ts"), "proyecto": linea.get("proyecto"),
+            "sesion": linea.get("sesion"), "tarea": linea.get("tarea"), "tipo": datos["tipo_original"],
+            **{c: datos.get(c) for c in DIARIO_CAMPOS_DATOS}}
+
+
+def evento_normalizar(evento):
+    """Forma `dcl.evento/1` para cualquier línea de evento o de diario; el resto se devuelve tal cual."""
+    if isinstance(evento, dict) and evento.get("schema") == DIARIO_ESQUEMA:
+        return evento_desde_diario(evento)
+    return evento
+
+
 def evento_check(archivos, schema: dict) -> tuple[list[str], int]:
     """([«archivo:línea: campo: motivo»], eventos leídos). Una línea en blanco se ignora.
 
@@ -982,6 +1144,11 @@ def evento_check(archivos, schema: dict) -> tuple[list[str], int]:
                 raise ErrorContrato(f"{archivo}:{n}: (json): anidación excesiva, no se puede analizar")
             except (ValueError, UnicodeDecodeError) as e:
                 fallos.append(f"{archivo}:{n}: (json): {type(e).__name__}: {str(e)[:80]}")
+                continue
+            try:
+                evento = evento_normalizar(evento)
+            except ValueError as e:
+                fallos.append(f"{archivo}:{n}: (diario): {e}")
                 continue
             for campo, motivo in evento_validar(evento, schema):
                 fallos.append(f"{archivo}:{n}: {campo}: {motivo}")
@@ -1015,68 +1182,69 @@ def evento_emitir(root: Path, schema: dict, *, tipo: str, proyecto: str, herrami
     solo añaden a un archivo que ya existe, y nunca lo reescriben. Todo fallo de entorno (enlace
     simbólico, carpeta que es un archivo, permisos) sale como ErrorContrato, nunca como traceback."""
     ahora = ahora or _datetime.now(_timezone.utc)
-    sin_sesion = tipo != "sesion_inicio" and not sesion
-    if tipo == "sesion_inicio":
-        sesion = sesion or secrets.token_hex(8)
-    elif sin_sesion:
-        sesion = "00000000"  # marcador solo para validar el resto; se corta antes de escribir
-    evento = {
-        "schema": schema.get("properties", {}).get("schema", {}).get("const"),
-        "ts": ahora.astimezone(_timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "proyecto": proyecto, "sesion": sesion, "herramienta": herramienta, "rol": rol,
-        "modelo": modelo, "esfuerzo": esfuerzo, "tarea": tarea,
-        "intento": (0 if tipo == "sesion_inicio" else 1) if intento is None else intento,
-        "tipo": tipo, "resultado": resultado, "ref_evidencia": ref_evidencia, "fuente": fuente,
-    }
-    errs = evento_validar(evento, schema)
-    if errs:
-        lineas = []
-        for campo, motivo in errs:
-            desc = schema.get("properties", {}).get(campo.split(".")[0], {}).get("description")
-            lineas.append(f"{campo}: {motivo}" + (f" ({desc})" if desc else ""))
-        raise ErrorContrato("evento inválido, no se escribió nada:\n  " + "\n  ".join(lineas))
-    if sin_sesion:
-        raise ErrorContrato("este tipo de evento necesita --sesion (el id que imprimió sesion_inicio)")
-
-    carpeta = root / EVENTO_DIR
-    for ruta in (root / ".dcl", carpeta):
-        if ruta.is_symlink():
-            raise ErrorContrato(f"{ruta.relative_to(root)} es un enlace simbólico; no escribo ahí")
-    if carpeta.exists() and not carpeta.is_dir():
-        raise ErrorContrato(f"{EVENTO_DIR} existe y no es una carpeta; no escribo ahí")
-    sufijo = f"-{proyecto}-{herramienta}-{sesion}.jsonl"
-    linea = (json.dumps(evento, ensure_ascii=False, separators=(", ", ": ")) + "\n").encode("utf-8")
-    try:
-        existentes = _evento_archivos(carpeta, sesion)
+    with registro_lock(root):
+        sin_sesion = tipo != "sesion_inicio" and not sesion
         if tipo == "sesion_inicio":
-            if existentes:
-                raise ErrorContrato(f"la sesión {sesion} ya existe ({existentes[0]}); no se sobrescribe")
-            carpeta.mkdir(parents=True, exist_ok=True)
-            _evento_gitignore(carpeta)
-            destino = carpeta / (evento["ts"][:10] + sufijo)
-            try:
-                fd = os.open(destino, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
-            except FileExistsError:
-                raise ErrorContrato(f"la sesión {sesion} ya existe; no se sobrescribe")
-        else:
-            propios = [n for n in existentes if n.endswith(sufijo) and n[10:] == sufijo]
-            if not propios:
-                raise ErrorContrato(
-                    f"no hay sesion_inicio para la sesión {sesion} de {proyecto}/{herramienta}; no se crea un archivo huérfano")
-            destino = carpeta / propios[0]
-            if destino.is_symlink():
-                raise ErrorContrato("el archivo de la sesión es un enlace simbólico; no escribo ahí")
-            _evento_gitignore(carpeta)
-            fd = os.open(destino, os.O_WRONLY | os.O_APPEND | getattr(os, "O_NOFOLLOW", 0))
+            sesion = sesion or secrets.token_hex(8)
+        elif sin_sesion:
+            sesion = "00000000"  # marcador solo para validar el resto; se corta antes de escribir
+        evento = {
+            "schema": schema.get("properties", {}).get("schema", {}).get("const"),
+            "ts": ahora.astimezone(_timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "proyecto": proyecto, "sesion": sesion, "herramienta": herramienta, "rol": rol,
+            "modelo": modelo, "esfuerzo": esfuerzo, "tarea": tarea,
+            "intento": (0 if tipo == "sesion_inicio" else 1) if intento is None else intento,
+            "tipo": tipo, "resultado": resultado, "ref_evidencia": ref_evidencia, "fuente": fuente,
+        }
+        errs = evento_validar(evento, schema)
+        if errs:
+            lineas = []
+            for campo, motivo in errs:
+                desc = schema.get("properties", {}).get(campo.split(".")[0], {}).get("description")
+                lineas.append(f"{campo}: {motivo}" + (f" ({desc})" if desc else ""))
+            raise ErrorContrato("evento inválido, no se escribió nada:\n  " + "\n  ".join(lineas))
+        if sin_sesion:
+            raise ErrorContrato("este tipo de evento necesita --sesion (el id que imprimió sesion_inicio)")
+
+        carpeta = root / EVENTO_DIR
+        for ruta in (root / ".dcl", carpeta):
+            if ruta.is_symlink():
+                raise ErrorContrato(f"{ruta.relative_to(root)} es un enlace simbólico; no escribo ahí")
+        if carpeta.exists() and not carpeta.is_dir():
+            raise ErrorContrato(f"{EVENTO_DIR} existe y no es una carpeta; no escribo ahí")
+        sufijo = f"-{proyecto}-{herramienta}-{sesion}.jsonl"
+        linea = (json.dumps(evento_a_diario(evento), ensure_ascii=False, separators=(", ", ": ")) + "\n").encode("utf-8")
         try:
-            escrito = 0
-            while escrito < len(linea):  # una sola llamada en la practica: la línea no se parte entre sesiones
-                escrito += os.write(fd, linea[escrito:])
-        finally:
-            os.close(fd)
-    except OSError as e:
-        raise ErrorContrato(f"no pude escribir en {EVENTO_DIR}: {e.strerror or type(e).__name__}")
-    return destino, evento
+            existentes = _evento_archivos(carpeta, sesion)
+            if tipo == "sesion_inicio":
+                if existentes:
+                    raise ErrorContrato(f"la sesión {sesion} ya existe ({existentes[0]}); no se sobrescribe")
+                carpeta.mkdir(parents=True, exist_ok=True)
+                _evento_gitignore(carpeta)
+                destino = carpeta / (evento["ts"][:10] + sufijo)
+                try:
+                    fd = os.open(destino, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+                except FileExistsError:
+                    raise ErrorContrato(f"la sesión {sesion} ya existe; no se sobrescribe")
+            else:
+                propios = [n for n in existentes if n.endswith(sufijo) and n[10:] == sufijo]
+                if not propios:
+                    raise ErrorContrato(
+                        f"no hay sesion_inicio para la sesión {sesion} de {proyecto}/{herramienta}; no se crea un archivo huérfano")
+                destino = carpeta / propios[0]
+                if destino.is_symlink():
+                    raise ErrorContrato("el archivo de la sesión es un enlace simbólico; no escribo ahí")
+                _evento_gitignore(carpeta)
+                fd = os.open(destino, os.O_WRONLY | os.O_APPEND | getattr(os, "O_NOFOLLOW", 0))
+            try:
+                escrito = 0
+                while escrito < len(linea):  # una sola llamada en la practica: la línea no se parte entre sesiones
+                    escrito += os.write(fd, linea[escrito:])
+            finally:
+                os.close(fd)
+        except OSError as e:
+            raise ErrorContrato(f"no pude escribir en {EVENTO_DIR}: {e.strerror or type(e).__name__}")
+        return destino, evento
 
 
 # ------------------------------------------------------ etapas de tarea (dcl.etapa/1)
@@ -1212,45 +1380,46 @@ def etapa_emitir(root: Path, schema: dict, *, proyecto: str, version: str, tarea
     Un registro que viene de git se escribe como `observada` (decisión de coordinación de v0.3): el
     emisor no lee git, así que quien llama pasa `fuente=observada`. Nunca escribe `derivada`."""
     ahora = ahora or _datetime.now(_timezone.utc)
-    registro = {
-        "schema": "dcl.etapa/1",
-        "ts": ahora.astimezone(_timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "proyecto": proyecto, "version": version, "tarea": tarea, "etapa": etapa, "rol": rol,
-        "herramienta": herramienta, "modelo": modelo, "esfuerzo": esfuerzo, "sesion": sesion,
-        "intento": intento, "resultado": resultado, "commit": commit, "ref_evidencia": ref_evidencia,
-        "fuente": fuente,
-    }
-    errs = etapa_reglas(registro, schema)
-    if errs:
-        lineas = [f"{campo}: {motivo}" for campo, motivo in errs]
-        raise EtapaRechazada("etapa inválida, no se escribió nada:\n  " + "\n  ".join(lineas))
+    with registro_lock(root):
+        registro = {
+            "schema": "dcl.etapa/1",
+            "ts": ahora.astimezone(_timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "proyecto": proyecto, "version": version, "tarea": tarea, "etapa": etapa, "rol": rol,
+            "herramienta": herramienta, "modelo": modelo, "esfuerzo": esfuerzo, "sesion": sesion,
+            "intento": intento, "resultado": resultado, "commit": commit, "ref_evidencia": ref_evidencia,
+            "fuente": fuente,
+        }
+        errs = etapa_reglas(registro, schema)
+        if errs:
+            lineas = [f"{campo}: {motivo}" for campo, motivo in errs]
+            raise EtapaRechazada("etapa inválida, no se escribió nada:\n  " + "\n  ".join(lineas))
 
-    carpeta = root / ETAPA_DIR
-    for ruta in (root / ".dcl", carpeta):
-        if ruta.is_symlink():
-            raise ErrorContrato(f"{ruta.relative_to(root)} es un enlace simbólico; no escribo ahí")
-    if carpeta.exists() and not carpeta.is_dir():
-        raise ErrorContrato(f"{ETAPA_DIR} existe y no es una carpeta; no escribo ahí")
-    try:
-        vistos = _etapa_existentes(carpeta)
-        clave = _etapa_clave(registro)
-        if clave in vistos:
-            raise EtapaRechazada(
-                f"etapa: registro duplicado (misma clave condicional de etapa, ya en {ETAPA_DIR}/{vistos[clave]}); "
-                "no se escribió nada")
-        carpeta.mkdir(parents=True, exist_ok=True)
-        destino = carpeta / f"{registro['ts'][:10]}-{proyecto}-{sesion}.jsonl"
-        linea = (json.dumps(registro, ensure_ascii=False, separators=(", ", ": ")) + "\n").encode("utf-8")
-        fd = os.open(destino, os.O_WRONLY | os.O_CREAT | os.O_APPEND | getattr(os, "O_NOFOLLOW", 0), 0o600)
+        carpeta = root / ETAPA_DIR
+        for ruta in (root / ".dcl", carpeta):
+            if ruta.is_symlink():
+                raise ErrorContrato(f"{ruta.relative_to(root)} es un enlace simbólico; no escribo ahí")
+        if carpeta.exists() and not carpeta.is_dir():
+            raise ErrorContrato(f"{ETAPA_DIR} existe y no es una carpeta; no escribo ahí")
         try:
-            escrito = 0
-            while escrito < len(linea):
-                escrito += os.write(fd, linea[escrito:])
-        finally:
-            os.close(fd)
-    except OSError as e:
-        raise ErrorContrato(f"no pude escribir en {ETAPA_DIR}: {e.strerror or type(e).__name__}")
-    return destino, registro
+            vistos = _etapa_existentes(carpeta)
+            clave = _etapa_clave(registro)
+            if clave in vistos:
+                raise EtapaRechazada(
+                    f"etapa: registro duplicado (misma clave condicional de etapa, ya en {ETAPA_DIR}/{vistos[clave]}); "
+                    "no se escribió nada")
+            carpeta.mkdir(parents=True, exist_ok=True)
+            destino = carpeta / f"{registro['ts'][:10]}-{proyecto}-{sesion}.jsonl"
+            linea = (json.dumps(registro, ensure_ascii=False, separators=(", ", ": ")) + "\n").encode("utf-8")
+            fd = os.open(destino, os.O_WRONLY | os.O_CREAT | os.O_APPEND | getattr(os, "O_NOFOLLOW", 0), 0o600)
+            try:
+                escrito = 0
+                while escrito < len(linea):
+                    escrito += os.write(fd, linea[escrito:])
+            finally:
+                os.close(fd)
+        except OSError as e:
+            raise ErrorContrato(f"no pude escribir en {ETAPA_DIR}: {e.strerror or type(e).__name__}")
+        return destino, registro
 
 
 # ---------------------------------------------- ciclos de remediacion (dcl.remediacion/1)
@@ -1424,6 +1593,17 @@ def _remediacion_archivos(carpeta: Path) -> list[Path]:
 
 
 def remediacion_emitir(root: Path, schema: dict, *, proyecto: str, tarea: str, accion: str, rol: str,
+                       herramienta: str, sesion: str, resultado: str = "n/a", ciclo: str | None = None,
+                       commit: str = "-", modelo: str = "no verificado", esfuerzo: str = "no verificado",
+                       ref_evidencia: str = "-", ahora=None) -> tuple[Path, dict]:
+    with registro_lock(root):
+        return _remediacion_emitir_sin_cerrojo(
+            root, schema, proyecto=proyecto, tarea=tarea, accion=accion, rol=rol, herramienta=herramienta,
+            sesion=sesion, resultado=resultado, ciclo=ciclo, commit=commit, modelo=modelo,
+            esfuerzo=esfuerzo, ref_evidencia=ref_evidencia, ahora=ahora)
+
+
+def _remediacion_emitir_sin_cerrojo(root: Path, schema: dict, *, proyecto: str, tarea: str, accion: str, rol: str,
                        herramienta: str, sesion: str, resultado: str = "n/a", ciclo: str | None = None,
                        commit: str = "-", modelo: str = "no verificado", esfuerzo: str = "no verificado",
                        ref_evidencia: str = "-", ahora=None) -> tuple[Path, dict]:
@@ -1639,6 +1819,12 @@ def tarea_check(root: Path, cfg: dict, mensaje: Path, amend: bool = False) -> tu
     archivo = _tc_indice(root, d["archives"])
     if archivo is not None:
         existentes |= set(_tc_ids(archivo))
+    # DCL-REG-4: el integrador mueve la fila cerrada a docs/tareas/<versión>.md en el mismo commit. Sin leer ese
+    # archivo, el commit de integración citaba un id que ya no estaba en TASKS.md y el hook lo rechazaba siempre.
+    for ruta_archivo in _tc_git(root, "ls-files", "--", "docs/tareas/*.md").stdout.splitlines():
+        contenido = _tc_indice(root, ruta_archivo)
+        if contenido is not None:
+            existentes |= set(_tc_ids(contenido))
 
     # Base de comparación: el padre del commit que se crea (HEAD~1 con --amend; árbol vacío si no hay padre).
     base = "HEAD~1" if amend else "HEAD"

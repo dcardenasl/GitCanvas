@@ -60,7 +60,7 @@
     },
     "intento": {
       "type": "integer",
-      "description": "Formato histórico: 0 a 3; 0 solo en sesion_inicio. El runner actual emite intentos de tarea 1–2 (ADR 0022).",
+      "description": "1 a 2 (máximo de intentos por tarea); 0 solo en sesion_inicio.",
       "minimum": 0,
       "maximum": 3
     },
