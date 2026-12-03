@@ -61,3 +61,23 @@ it("forgets only the selected provider credential", async () => {
   expect(mocks.forgetGithubToken).toHaveBeenCalledTimes(1);
   expect(mocks.forgetGitlabToken).not.toHaveBeenCalled();
 });
+
+it("forgets GitLab independently while keeping a saved GitHub credential", async () => {
+  mocks.hasGithubToken.mockResolvedValue(true);
+  mocks.hasGitlabToken.mockResolvedValueOnce(true).mockResolvedValue(false);
+  render(<AccountsControl />);
+  await screen.findAllByText("Credencial guardada");
+
+  const forgetButtons = screen.getAllByRole("button", { name: "Olvidar" });
+  const gitlabForgetButton = forgetButtons.at(1);
+  if (gitlabForgetButton === undefined)
+    throw new Error("GitLab forget button missing");
+  await userEvent.click(gitlabForgetButton);
+
+  expect(mocks.forgetGitlabToken).toHaveBeenCalledTimes(1);
+  expect(mocks.forgetGithubToken).not.toHaveBeenCalled();
+  expect(await screen.findAllByText("Credencial guardada")).toHaveLength(1);
+  expect(screen.getByText("No hay credencial guardada")).toBeInstanceOf(
+    HTMLElement,
+  );
+});

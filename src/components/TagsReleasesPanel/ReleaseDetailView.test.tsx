@@ -225,6 +225,64 @@ describe("ReleaseDetailView", () => {
     ).toBeNull();
   });
 
+  it("labels the latest published GitLab release and offers its missing remote tag", () => {
+    mocks.source = { gitlab: { path: "Group/Project" } };
+    mocks.releases = {
+      ...releaseData,
+      source: mocks.source,
+      local_tags_available: true,
+      capabilities: {
+        ...releaseData.capabilities,
+        prerelease_flag: false,
+        upcoming_flag: true,
+      },
+    };
+    renderWithQueryClient(
+      <ReleaseDetailView repositoryPath="/repo" releaseId="release-id-exact" />,
+    );
+
+    expect(screen.getByText("Más reciente publicado")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Traer v1.0.0" })).toBeTruthy();
+  });
+
+  it("does not offer a GitHub remote tag action when its capability is absent", () => {
+    mocks.releases = {
+      ...releaseData,
+      local_tags_available: true,
+      capabilities: { ...releaseData.capabilities, remote_tag_detail: false },
+    };
+    renderWithQueryClient(
+      <ReleaseDetailView repositoryPath="/repo" releaseId="release-id-exact" />,
+    );
+
+    expect(screen.queryByRole("button", { name: "Traer v1.0.0" })).toBeNull();
+  });
+
+  it("keeps a relative GitLab release link inert", () => {
+    const entry = releaseData.entries[0];
+    if (entry?.kind !== "release") throw new Error("release fixture changed");
+    mocks.source = { gitlab: { path: "Group/Project" } };
+    mocks.releases = {
+      ...releaseData,
+      source: mocks.source,
+      entries: [
+        {
+          ...entry,
+          release: {
+            ...entry.release,
+            notes: "[Full Changelog](../compare/v0.8.0...v1.0.0)",
+          },
+        },
+      ],
+    };
+    renderWithQueryClient(
+      <ReleaseDetailView repositoryPath="/repo" releaseId="release-id-exact" />,
+    );
+
+    expect(screen.getByText("Full Changelog")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Full Changelog/ })).toBeNull();
+  });
+
   it("uses provider capabilities to expose only external asset opening", async () => {
     const asset = assets.assets.at(0);
     if (asset === undefined) throw new Error("asset fixture changed");
