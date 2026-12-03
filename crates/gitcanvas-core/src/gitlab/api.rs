@@ -23,18 +23,18 @@ impl GitLabClient {
     /// Creates an anonymous client for public GitLab resources.
     #[must_use]
     pub fn anonymous() -> Self {
-        Self::new(None)
+        Self::new(None, API_BASE.to_owned())
     }
 
     /// Creates a client using a token already selected for GitLab by the caller.
     #[must_use]
     pub fn with_token(token: String) -> Self {
-        Self::new(Some(token))
+        Self::new(Some(token), API_BASE.to_owned())
     }
 
-    fn new(token: Option<String>) -> Self {
+    fn new(token: Option<String>, base_url: String) -> Self {
         Self {
-            base_url: API_BASE.to_owned(),
+            base_url,
             token,
             agent: Agent::new_with_config(
                 Agent::config_builder()
@@ -133,6 +133,50 @@ fn status_error(status: u16) -> AppError {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::{
+        fmt::Write as _,
+        io::{BufRead, BufReader, Write},
+        net::TcpListener,
+        sync::mpsc,
+        thread,
+    };
+
+    fn client_for_response(
+        status: u16,
+        body: Vec<u8>,
+        headers: Vec<(String, String)>,
+    ) -> (GitLabClient, mpsc::Receiver<String>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let (sender, receiver) = mpsc::channel();
+        thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut request = String::new();
+            loop {
+                let mut line = String::new();
+                if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
+                    break;
+                }
+                request.push_str(&line);
+            }
+            sender.send(request).unwrap();
+            let mut response = format!(
+                "HTTP/1.1 {status} Test\r\nContent-Length: {}\r\nConnection: close\r\n",
+                body.len()
+            );
+            for (name, value) in headers {
+                write!(response, "{name}: {value}\r\n").unwrap();
+            }
+            response.push_str("\r\n");
+            stream.write_all(response.as_bytes()).unwrap();
+            stream.write_all(&body).unwrap();
+        });
+        (
+            GitLabClient::new(None, format!("http://{address}/api/v4")),
+            receiver,
+        )
+    }
 
     #[test]
     fn api_resource_rejects_absolute_urls_and_query_injection() {
@@ -168,5 +212,66 @@ mod tests {
         assert!(matches!(status_error(403), AppError::Auth(_)));
         assert_eq!(status_error(404), AppError::NotFound);
         assert!(matches!(status_error(429), AppError::RateLimited { .. }));
+    }
+
+    #[test]
+    fn request_encodes_project_once_and_sends_only_the_gitlab_token_header() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let (sender, receiver) = mpsc::channel();
+        thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut request = String::new();
+            loop {
+                let mut line = String::new();
+                if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
+                    break;
+                }
+                request.push_str(&line);
+            }
+            sender.send(request).unwrap();
+            stream
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{} ")
+                .unwrap();
+        });
+        let client = GitLabClient::new(
+            Some("gitlab-secret".to_owned()),
+            format!("http://{address}/api/v4"),
+        );
+        let project = GitLabProjectPath::parse("Group/Subgroup/Project").unwrap();
+        assert_eq!(
+            client.get_project_resource(&project, "/releases").unwrap(),
+            b"{}".to_vec()
+        );
+        let request = receiver.recv_timeout(Duration::from_secs(2)).unwrap();
+        let request = request.to_ascii_lowercase();
+        assert!(request.contains("/projects/group%2fsubgroup%2fproject/releases"));
+        assert!(request.contains("private-token: gitlab-secret"));
+        assert!(!request.contains("authorization:"));
+    }
+
+    #[test]
+    fn redirects_are_rejected_and_oversized_responses_are_bounded() {
+        let project = GitLabProjectPath::parse("group/project").unwrap();
+        let (redirect_client, _requests) = client_for_response(
+            302,
+            Vec::new(),
+            vec![(
+                "Location".to_owned(),
+                "http://127.0.0.1:1/target".to_owned(),
+            )],
+        );
+        assert!(matches!(
+            redirect_client.get_project_resource(&project, "/releases"),
+            Err(AppError::Network(_))
+        ));
+
+        let oversized = vec![b'x'; usize::try_from(MAX_RESPONSE_BYTES).unwrap() + 1];
+        let (large_client, _requests) = client_for_response(200, oversized, Vec::new());
+        assert!(matches!(
+            large_client.get_project_resource(&project, "/releases"),
+            Err(AppError::ResourceLimitExceeded(_))
+        ));
     }
 }
