@@ -17,7 +17,11 @@ use git2::{
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
-use crate::{error::AppError, github::credentials, repository::ActiveRepo};
+use crate::{
+    error::AppError,
+    provider::credentials::{self, OperationScope},
+    repository::ActiveRepo,
+};
 
 /// A path that would be lost or overwritten by an operation.
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
@@ -182,9 +186,9 @@ fn upstream_ref(repo: &Repository, branch: &str) -> String {
         .unwrap_or_else(|_| format!("refs/heads/{branch}"))
 }
 
-fn remote_callbacks<'a>() -> RemoteCallbacks<'a> {
+fn remote_callbacks<'a>(scope: OperationScope) -> RemoteCallbacks<'a> {
     let mut callbacks = RemoteCallbacks::new();
-    callbacks.credentials(credentials::callback());
+    callbacks.credentials(credentials::callback(scope));
     callbacks
 }
 
@@ -231,7 +235,7 @@ pub fn pull_fast_forward(active: &ActiveRepo) -> Result<PullOutcome, AppError> {
     let remote_name = upstream_remote(&repo, &head_name);
     let mut remote = repo.find_remote(&remote_name)?;
     let mut fetch = FetchOptions::new();
-    fetch.remote_callbacks(remote_callbacks());
+    fetch.remote_callbacks(remote_callbacks(OperationScope::Pull));
     fetch.download_tags(AutotagOption::Auto);
     // The remote's configured refspecs, so the tracking ref the branch points
     // at is the one that gets updated — whatever the remote branch is called.
@@ -329,7 +333,7 @@ pub fn push_current_branch(active: &ActiveRepo) -> Result<PushOutcome, AppError>
     let mut remote = repo.find_remote(&remote_name)?;
 
     let refusal: Rc<RefCell<Option<String>>> = Rc::default();
-    let mut callbacks = remote_callbacks();
+    let mut callbacks = remote_callbacks(OperationScope::Push);
     callbacks.push_update_reference({
         let refusal = Rc::clone(&refusal);
         move |reference, status| {
