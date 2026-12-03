@@ -38,7 +38,8 @@ function isAccessRequired(
 ): boolean {
   const kind = errorKind(error);
   return (
-    kind === "AccessRequired" || (provider === "gitlab" && kind === "Auth")
+    kind === "AccessRequired" ||
+    (provider === "gitlab" && ["Auth", "NotFound"].includes(kind ?? ""))
   );
 }
 

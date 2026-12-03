@@ -12,6 +12,7 @@ import { renderWithQueryClient } from "../../test/test-utils";
 const mocks = vi.hoisted(() => ({
   releases: null as ReleaseListIpc | null,
   source: null as ReleaseSource | null,
+  releasesError: null as Error | null,
   assets: null as ReleaseAssetListIpc | null,
   download: vi.fn(),
   openExternalUrl: vi.fn(),
@@ -32,8 +33,8 @@ vi.mock("../../state/releases", () => ({
     data: mocks.releases,
     isLoading: false,
     isFetching: false,
-    isError: false,
-    error: null,
+    isError: mocks.releasesError !== null,
+    error: mocks.releasesError,
     refetch: vi.fn(),
   }),
   useReleaseSource: () => ({
@@ -123,6 +124,7 @@ beforeEach(() => {
   mocks.assets = assets;
   mocks.releases = releaseData;
   mocks.source = releaseData.source;
+  mocks.releasesError = null;
   mocks.download.mockReset().mockResolvedValue({ kind: "completed" });
   mocks.openExternalUrl.mockReset().mockResolvedValue(undefined);
   mocks.storeGithubToken
@@ -156,6 +158,20 @@ describe("ReleaseDetailView", () => {
       expect(mocks.storeGitlabToken).toHaveBeenCalledWith("gl-secret");
     });
     expect(mocks.storeGithubToken).not.toHaveBeenCalled();
+  });
+
+  it("offers GitLab access recovery when release details return NotFound", () => {
+    mocks.source = { gitlab: { path: "Group/Project" } };
+    mocks.releasesError = Object.assign(new Error("GitLab project not found"), {
+      kind: "NotFound",
+    });
+    renderWithQueryClient(
+      <ReleaseDetailView repositoryPath="/repo" releaseId="release-id-exact" />,
+    );
+
+    expect(
+      screen.getByLabelText("Token de acceso personal de GitLab"),
+    ).toBeInstanceOf(HTMLInputElement);
   });
 
   it("previews Markdown and keeps unsafe destinations and remote images inert", () => {

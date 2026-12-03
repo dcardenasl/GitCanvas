@@ -51,7 +51,8 @@ export function TagsReleasesPanel({
       : "github";
   const isAccessRequired =
     errorKind(query.error) === "AccessRequired" ||
-    (provider === "gitlab" && errorKind(query.error) === "Auth");
+    (provider === "gitlab" &&
+      ["Auth", "NotFound"].includes(errorKind(query.error) ?? ""));
   const accessChallenge =
     isAccessRequired && !manualRetryReady && query.error !== null;
   const releases =

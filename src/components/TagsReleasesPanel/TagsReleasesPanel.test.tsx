@@ -128,6 +128,23 @@ describe("TagsReleasesPanel", () => {
     ).toBeTruthy();
   });
 
+  it("offers GitLab access recovery when a private project is hidden as not found", () => {
+    mocks.source = { gitlab: { path: "Group/Project" } };
+    mocks.error = Object.assign(new Error("GitLab project was not found"), {
+      kind: "NotFound",
+    });
+    mocks.pendingAction = { kind: "getReleases", repositoryPath: "/repo" };
+
+    renderWithQueryClient(<TagsReleasesPanel />);
+
+    expect(
+      screen.getByLabelText("Token de acceso personal de GitLab"),
+    ).toBeInstanceOf(HTMLInputElement);
+    expect(
+      screen.queryByRole("button", { name: "Reintentar releases" }),
+    ).toBeNull();
+  });
+
   it("lists published releases compactly and marks the newest stable release", () => {
     renderWithQueryClient(<TagsReleasesPanel />);
     const list = screen.getByRole("list", { name: "Etiquetas y releases" });
