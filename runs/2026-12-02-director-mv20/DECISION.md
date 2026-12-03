@@ -26,7 +26,7 @@ Límites que se conservan: el esfuerzo de QA figura "no verificado" en los event
 
 ## D3. Reabrir despachos de MV-20
 
-Decisión: no se reabre ninguno. Evidencia: TASKS.md marca MV-20-1b, 2, 3, 4b, 6c, 7c y 5c como `[x]`; el resto (`[~]`) son cierres con límite ya sustituidos por sucesoras integradas. No hay hallazgo bloqueante abierto en MV-20. Lo que queda (suites finales de v0.10 y cierre agregado) es la verificación de versión, no un despacho de MV-20.
+Decisión: no se reabre ninguno. Evidencia: TASKS.md marca MV-20-1b, 2, 3, 4b, 6c, 7c y 5c como `[x]`; el resto (`[~]`) son cierres con límite ya sustituidos por sucesoras integradas. No hay hallazgo bloqueante abierto en MV-20. MV-20 queda sin despachos. Corrección posterior: v0.10 no queda en suites finales; ver D5.
 
 ## D4. Excepción temporal de proveedor (Claude/Claude)
 
@@ -41,3 +41,15 @@ Decisión: contexto limpio solo NO basta como regla permanente, y no se cambia l
 ## Bloqueo para David
 
 Ninguno para estas decisiones. Para despachar con QA en Claude/Claude, el runner debe aceptarlo o hay que verificar `agy`; esa verificación es operativa y no se pide a David.
+
+## D5. Estado real de v0.10 y bloqueos (corrección, 2026-12-02)
+
+Evidencia: `grep -n "^- \[" TASKS.md`: 21 `[ ]` y 8 `[~]`. MV-3, MV-15 y MV-19 tachadas, supersedidas por MV-21 y MV-20. Vigentes abiertas: MV-21 (plan específico: carril S), MV-4 a MV-11, MV-16, MV-17 (plan v0.10 línea 5: carril L). Los otros `[ ]` son gates de verificación.
+
+## D6. Modelo de Antigravity
+
+Evidencia: `agy usage` 100% cuota semanal y de cinco horas; `agy models` no lista `gemini-4-argon-medium` (solo neon, carbon, hydrogen y `gemini-pro-orchestrator-argon`). Decisión: `gemini-4-neon-medium` para constructor, qa y nivel `medio` en `/Users/davidcardenas/Developer/dcl-os/config/modelos.yaml` (ya lo usaba el validador, esfuerzo medio, existe en el catálogo). Se actualizó la expectativa de `tests/test_fuente.py`; `./.venv/bin/python -m unittest tests.test_fuente` OK (33).
+
+## D7. Tareas bloqueadas
+
+MV-4 a MV-11, MV-16 y MV-17 (carril L): la excepción Claude/Claude solo cubre carril S, por lo que quedan bloqueadas hasta (a) probar un QA real con Antigravity `gemini-4-neon-medium` (hoy verificado solo catálogo y cuota, no una ejecución) o (b) recargar Codex. MV-21 (carril S) puede avanzar bajo la excepción temporal. Nada se despachó.
