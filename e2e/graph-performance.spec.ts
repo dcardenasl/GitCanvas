@@ -11,42 +11,32 @@ describe("large repository graph", () => {
     await waitForHistory(10);
     await $('[aria-label="Acciones de main"]').click();
     await $('[role="menuitem"]*=Usar como principal visual').click();
-    const result = await browser.executeAsync<
-      {
-        frames: number;
-        elapsed: number;
-        maxNodes: number;
-        maxPaths: number;
-        maxGap: number;
-      },
-      []
-    >((done) => {
-      const table = document.querySelector(".commit-table");
-      const started = performance.now();
-      let frames = 0;
-      let previous = started;
-      let maxGap = 0;
-      let maxNodes = 0;
-      let maxPaths = 0;
-      const step = (now: number) => {
-        maxGap = Math.max(maxGap, now - previous);
-        previous = now;
-        maxNodes = Math.max(
-          maxNodes,
-          document.querySelectorAll(".graph-canvas circle").length,
-        );
-        maxPaths = Math.max(
-          maxPaths,
-          document.querySelectorAll(".graph-canvas__edge").length,
-        );
-        if (table !== null) table.scrollTop = frames * 32;
-        frames += 1;
-        if (frames < 180) requestAnimationFrame(step);
-        else
-          done({ frames, elapsed: now - started, maxNodes, maxPaths, maxGap });
-      };
-      requestAnimationFrame(step);
-    });
+    const started = Date.now();
+    let samples = 0;
+    let maxNodes = 0;
+    let maxPaths = 0;
+    // Tauri's WebKit view can be backgrounded by the desktop test runner, which
+    // throttles requestAnimationFrame to a stop. Separate WebDriver turns let
+    // scroll events and React updates run while keeping this probe bounded.
+    for (let sample = 0; sample < 180; sample += 1) {
+      const counts = await browser.execute((scrollTop) => {
+        const table = document.querySelector<HTMLElement>(".commit-table");
+        if (table !== null) table.scrollTop = scrollTop;
+        return {
+          nodes: document.querySelectorAll(".graph-canvas circle").length,
+          paths: document.querySelectorAll(".graph-canvas__edge").length,
+        };
+      }, sample * 32);
+      samples += 1;
+      maxNodes = Math.max(maxNodes, counts.nodes);
+      maxPaths = Math.max(maxPaths, counts.paths);
+    }
+    const result = {
+      samples,
+      elapsed: Date.now() - started,
+      maxNodes,
+      maxPaths,
+    };
     expect(result.maxNodes).toBeLessThan(100);
     expect(result.maxPaths).toBeGreaterThan(12);
     const report = {
@@ -55,7 +45,7 @@ describe("large repository graph", () => {
       architecture: process.arch,
       viewport: await browser.getWindowSize(),
       ...result,
-      framesPerSecond: (result.frames * 1000) / result.elapsed,
+      scrollSamplesPerSecond: (result.samples * 1000) / result.elapsed,
     };
     fs.writeFileSync(
       path.join(os.tmpdir(), "gitcanvas-v04-performance.json"),
