@@ -108,6 +108,13 @@
   cursor: pointer;
 }
 
+.segmented__option:focus-visible {
+  position: relative;
+  z-index: 1;
+  outline: var(--focus-ring);
+  outline-offset: -2px;
+}
+
 .segmented__option:first-child {
   border-inline-start: 0;
 }

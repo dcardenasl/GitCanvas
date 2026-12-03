@@ -402,6 +402,17 @@ describe("FileDiffView", () => {
       }),
     ).toBeTruthy();
     expect(screen.getByText("Saved", { selector: "h1" })).toBeTruthy();
+    const renderButton = screen.getByRole("button", { name: "Render" });
+    const codeButton = screen.getByRole("button", { name: "Código" });
+    renderButton.focus();
+    await userEvent.tab();
+    expect(document.activeElement).toBe(codeButton);
+    await userEvent.keyboard(" ");
+    expect(codeButton.getAttribute("aria-pressed")).toBe("true");
+    await userEvent.tab({ shift: true });
+    expect(document.activeElement).toBe(renderButton);
+    await userEvent.keyboard(" ");
+    expect(renderButton.getAttribute("aria-pressed")).toBe("true");
     await userEvent.click(screen.getByRole("button", { name: "Anterior" }));
     expect(
       await screen.findByText("Previous", { selector: "h1" }),
