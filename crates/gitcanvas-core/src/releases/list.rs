@@ -369,6 +369,35 @@ pub fn get_releases_with_e2e_client(
     get_releases_with_client_and_data_dir(active, client, data_dir)
 }
 
+/// Lists provider releases through an explicitly configured E2E loopback server.
+///
+/// The GitLab path constructs its own loopback-only client, so a GitHub client or
+/// credential can never be forwarded to GitLab.
+///
+/// # Errors
+/// Returns source-selection, provider, pagination, or local-reference errors.
+#[cfg(feature = "e2e")]
+pub fn get_releases_with_e2e_transport(
+    active: &ActiveRepo,
+    base_url: &str,
+    data_dir: &Path,
+) -> Result<ReleaseList, AppError> {
+    let repository = active.open()?;
+    let (source, _) = select_source_remote(&repository)?;
+    match source {
+        ReleaseSource::Github { .. } => {
+            let client = GitHubClient::for_e2e_loopback(base_url)?;
+            get_releases_with_client_and_data_dir(active, &client, data_dir)
+        }
+        ReleaseSource::Gitlab { path } => {
+            let project = GitLabProjectPath::parse(&path).ok_or(AppError::UnsupportedSource)?;
+            let api_base = format!("{}/api/v4", base_url.trim_end_matches('/'));
+            let client = GitLabClient::with_e2e_base_url(api_base)?;
+            get_gitlab_releases_with_client(active, &client, &project, data_dir)
+        }
+    }
+}
+
 fn collect_releases(
     client: &GitHubClient,
     owner: &str,
@@ -614,6 +643,44 @@ mod tests {
         (dir, active, repository)
     }
 
+    fn repository_reference_targets(
+        active: &ActiveRepo,
+    ) -> Vec<(Result<String, String>, Option<git2::Oid>)> {
+        active
+            .open()
+            .unwrap()
+            .references()
+            .unwrap()
+            .filter_map(Result::ok)
+            .map(|reference| {
+                (
+                    reference
+                        .name()
+                        .map(str::to_owned)
+                        .map_err(|error| error.to_string()),
+                    reference.target(),
+                )
+            })
+            .collect()
+    }
+
+    fn history_graph(active: &ActiveRepo) -> Vec<(String, Vec<String>)> {
+        crate::history::get_commits(
+            active,
+            &crate::history::HistoryRequest {
+                limit: 100,
+                cursor: None,
+                roots: None,
+                references: None,
+            },
+        )
+        .unwrap()
+        .commits
+        .into_iter()
+        .map(|commit| (commit.id, commit.parents))
+        .collect()
+    }
+
     fn release_json(id: u64, tag: &str, body: &str, draft: bool, prerelease: bool) -> Vec<u8> {
         serde_json::json!([{
             "id": id,
@@ -728,25 +795,9 @@ mod tests {
             .remote_set_url("origin", "https://gitlab.com/Group/Subgroup/Project.git")
             .unwrap();
         drop(repository);
-        let references_before = active
-            .open()
-            .unwrap()
-            .references()
-            .unwrap()
-            .filter_map(Result::ok)
-            .map(|reference| (reference.name().map(str::to_owned), reference.target()))
-            .collect::<Vec<_>>();
+        let references_before = repository_reference_targets(&active);
         let refs_snapshot_before = crate::refs::get_repository_refs(&active).unwrap();
-        let history_before = crate::history::get_commits(
-            &active,
-            &crate::history::HistoryRequest {
-                limit: 100,
-                cursor: None,
-                roots: None,
-                references: None,
-            },
-        )
-        .unwrap();
+        let history_before = history_graph(&active);
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
         let (sender, requests) = mpsc::channel();
@@ -785,41 +836,13 @@ mod tests {
         );
         assert!(listed.capabilities.upcoming_flag);
         assert_eq!(listed.entries.len(), 2);
-        let references_after = active
-            .open()
-            .unwrap()
-            .references()
-            .unwrap()
-            .filter_map(Result::ok)
-            .map(|reference| (reference.name().map(str::to_owned), reference.target()))
-            .collect::<Vec<_>>();
+        let references_after = repository_reference_targets(&active);
         assert_eq!(references_after, references_before);
         assert_eq!(
             crate::refs::get_repository_refs(&active).unwrap(),
             refs_snapshot_before
         );
-        let history_after = crate::history::get_commits(
-            &active,
-            &crate::history::HistoryRequest {
-                limit: 100,
-                cursor: None,
-                roots: None,
-                references: None,
-            },
-        )
-        .unwrap();
-        assert_eq!(
-            history_after
-                .commits
-                .iter()
-                .map(|commit| (&commit.id, &commit.parents))
-                .collect::<Vec<_>>(),
-            history_before
-                .commits
-                .iter()
-                .map(|commit| (&commit.id, &commit.parents))
-                .collect::<Vec<_>>()
-        );
+        assert_eq!(history_graph(&active), history_before);
         let Some(ReleaseListEntry::Release {
             release,
             local_tag: Some(tag),
