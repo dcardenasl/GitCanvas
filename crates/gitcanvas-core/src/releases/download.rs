@@ -235,6 +235,11 @@ fn download_asset_with(
     progress: &mut impl FnMut(DownloadProgress),
     environment: &DownloadEnvironment<'_>,
 ) -> Result<DownloadOutcome, AppError> {
+    if request.provider == DownloadProvider::Github && request.size.is_none() {
+        return Err(AppError::InvalidInput(
+            "GitHub release asset size is unavailable".to_owned(),
+        ));
+    }
     let expected_size = request.size.unwrap_or_default();
     if expected_size > environment.max_bytes {
         return Err(AppError::ResourceLimitExceeded(
@@ -1177,6 +1182,29 @@ mod tests {
         )
         .unwrap_err();
         assert!(matches!(error, AppError::ResourceLimitExceeded(_)));
+    }
+
+    #[test]
+    fn github_download_rejects_unknown_size_before_requesting() {
+        let directory = tempfile::tempdir().unwrap();
+        let request = DownloadRequest {
+            url: "http://127.0.0.1:1/archive.zip".to_owned(),
+            file_name: "archive.zip".to_owned(),
+            size: None,
+            sha256: None,
+            provider: DownloadProvider::Github,
+        };
+        let error = run_test_download(
+            &request,
+            &directory.path().join("archive.zip"),
+            false,
+            &AtomicBool::new(false),
+            &mut |_| {},
+            MAX_DOWNLOAD_BYTES,
+            MAX_DOWNLOAD_BYTES,
+        )
+        .unwrap_err();
+        assert!(matches!(error, AppError::InvalidInput(_)));
     }
 
     #[test]
