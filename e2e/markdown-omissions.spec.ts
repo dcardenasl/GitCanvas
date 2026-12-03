@@ -1,8 +1,11 @@
 import { execFileSync } from "node:child_process";
+import os from "node:os";
+import path from "node:path";
 import { browser, expect } from "@wdio/globals";
 
 import { e2eRepository } from "../wdio.conf";
 import { waitForHistory } from "./history";
+import { setReactSelectValue } from "./interactions";
 
 describe("markdown typed omissions", () => {
   it("markdown_omissions_aviso_tipado", async () => {
@@ -202,6 +205,65 @@ describe("markdown typed omissions", () => {
     await omitted(/binari|binary/i);
     await localSide("Guardada");
     await expect(browser.$(".file-diff .markdown-preview")).toBeDisplayed();
+    await browser.setWindowSize(940, 600);
+    const preferences = await browser.$(".preferences-menu__toggle");
+    const setAppearance = async (
+      language: "en" | "es",
+      theme: "light" | "dark",
+    ) => {
+      await preferences.click();
+      await setReactSelectValue(".language-selector__select", language);
+      await setReactSelectValue(".theme-selector__select", theme);
+      await browser.waitUntil(
+        async () => (await browser.$("html").getAttribute("lang")) === language,
+      );
+      await browser.waitUntil(
+        async () =>
+          (await browser.execute(
+            () => document.documentElement.dataset.theme,
+          )) === theme,
+      );
+      await preferences.click();
+    };
+    const markdownRegion = await browser.$(
+      '[role="region"][aria-label*="lados.markdown"]',
+    );
+    const renderButton = await browser.$(
+      '//*[@aria-label="Formato de vista previa Markdown"]//button[normalize-space()="Render"]',
+    );
+    await browser.waitUntil(
+      async () => (await renderButton.getAttribute("aria-pressed")) === "true",
+      { timeout: 20_000, timeoutMsg: "Render button lacks its pressed state" },
+    );
+    expect(await markdownRegion.getAttribute("aria-label")).toContain(
+      "lados.markdown",
+    );
+    await browser.waitUntil(
+      async () =>
+        (await browser
+          .$(".file-diff .markdown-preview")
+          .getAttribute("dir")) === "auto",
+      { timeout: 20_000, timeoutMsg: "Markdown preview lacks dir=auto" },
+    );
+    for (const [language, theme] of [
+      ["en", "light"],
+      ["es", "light"],
+      ["en", "dark"],
+      ["es", "dark"],
+    ] as const) {
+      await setAppearance(language, theme);
+      await expect(markdownRegion).toBeDisplayed();
+      expect(
+        await browser.execute(() => document.documentElement.scrollWidth),
+      ).toBeLessThanOrEqual(940);
+      await browser.saveScreenshot(
+        path.join(
+          os.tmpdir(),
+          `gitcanvas-mv16-markdown-local-${language}-${theme}.png`,
+        ),
+      );
+    }
+    await setAppearance("es", "light");
     await localFile("Sin preparar", "lados.markdown");
     await localSide("Anterior");
     await expect(browser.$(".file-diff .markdown-preview")).toBeDisplayed();

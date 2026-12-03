@@ -192,6 +192,7 @@ function createFixtureRepository(
     | "images"
     | "stash"
     | "authors-releases"
+    | "gitlab-releases"
     | "mv19",
 ): OwnedFixture {
   const repository = fs.mkdtempSync(path.join(os.tmpdir(), "gitcanvas-e2e-"));
@@ -435,12 +436,14 @@ function createFixtureRepository(
       return { repository: fs.realpathSync(repository), token };
     }
 
-    if (kind === "authors-releases") {
+    if (kind === "authors-releases" || kind === "gitlab-releases") {
       git(
         "remote",
         "add",
         "origin",
-        "https://github.com/e2e-owner/e2e-repo.git",
+        kind === "gitlab-releases"
+          ? "https://gitlab.com/e2e/group/e2e-repo.git"
+          : "https://github.com/e2e-owner/e2e-repo.git",
       );
       const commitAs = (
         name: string,
@@ -570,6 +573,7 @@ if (
   fixtureKind !== "images" &&
   fixtureKind !== "stash" &&
   fixtureKind !== "authors-releases" &&
+  fixtureKind !== "gitlab-releases" &&
   fixtureKind !== "mv19"
 ) {
   throw new Error(`Unsupported E2E fixture kind: ${fixtureKind}`);

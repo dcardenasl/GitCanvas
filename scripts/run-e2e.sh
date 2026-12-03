@@ -16,8 +16,9 @@ ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "${ROOT_DIR}"
 
 status=0
-run_authors_release_spec() {
+run_release_spec() {
     local spec="$1"
+    local fixture_kind="$2"
     local output_file
     output_file="$(mktemp "${TMPDIR:-/tmp}/gitcanvas-e2e-release-server.XXXXXX")"
     node scripts/e2e-release-server.mjs >"${output_file}" &
@@ -40,7 +41,7 @@ run_authors_release_spec() {
         echo "E2E release server did not provide a valid loopback origin" >&2
         result=1
     elif GITCANVAS_E2E_API_BASE_URL="${api_base_url}" \
-        GITCANVAS_E2E_FIXTURE_KIND=authors-releases \
+        GITCANVAS_E2E_FIXTURE_KIND="${fixture_kind}" \
         npx wdio run ./wdio.conf.ts --spec "${spec}"; then
         result=0
     else
@@ -84,7 +85,11 @@ for spec in e2e/*.spec.ts; do
             status=1
         fi
     elif [[ "${spec}" == "e2e/authors-releases.spec.ts" ]]; then
-        if ! run_authors_release_spec "${spec}"; then
+        if ! run_release_spec "${spec}" authors-releases; then
+            status=1
+        fi
+    elif [[ "${spec}" == "e2e/gitlab-releases.spec.ts" ]]; then
+        if ! run_release_spec "${spec}" gitlab-releases; then
             status=1
         fi
     elif ! npx wdio run ./wdio.conf.ts --spec "${spec}"; then

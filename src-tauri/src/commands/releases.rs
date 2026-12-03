@@ -340,9 +340,7 @@ pub async fn get_releases(
         if let Some(base_url) = api_base_url {
             #[cfg(feature = "e2e")]
             {
-                let client =
-                    gitcanvas_core::github::api::GitHubClient::for_e2e_loopback(&base_url)?;
-                return releases::get_releases_with_e2e_client(&active, &client, &data_root)
+                return releases::get_releases_with_e2e_transport(&active, &base_url, &data_root)
                     .map(ReleaseListIpc::from);
             }
             #[cfg(not(feature = "e2e"))]
