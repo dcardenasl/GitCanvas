@@ -3,7 +3,9 @@
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
-use super::ReleaseInfo;
+use crate::github::api::GitHubClient;
+
+use super::{ReleaseInfo, ReleaseSource};
 
 /// Stable identity for a release from any configured provider.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]
@@ -16,12 +18,65 @@ pub enum ReleaseKey {
 }
 
 /// Operations supported by a release provider.
+#[allow(clippy::struct_excessive_bools)] // These flags are the provider capability contract.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ProviderCapabilities {
     /// Whether release metadata can be listed.
     pub releases: bool,
-    /// Whether release assets can be resolved and downloaded.
-    pub assets: bool,
+    /// Whether a remote tag can be queried independently.
+    pub remote_tag_detail: bool,
+    /// Whether release assets can be downloaded in-app.
+    pub asset_download: bool,
+    /// Whether asset size is available from provider metadata.
+    pub asset_size: bool,
+    /// Whether assets have a provider-supplied digest.
+    pub asset_digest: bool,
+    /// Whether prerelease state is represented.
+    pub prerelease_flag: bool,
+    /// Whether upcoming-release state is represented.
+    pub upcoming_flag: bool,
+}
+
+/// Internal provider contract for release metadata and provider capabilities.
+pub(crate) trait ReleaseProvider {
+    fn capabilities() -> ProviderCapabilities;
+}
+
+impl ReleaseProvider for GitHubClient {
+    fn capabilities() -> ProviderCapabilities {
+        ProviderCapabilities {
+            releases: true,
+            remote_tag_detail: true,
+            asset_download: true,
+            asset_size: true,
+            asset_digest: true,
+            prerelease_flag: true,
+            upcoming_flag: false,
+        }
+    }
+}
+
+impl ProviderCapabilities {
+    /// Returns the operations supported by a validated release source.
+    #[must_use]
+    pub fn for_source(source: &ReleaseSource) -> Self {
+        match source {
+            ReleaseSource::Github { .. } => github_provider_capabilities(),
+            ReleaseSource::Gitlab { .. } => Self {
+                releases: true,
+                remote_tag_detail: true,
+                asset_download: true,
+                asset_size: true,
+                asset_digest: false,
+                prerelease_flag: false,
+                upcoming_flag: true,
+            },
+        }
+    }
+}
+
+fn github_provider_capabilities() -> ProviderCapabilities {
+    GitHubClient::capabilities()
 }
 
 /// Common in-memory representation of release metadata.
@@ -81,5 +136,22 @@ mod tests {
         assert_eq!(projected.key, ReleaseKey::Github(42));
         assert!(projected.prerelease);
         assert!(!projected.upcoming);
+    }
+
+    #[test]
+    fn github_capabilities_are_declared_by_the_provider_contract() {
+        let source = ReleaseSource::Github {
+            owner: "owner".to_owned(),
+            name: "repo".to_owned(),
+        };
+        let capabilities = ProviderCapabilities::for_source(&source);
+
+        assert!(capabilities.releases);
+        assert!(capabilities.remote_tag_detail);
+        assert!(capabilities.asset_download);
+        assert!(capabilities.asset_size);
+        assert!(capabilities.asset_digest);
+        assert!(capabilities.prerelease_flag);
+        assert!(!capabilities.upcoming_flag);
     }
 }

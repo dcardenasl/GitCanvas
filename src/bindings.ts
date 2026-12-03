@@ -976,6 +976,7 @@ export type ReleaseInfoIpc = {
 	html_url: string | null,
 	prerelease: boolean,
 	published_at: string | null,
+	upcoming: boolean,
 };
 
 /**  One release or unmatched local tag in the IPC response. */

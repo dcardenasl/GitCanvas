@@ -51,6 +51,7 @@ pub struct ReleaseInfoIpc {
     pub html_url: Option<String>,
     pub prerelease: bool,
     pub published_at: Option<String>,
+    pub upcoming: bool,
 }
 
 /// One release or unmatched local tag in the IPC response.
@@ -198,13 +199,17 @@ impl From<ReleaseList> for ReleaseListIpc {
                 gitcanvas_core::releases::ReleaseListEntry::Release { release, local_tag } => {
                     ReleaseListEntryIpc::Release {
                         release: ReleaseInfoIpc {
-                            id: release.id.to_string(),
+                            id: match &release.key {
+                                gitcanvas_core::releases::ReleaseKey::Github(id) => id.to_string(),
+                                gitcanvas_core::releases::ReleaseKey::Gitlab(tag) => tag.clone(),
+                            },
                             tag_name: release.tag_name,
                             name: release.name,
                             notes: release.notes,
                             html_url: release.html_url,
                             prerelease: release.prerelease,
                             published_at: release.published_at,
+                            upcoming: release.upcoming,
                         },
                         local_tag,
                     }
@@ -579,6 +584,7 @@ mod tests {
             html_url: None,
             prerelease: false,
             published_at: None,
+            upcoming: false,
         };
         let asset = ReleaseAssetInfoIpc {
             id: "9007199254740993".into(),

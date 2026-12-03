@@ -11,7 +11,7 @@ use crate::{
     error::AppError,
     github::api::GitHubClient,
     refs::TagInfo,
-    releases::{cache, select_source_remote, ReleaseSource},
+    releases::{cache, select_source_remote, ProviderRelease, ReleaseSource},
     repository::ActiveRepo,
 };
 
@@ -48,7 +48,7 @@ pub enum ReleaseListEntry {
     /// Release metadata joined to an exact-name local tag when one exists.
     Release {
         /// The release metadata from GitHub.
-        release: ReleaseInfo,
+        release: ProviderRelease,
         /// Matching local tag, absent if the tag is not present locally.
         local_tag: Option<TagInfo>,
     },
@@ -121,7 +121,10 @@ pub fn get_cached_releases(
                 Vec::with_capacity(cached.releases.len().saturating_add(local_tags.len()));
             for release in cached.releases {
                 let local_tag = local_tags.remove(&release.tag_name);
-                entries.push(ReleaseListEntry::Release { release, local_tag });
+                entries.push(ReleaseListEntry::Release {
+                    release: ProviderRelease::from(&release),
+                    local_tag,
+                });
             }
             entries.extend(
                 local_tags
@@ -135,7 +138,7 @@ pub fn get_cached_releases(
                 .releases
                 .into_iter()
                 .map(|release| ReleaseListEntry::Release {
-                    release,
+                    release: ProviderRelease::from(&release),
                     local_tag: None,
                 })
                 .collect(),
@@ -209,7 +212,7 @@ fn get_releases_with_client_and_data_dir(
             entries: releases
                 .into_iter()
                 .map(|release| ReleaseListEntry::Release {
-                    release,
+                    release: ProviderRelease::from(&release),
                     local_tag: None,
                 })
                 .collect(),
@@ -223,7 +226,10 @@ fn get_releases_with_client_and_data_dir(
     let mut entries = Vec::with_capacity(releases.len().saturating_add(local_tags.len()));
     for release in releases {
         let local_tag = local_tags.remove(&release.tag_name);
-        entries.push(ReleaseListEntry::Release { release, local_tag });
+        entries.push(ReleaseListEntry::Release {
+            release: ProviderRelease::from(&release),
+            local_tag,
+        });
     }
     entries.extend(
         local_tags
