@@ -113,7 +113,7 @@ pub fn get_releases(active: &ActiveRepo, data_dir: &Path) -> Result<ReleaseList,
         ReleaseSource::Gitlab { path } => {
             let project = GitLabProjectPath::parse(&path).ok_or(AppError::UnsupportedSource)?;
             let client = GitLabClient::from_optional_stored_token()?;
-            get_gitlab_releases_with_client(active, &client, &project)
+            get_gitlab_releases_with_client(active, &client, &project, data_dir)
         }
     }
 }
@@ -180,6 +180,7 @@ fn get_gitlab_releases_with_client(
     active: &ActiveRepo,
     client: &GitLabClient,
     project: &GitLabProjectPath,
+    data_dir: &Path,
 ) -> Result<ReleaseList, AppError> {
     let repository = active.open()?;
     let (source, _) = select_source_remote(&repository)?;
@@ -191,7 +192,30 @@ fn get_gitlab_releases_with_client(
             "GitLab project does not match the selected release source".to_owned(),
         ));
     }
-    let (records, truncated) = crate::gitlab::releases::list_releases(client, project)?;
+    let (records, truncated, cached_at, rate_limit_reset) =
+        match crate::gitlab::releases::list_releases(client, project) {
+            Ok((records, truncated)) => {
+                let _cache_write = cache::store_gitlab(data_dir, &source, &records, truncated);
+                (records, truncated, None, None)
+            }
+            Err(error @ (AppError::Offline | AppError::RateLimited { .. })) => {
+                let rate_limit_reset = match &error {
+                    AppError::RateLimited { reset } => reset.clone(),
+                    AppError::Offline => None,
+                    _ => unreachable!("matched only offline and rate-limit errors"),
+                };
+                let Some(cached) = cache::load_gitlab(data_dir, &source)? else {
+                    return Err(error);
+                };
+                (
+                    cached.releases,
+                    cached.truncated,
+                    Some(cached.captured_at),
+                    rate_limit_reset,
+                )
+            }
+            Err(error) => return Err(error),
+        };
     let local_tags = read_local_tags(&repository)?;
     let Some(mut local_tags) = local_tags else {
         return Ok(ReleaseList {
@@ -206,8 +230,8 @@ fn get_gitlab_releases_with_client(
                 .collect(),
             truncated,
             local_tags_available: false,
-            cached_at: None,
-            rate_limit_reset: None,
+            cached_at,
+            rate_limit_reset,
         });
     };
     let mut entries: Vec<_> = records
@@ -231,8 +255,8 @@ fn get_gitlab_releases_with_client(
         entries,
         truncated,
         local_tags_available: true,
-        cached_at: None,
-        rate_limit_reset: None,
+        cached_at,
+        rate_limit_reset,
     })
 }
 
@@ -699,7 +723,7 @@ mod tests {
 
     #[test]
     fn gitlab_listing_projects_provider_ids_and_joins_local_tags() {
-        let (_dir, active, repository) = repository();
+        let (dir, active, repository) = repository();
         repository
             .remote_set_url("origin", "https://gitlab.com/Group/Subgroup/Project.git")
             .unwrap();
@@ -721,7 +745,13 @@ mod tests {
         });
         let client = GitLabClient::with_base_url_for_tests(format!("http://{address}/api/v4"));
         let project = GitLabProjectPath::parse("Group/Subgroup/Project").unwrap();
-        let listed = get_gitlab_releases_with_client(&active, &client, &project).unwrap();
+        let listed = get_gitlab_releases_with_client(
+            &active,
+            &client,
+            &project,
+            &dir.path().join("app-data"),
+        )
+        .unwrap();
         let request = requests.recv_timeout(Duration::from_secs(2)).unwrap();
         server.join().unwrap();
 

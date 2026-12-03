@@ -4,16 +4,18 @@ use std::{
     fs::{self, File, OpenOptions},
     io::Read,
     path::{Path, PathBuf},
+    sync::{Mutex, MutexGuard, PoisonError},
     time::{SystemTime, UNIX_EPOCH},
 };
 
 use fs2::FileExt;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 
 use crate::{
     error::AppError,
     github::clone::RepositoryName,
-    releases::{ReleaseInfo, ReleaseSource},
+    releases::{GitlabReleaseRecord, ReleaseInfo, ReleaseSource},
 };
 
 /// Maximum cached GitHub repositories.
@@ -22,9 +24,13 @@ pub const MAX_REPOSITORIES: usize = 50;
 pub const MAX_TOTAL_BYTES: u64 = 20 * 1024 * 1024;
 
 const CACHE_SUBDIRECTORY: &str = "releases";
+const GITLAB_CACHE_SUBDIRECTORY: &str = "releases-gitlab";
 const CACHE_VERSION: u32 = 1;
+const GITLAB_CACHE_VERSION: u32 = 1;
 const LOCK_FILE: &str = ".cache.lock";
 const TEMP_PREFIX: &str = ".release.tmp-";
+
+static CACHE_WRITE_MUTEX: Mutex<()> = Mutex::new(());
 
 /// Cached provider data; local tag information is deliberately not persisted.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -45,15 +51,38 @@ struct StoredReleaseData {
     captured_at: String,
 }
 
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StoredGitlabReleaseData {
+    version: u32,
+    source: ReleaseSource,
+    releases: Vec<GitlabReleaseRecord>,
+    truncated: bool,
+    captured_at: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct CachedGitlabReleaseData {
+    pub source: ReleaseSource,
+    pub releases: Vec<GitlabReleaseRecord>,
+    pub truncated: bool,
+    pub captured_at: String,
+}
+
 struct CacheFile {
     path: PathBuf,
     name: String,
     bytes: u64,
     modified: SystemTime,
+    provider_order: u8,
 }
 
 fn cache_root(data_dir: &Path) -> PathBuf {
     data_dir.join(CACHE_SUBDIRECTORY)
+}
+
+fn gitlab_cache_root(data_dir: &Path) -> PathBuf {
+    data_dir.join(GITLAB_CACHE_SUBDIRECTORY)
 }
 
 fn repository_entry(source: &ReleaseSource) -> Result<String, AppError> {
@@ -63,6 +92,14 @@ fn repository_entry(source: &ReleaseSource) -> Result<String, AppError> {
     };
     RepositoryName::parse(&format!("{owner}/{name}"))
         .map(|repository| format!("{}.json", repository.cache_entry()))
+}
+
+fn gitlab_entry(source: &ReleaseSource) -> Result<String, AppError> {
+    let ReleaseSource::Gitlab { path } = source else {
+        return Err(AppError::UnsupportedSource);
+    };
+    let digest = Sha256::digest(path.as_bytes());
+    Ok(format!("{digest:x}.json"))
 }
 
 fn lock_cache(root: &Path, create: bool) -> Result<Option<File>, AppError> {
@@ -79,6 +116,12 @@ fn lock_cache(root: &Path, create: bool) -> Result<Option<File>, AppError> {
         .open(root.join(LOCK_FILE))?;
     lock.lock_exclusive()?;
     Ok(Some(lock))
+}
+
+fn process_write_lock() -> MutexGuard<'static, ()> {
+    CACHE_WRITE_MUTEX
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
 }
 
 /// Reads one cache entry without allowing the file to exceed the total cache budget.
@@ -122,6 +165,52 @@ pub(crate) fn load(
     }))
 }
 
+/// Reads one versioned GitLab cache entry without crossing provider boundaries.
+pub(crate) fn load_gitlab(
+    data_dir: &Path,
+    source: &ReleaseSource,
+) -> Result<Option<CachedGitlabReleaseData>, AppError> {
+    let root = gitlab_cache_root(data_dir);
+    let Some(_lock) = lock_cache(&root, false)? else {
+        return Ok(None);
+    };
+    let name = gitlab_entry(source)?;
+    let path = root.join(&name);
+    let metadata = match fs::symlink_metadata(&path) {
+        Ok(metadata) if metadata.file_type().is_file() => metadata,
+        Ok(_) => return Ok(None),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error.into()),
+    };
+    if metadata.len() > MAX_TOTAL_BYTES {
+        return Ok(None);
+    }
+    let mut bytes = Vec::new();
+    File::open(&path)?
+        .take(MAX_TOTAL_BYTES.saturating_add(1))
+        .read_to_end(&mut bytes)?;
+    if u64::try_from(bytes.len()).map_or(true, |length| length > MAX_TOTAL_BYTES) {
+        return Ok(None);
+    }
+    let Ok(stored) = serde_json::from_slice::<StoredGitlabReleaseData>(&bytes) else {
+        return Ok(None);
+    };
+    let source_matches_name =
+        gitlab_entry(&stored.source).is_ok_and(|stored_name| stored_name == name);
+    if stored.version != GITLAB_CACHE_VERSION || stored.source != *source || !source_matches_name {
+        if stored.source != *source || !source_matches_name {
+            fs::remove_file(path)?;
+        }
+        return Ok(None);
+    }
+    Ok(Some(CachedGitlabReleaseData {
+        source: stored.source,
+        releases: stored.releases,
+        truncated: stored.truncated,
+        captured_at: stored.captured_at,
+    }))
+}
+
 /// Writes one entry and evicts the oldest entries until both bounds hold.
 ///
 /// Returns `false` when this single entry cannot fit within the cache budget;
@@ -133,7 +222,10 @@ pub(crate) fn store(
     truncated: bool,
 ) -> Result<bool, AppError> {
     let root = cache_root(data_dir);
-    let _lock = lock_cache(&root, true)?;
+    let gitlab_root = gitlab_cache_root(data_dir);
+    let _process_lock = process_write_lock();
+    let _github_lock = lock_cache(&root, true)?;
+    let _gitlab_lock = lock_cache(&gitlab_root, true)?;
     let name = repository_entry(source)?;
     let captured_at = unix_seconds().to_string();
     let stored = StoredReleaseData {
@@ -160,16 +252,18 @@ pub(crate) fn store(
     temporary.as_file().sync_all()?;
 
     let target = root.join(&name);
-    let mut entries = cache_files(&root)?;
+    let mut entries = cache_files(&root, 0)?;
+    entries.extend(cache_files(&gitlab_root, 1)?);
     let existing_size = entries
         .iter()
-        .filter(|entry| entry.name != name)
+        .filter(|entry| entry.path != target)
         .fold(0_u64, |total, entry| total.saturating_add(entry.bytes));
-    let existing_count = entries.iter().filter(|entry| entry.name != name).count();
-    entries.retain(|entry| entry.name != name);
+    let existing_count = entries.iter().filter(|entry| entry.path != target).count();
+    entries.retain(|entry| entry.path != target);
     entries.sort_by(|left, right| {
         left.modified
             .cmp(&right.modified)
+            .then_with(|| left.provider_order.cmp(&right.provider_order))
             .then_with(|| left.name.cmp(&right.name))
     });
 
@@ -192,7 +286,79 @@ pub(crate) fn store(
     Ok(true)
 }
 
-fn cache_files(root: &Path) -> Result<Vec<CacheFile>, AppError> {
+/// Writes one GitLab entry and evicts across both provider roots under both locks.
+pub(crate) fn store_gitlab(
+    data_dir: &Path,
+    source: &ReleaseSource,
+    releases: &[GitlabReleaseRecord],
+    truncated: bool,
+) -> Result<bool, AppError> {
+    let ReleaseSource::Gitlab { .. } = source else {
+        return Err(AppError::UnsupportedSource);
+    };
+    let root = gitlab_cache_root(data_dir);
+    let github_root = cache_root(data_dir);
+    let _process_lock = process_write_lock();
+    let _github_lock = lock_cache(&github_root, true)?;
+    let _gitlab_lock = lock_cache(&root, true)?;
+    let name = gitlab_entry(source)?;
+    let stored = StoredGitlabReleaseData {
+        version: GITLAB_CACHE_VERSION,
+        source: source.clone(),
+        releases: releases.to_vec(),
+        truncated,
+        captured_at: unix_seconds().to_string(),
+    };
+    let bytes = serde_json::to_vec(&stored).map_err(|error| {
+        AppError::Internal(format!("could not serialize GitLab release cache: {error}"))
+    })?;
+    let size = u64::try_from(bytes.len()).map_err(|_| {
+        AppError::ResourceLimitExceeded("GitLab release cache entry is too large".to_owned())
+    })?;
+    if size > MAX_TOTAL_BYTES {
+        return Ok(false);
+    }
+    let mut temporary = tempfile::Builder::new()
+        .prefix(TEMP_PREFIX)
+        .tempfile_in(&root)?;
+    std::io::Write::write_all(&mut temporary, &bytes)?;
+    temporary.as_file().sync_all()?;
+
+    let target = root.join(&name);
+    let mut entries = cache_files(&github_root, 0)?;
+    entries.extend(cache_files(&root, 1)?);
+    let existing_size = entries
+        .iter()
+        .filter(|entry| entry.path != target)
+        .fold(0_u64, |total, entry| total.saturating_add(entry.bytes));
+    let existing_count = entries.iter().filter(|entry| entry.path != target).count();
+    entries.retain(|entry| entry.path != target);
+    entries.sort_by(|left, right| {
+        left.modified
+            .cmp(&right.modified)
+            .then_with(|| left.provider_order.cmp(&right.provider_order))
+            .then_with(|| left.name.cmp(&right.name))
+    });
+
+    let mut total = existing_size;
+    let mut count = existing_count;
+    while count.saturating_add(1) > MAX_REPOSITORIES || total.saturating_add(size) > MAX_TOTAL_BYTES
+    {
+        let Some(oldest) = entries.first() else {
+            return Ok(false);
+        };
+        fs::remove_file(&oldest.path)?;
+        total = total.saturating_sub(oldest.bytes);
+        count = count.saturating_sub(1);
+        entries.remove(0);
+    }
+    temporary
+        .persist(&target)
+        .map_err(|failure| AppError::from(failure.error))?;
+    Ok(true)
+}
+
+fn cache_files(root: &Path, provider_order: u8) -> Result<Vec<CacheFile>, AppError> {
     let mut files = Vec::new();
     for entry in fs::read_dir(root)? {
         let entry = entry?;
@@ -210,10 +376,17 @@ fn cache_files(root: &Path) -> Result<Vec<CacheFile>, AppError> {
         let Some(repository) = name.strip_suffix(".json") else {
             continue;
         };
-        let Some((owner, repo)) = repository.split_once("__") else {
-            continue;
+        let valid_name = if provider_order == 0 {
+            repository.split_once("__").is_some_and(|(owner, repo)| {
+                RepositoryName::parse(&format!("{owner}/{repo}")).is_ok()
+            })
+        } else {
+            repository.len() == 64
+                && repository
+                    .bytes()
+                    .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
         };
-        if RepositoryName::parse(&format!("{owner}/{repo}")).is_err() {
+        if !valid_name {
             continue;
         }
         let metadata = fs::symlink_metadata(&path)?;
@@ -225,6 +398,7 @@ fn cache_files(root: &Path) -> Result<Vec<CacheFile>, AppError> {
             name: name.to_owned(),
             bytes: metadata.len(),
             modified: metadata.modified().unwrap_or(UNIX_EPOCH),
+            provider_order,
         });
     }
     Ok(files)
@@ -238,17 +412,38 @@ fn unix_seconds() -> u64 {
 
 #[cfg(test)]
 mod tests {
-    use std::{fs, path::Path};
+    use fs2::FileExt;
+    use std::{fs, fs::OpenOptions, path::Path};
 
     use filetime::{set_file_mtime, FileTime};
 
-    use super::{load, store, MAX_REPOSITORIES, MAX_TOTAL_BYTES};
-    use crate::{releases::ReleaseInfo, releases::ReleaseSource};
+    use super::{
+        gitlab_cache_root, gitlab_entry, load, load_gitlab, store, store_gitlab,
+        CachedGitlabReleaseData, MAX_REPOSITORIES, MAX_TOTAL_BYTES,
+    };
+    use crate::{releases::GitlabReleaseRecord, releases::ReleaseInfo, releases::ReleaseSource};
 
     fn source(index: usize) -> ReleaseSource {
         ReleaseSource::Github {
             owner: format!("owner{index}"),
             name: "repo".to_owned(),
+        }
+    }
+
+    fn gitlab_source(path: &str) -> ReleaseSource {
+        ReleaseSource::Gitlab {
+            path: path.to_owned(),
+        }
+    }
+
+    fn gitlab_release(tag: &str) -> GitlabReleaseRecord {
+        GitlabReleaseRecord {
+            tag_name: tag.to_owned(),
+            name: Some("GitLab release".to_owned()),
+            notes: "notes".to_owned(),
+            html_url: Some("https://gitlab.com/group/repo/-/releases/v1".to_owned()),
+            published_at: Some("2026-11-22T00:00:00Z".to_owned()),
+            upcoming: false,
         }
     }
 
@@ -274,6 +469,10 @@ mod tests {
             .join(format!("{owner}__{name}.json"))
     }
 
+    fn gitlab_cache_file(data_dir: &Path, source: &ReleaseSource) -> std::path::PathBuf {
+        gitlab_cache_root(data_dir).join(gitlab_entry(source).unwrap())
+    }
+
     #[test]
     fn stores_and_loads_provider_data_with_capture_time_and_no_local_tag_snapshot() {
         let directory = tempfile::tempdir().unwrap();
@@ -288,6 +487,177 @@ mod tests {
         assert!(cached.truncated);
         assert!(!cached.captured_at.is_empty());
         assert!(cache_file(directory.path(), &source).is_file());
+    }
+
+    #[test]
+    fn gitlab_cache_uses_a_separate_hashed_root_and_versioned_record() {
+        let directory = tempfile::tempdir().unwrap();
+        let github = source(0);
+        let gitlab = gitlab_source("Group/Subgroup/Repo");
+        let releases = [gitlab_release("v1.0")];
+
+        assert!(store(
+            directory.path(),
+            &github,
+            &[release("github".to_owned())],
+            false
+        )
+        .unwrap());
+        assert!(store_gitlab(directory.path(), &gitlab, &releases, true).unwrap());
+        let cached = load_gitlab(directory.path(), &gitlab).unwrap().unwrap();
+
+        assert!(matches!(cached, CachedGitlabReleaseData { .. }));
+        assert_eq!(cached.source, gitlab);
+        assert_eq!(cached.releases, releases);
+        assert!(cached.truncated);
+        assert!(gitlab_cache_file(directory.path(), &cached.source).is_file());
+        assert!(cache_file(directory.path(), &github).is_file());
+        assert!(gitlab_cache_file(directory.path(), &cached.source)
+            .starts_with(directory.path().join("releases-gitlab")));
+    }
+
+    #[test]
+    fn gitlab_cache_removes_an_entry_whose_source_does_not_match_its_hash() {
+        let directory = tempfile::tempdir().unwrap();
+        let source = gitlab_source("Group/Repo");
+        let other_source = gitlab_source("Other/Repo");
+        let entry = gitlab_cache_file(directory.path(), &source);
+        assert!(store_gitlab(directory.path(), &source, &[gitlab_release("v1")], false).unwrap());
+        let mut stored =
+            serde_json::from_slice::<super::StoredGitlabReleaseData>(&fs::read(&entry).unwrap())
+                .unwrap();
+        stored.source = other_source;
+        fs::write(&entry, serde_json::to_vec(&stored).unwrap()).unwrap();
+
+        assert!(load_gitlab(directory.path(), &source).unwrap().is_none());
+        assert!(!entry.exists());
+    }
+
+    #[test]
+    fn gitlab_write_enforces_the_repository_cap_across_both_provider_roots() {
+        let directory = tempfile::tempdir().unwrap();
+        for index in 0..MAX_REPOSITORIES {
+            assert!(store(
+                directory.path(),
+                &source(index),
+                &[release(index.to_string())],
+                false
+            )
+            .unwrap());
+        }
+        let gitlab = gitlab_source("Group/Repo");
+        assert!(store_gitlab(directory.path(), &gitlab, &[gitlab_release("v1")], false).unwrap());
+
+        let github_count = fs::read_dir(directory.path().join("releases"))
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|entry| {
+                entry
+                    .path()
+                    .extension()
+                    .is_some_and(|extension| extension == "json")
+            })
+            .count();
+        let gitlab_count = fs::read_dir(directory.path().join("releases-gitlab"))
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|entry| {
+                entry
+                    .path()
+                    .extension()
+                    .is_some_and(|extension| extension == "json")
+            })
+            .count();
+        assert_eq!(github_count + gitlab_count, MAX_REPOSITORIES);
+        assert_eq!(gitlab_count, 1);
+    }
+
+    #[test]
+    fn concurrent_provider_writes_keep_all_entries_under_the_process_mutex() {
+        let directory = tempfile::tempdir().unwrap();
+        let barrier = std::sync::Arc::new(std::sync::Barrier::new(4));
+        let writers: Vec<_> = (0..4)
+            .map(|index| {
+                let barrier = barrier.clone();
+                let root = directory.path().to_path_buf();
+                std::thread::spawn(move || {
+                    barrier.wait();
+                    let source = gitlab_source(&format!("Group/Repo{index}"));
+                    store_gitlab(&root, &source, &[gitlab_release("v1")], false).unwrap()
+                })
+            })
+            .collect();
+        for writer in writers {
+            assert!(writer.join().unwrap());
+        }
+
+        let cached = (0..4)
+            .map(|index| {
+                load_gitlab(
+                    directory.path(),
+                    &gitlab_source(&format!("Group/Repo{index}")),
+                )
+                .unwrap()
+            })
+            .collect::<Vec<_>>();
+        assert!(cached.iter().all(Option::is_some));
+    }
+
+    #[test]
+    fn gitlab_cache_writer_child_process() {
+        let Ok(root) = std::env::var("GITCANVAS_CACHE_TEST_ROOT") else {
+            return;
+        };
+        let root = Path::new(&root);
+        fs::write(root.join("child-started"), b"started").unwrap();
+        let lock_path = root.join("releases").join(".cache.lock");
+        let lock = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(lock_path)
+            .unwrap();
+        loop {
+            match lock.try_lock_exclusive() {
+                Ok(()) => {
+                    fs::write(root.join("child-acquired"), b"acquired").unwrap();
+                    lock.unlock().unwrap();
+                    return;
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                    fs::write(root.join("child-blocked"), b"blocked").unwrap();
+                    std::thread::yield_now();
+                }
+                Err(error) => panic!("could not try cache lock: {error}"),
+            }
+        }
+    }
+
+    #[test]
+    #[allow(clippy::disallowed_methods)] // MV-D19 requires an OS-process file-lock exclusion check.
+    fn provider_cache_writer_waits_for_the_first_lock_across_processes() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().to_path_buf();
+        let github_root = super::cache_root(&root);
+        let first_lock = super::lock_cache(&github_root, true).unwrap().unwrap();
+        let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "releases::cache::tests::gitlab_cache_writer_child_process",
+                "--nocapture",
+            ])
+            .env("GITCANVAS_CACHE_TEST_ROOT", &root)
+            .spawn()
+            .unwrap();
+        let started_at = std::time::Instant::now();
+        while !root.join("child-blocked").exists() {
+            assert!(started_at.elapsed() < std::time::Duration::from_secs(10));
+            assert!(child.try_wait().unwrap().is_none());
+            std::thread::yield_now();
+        }
+        drop(first_lock);
+        let output = child.wait_with_output().unwrap();
+        assert!(output.status.success());
+        assert!(root.join("child-acquired").exists());
     }
 
     #[test]

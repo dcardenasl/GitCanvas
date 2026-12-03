@@ -122,7 +122,7 @@ impl From<&ReleaseInfo> for ProviderRelease {
 }
 
 /// GitLab's release record, kept separate from the stable GitHub cache record.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GitlabReleaseRecord {
     /// Validated Git tag identity for this release.
     pub tag_name: String,
