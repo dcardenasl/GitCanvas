@@ -16,6 +16,8 @@ export default tseslint.config(
       "target",
       "src-tauri/target",
       "src-tauri/gen",
+      // DCL keeps immutable task snapshots here; canonical sources remain linted.
+      ".dcl/respaldos",
       // Optional visual demo tooling depends on a sibling checkout and is not
       // part of the application's CI or typecheck surface.
       "tools/demo",
