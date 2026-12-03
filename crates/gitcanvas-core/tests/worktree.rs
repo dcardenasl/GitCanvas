@@ -770,100 +770,65 @@ fn reports_binary_invalid_utf8_and_resource_limits_consistently() {
     fs::write(fixture.dir.path().join("late-nul.txt"), late_nul).unwrap();
 
     let repository = active(&fixture);
-    let binary = get_worktree_file_content(
-        &repository,
-        &WorktreeFileContentRequest {
-            version: ContentVersion::Saved,
-            previous_path: None,
-            side: WorktreeSide::Unstaged,
-            path: "binary.bin".into(),
-            expected_revision: None,
-            expand: false,
-        },
-    )
-    .unwrap();
-    assert_eq!(
-        binary.omitted,
-        Some(gitcanvas_core::diff::DiffOmission::Binary)
-    );
-    assert_eq!(
-        binary.status,
-        gitcanvas_core::worktree::WorktreeContentStatus::Binary
-    );
+    assert_binary_omitted(&repository, "binary.bin");
     assert_previous_binary_status(&repository);
+    assert_binary_omitted(&repository, "invalid.txt");
 
-    let invalid = get_worktree_file_content(
-        &repository,
-        &WorktreeFileContentRequest {
-            version: ContentVersion::Saved,
-            previous_path: None,
-            side: WorktreeSide::Unstaged,
-            path: "invalid.txt".into(),
-            expected_revision: None,
-            expand: false,
-        },
-    )
-    .unwrap();
-    assert_eq!(
-        invalid.status,
-        gitcanvas_core::worktree::WorktreeContentStatus::Binary
-    );
-    assert_eq!(
-        invalid.omitted,
-        Some(gitcanvas_core::diff::DiffOmission::Binary)
-    );
-    assert!(invalid.text.is_none());
-
-    let late_nul = get_worktree_file_content(
-        &repository,
-        &WorktreeFileContentRequest {
-            version: ContentVersion::Saved,
-            previous_path: None,
-            side: WorktreeSide::Unstaged,
-            path: "late-nul.txt".into(),
-            expected_revision: None,
-            expand: false,
-        },
-    )
-    .unwrap();
+    let late_nul = unstaged_saved(&repository, "late-nul.txt", false);
     assert!(late_nul.text.is_some());
 
-    let huge = vec![b'x'; 2 * 1024 * 1024 + 1];
-    fs::write(fixture.dir.path().join("huge.txt"), huge).unwrap();
-    let response = get_worktree_file_content(
-        &repository,
+    assert_resource_limits(&fixture, &repository);
+
+    let fingerprint = get_worktree_fingerprint(&repository).unwrap();
+    assert!(!fingerprint.revision.is_empty());
+}
+
+/// Lectura del lado no preparado, versión guardada: la forma que usa la vista de diff local.
+fn unstaged_saved(
+    repository: &ActiveRepo,
+    path: &str,
+    expand: bool,
+) -> gitcanvas_core::worktree::WorktreeFileContent {
+    get_worktree_file_content(
+        repository,
         &WorktreeFileContentRequest {
             version: ContentVersion::Saved,
             previous_path: None,
             side: WorktreeSide::Unstaged,
-            path: "huge.txt".into(),
+            path: path.into(),
             expected_revision: None,
-            expand: false,
+            expand,
         },
     )
-    .unwrap();
+    .unwrap()
+}
+
+fn assert_binary_omitted(repository: &ActiveRepo, path: &str) {
+    let content = unstaged_saved(repository, path, false);
+    assert_eq!(
+        content.status,
+        gitcanvas_core::worktree::WorktreeContentStatus::Binary
+    );
+    assert_eq!(
+        content.omitted,
+        Some(gitcanvas_core::diff::DiffOmission::Binary)
+    );
+    assert!(content.text.is_none());
+}
+
+/// Un archivo de más de 2 MiB queda como `TooLarge` sin texto, y se expande solo bajo petición.
+fn assert_resource_limits(fixture: &Fixture, repository: &ActiveRepo) {
+    let huge = vec![b'x'; 2 * 1024 * 1024 + 1];
+    fs::write(fixture.dir.path().join("huge.txt"), huge).unwrap();
+    let response = unstaged_saved(repository, "huge.txt", false);
     assert_eq!(
         response.omitted,
         Some(gitcanvas_core::diff::DiffOmission::TooLarge)
     );
     assert!(response.text.is_none());
 
-    let expanded = get_worktree_file_content(
-        &repository,
-        &WorktreeFileContentRequest {
-            version: ContentVersion::Saved,
-            previous_path: None,
-            side: WorktreeSide::Unstaged,
-            path: "huge.txt".into(),
-            expected_revision: None,
-            expand: true,
-        },
-    )
-    .unwrap();
+    let expanded = unstaged_saved(repository, "huge.txt", true);
     assert!(expanded.text.is_some());
-
-    let fingerprint = get_worktree_fingerprint(&repository).unwrap();
-    assert!(!fingerprint.revision.is_empty());
 }
 
 fn assert_previous_binary_status(repository: &gitcanvas_core::repository::ActiveRepo) {
@@ -982,7 +947,227 @@ fn rejects_unresolved_index_conflicts() {
             gitcanvas_core::worktree::WorktreeContentStatus::Conflict
         );
         assert!(unstaged.text.is_none());
+        assert_eq!(
+            unstaged.omitted,
+            Some(gitcanvas_core::diff::DiffOmission::Conflict)
+        );
     }
+}
+
+#[test]
+fn mv19_t2_cada_origen_local_invalido_solo_omite_ese_lado() {
+    let fixture = Fixture::new();
+    let commit = fixture.commit_files(
+        "refs/heads/main",
+        "four content origins",
+        &[],
+        1_000,
+        &[
+            ("head.md", b"HEAD \xff\n"),
+            ("index.md", b"HEAD valid\n"),
+            ("previous.md", b"HEAD valid\n"),
+            ("disk.md", b"HEAD valid\n"),
+        ],
+    );
+    clean_checkout(&fixture, commit);
+    fs::write(fixture.dir.path().join("head.md"), "disk valid\n").unwrap();
+    fs::write(fixture.dir.path().join("index.md"), "disk valid\n").unwrap();
+    fs::write(fixture.dir.path().join("previous.md"), "index valid\n").unwrap();
+    fs::write(fixture.dir.path().join("disk.md"), [0xff, b'\n']).unwrap();
+    let mut index = fixture.repo.index().unwrap();
+    index.add_path(Path::new("head.md")).unwrap();
+    index
+        .add_frombuffer(
+            &git2::IndexEntry {
+                ctime: git2::IndexTime::new(0, 0),
+                mtime: git2::IndexTime::new(0, 0),
+                dev: 0,
+                ino: 0,
+                mode: 0o100_644,
+                uid: 0,
+                gid: 0,
+                file_size: 0,
+                id: git2::Oid::ZERO_SHA1,
+                flags: 0,
+                flags_extended: 0,
+                path: b"index.md".to_vec(),
+            },
+            b"index \xff\n",
+        )
+        .unwrap();
+    index
+        .add_frombuffer(
+            &git2::IndexEntry {
+                ctime: git2::IndexTime::new(0, 0),
+                mtime: git2::IndexTime::new(0, 0),
+                dev: 0,
+                ino: 0,
+                mode: 0o100_644,
+                uid: 0,
+                gid: 0,
+                file_size: 0,
+                id: git2::Oid::ZERO_SHA1,
+                flags: 0,
+                flags_extended: 0,
+                path: b"previous.md".to_vec(),
+            },
+            b"index \xff\n",
+        )
+        .unwrap();
+    index.write().unwrap();
+
+    let repository = active(&fixture);
+    for (path, side, version) in [
+        ("head.md", WorktreeSide::Staged, ContentVersion::Previous),
+        ("index.md", WorktreeSide::Staged, ContentVersion::Saved),
+        (
+            "previous.md",
+            WorktreeSide::Unstaged,
+            ContentVersion::Previous,
+        ),
+        ("disk.md", WorktreeSide::Unstaged, ContentVersion::Saved),
+    ] {
+        let expected_bytes = match path {
+            "head.md" => "7",
+            "index.md" | "previous.md" => "8",
+            "disk.md" => "2",
+            _ => unreachable!("only the four origin fixtures are iterated"),
+        };
+        assert_binary_origin(&repository, path, side, version, expected_bytes);
+    }
+    for (path, side, version) in [
+        ("head.md", WorktreeSide::Staged, ContentVersion::Saved),
+        ("index.md", WorktreeSide::Staged, ContentVersion::Previous),
+        ("previous.md", WorktreeSide::Unstaged, ContentVersion::Saved),
+        ("disk.md", WorktreeSide::Unstaged, ContentVersion::Previous),
+    ] {
+        assert_readable_origin(&repository, path, side, version);
+    }
+}
+
+#[test]
+fn mv19_t3_indice_reabierto_conserva_etapas_sin_etapa_cero() {
+    let fixture = Fixture::new();
+    let commit = fixture.commit_files(
+        "refs/heads/main",
+        "conflict base",
+        &[],
+        1_000,
+        &[("renamed.md", b"base\n")],
+    );
+    clean_checkout(&fixture, commit);
+    let mut index = fixture.repo.index().unwrap();
+    index.clear().unwrap();
+    for (stage, bytes) in [
+        (1_u16, b"ancestor\n".as_slice()),
+        (2_u16, b"ours\n".as_slice()),
+        (3_u16, b"theirs\n".as_slice()),
+    ] {
+        let id = fixture.repo.blob(bytes).unwrap();
+        index
+            .add(&git2::IndexEntry {
+                ctime: git2::IndexTime::new(0, 0),
+                mtime: git2::IndexTime::new(0, 0),
+                dev: 0,
+                ino: 0,
+                mode: 0o100_644,
+                uid: 0,
+                gid: 0,
+                file_size: u32::try_from(bytes.len()).expect("fixture size fits in u32"),
+                id,
+                flags: stage << 12,
+                flags_extended: 0,
+                path: b"renamed.md".to_vec(),
+            })
+            .unwrap();
+    }
+    index.write().unwrap();
+    drop(index);
+    let reopened = git2::Repository::open(fixture.dir.path()).unwrap();
+    let entries: Vec<_> = reopened.index().unwrap().iter().collect();
+    assert_eq!(entries.len(), 3);
+    assert!(entries.iter().all(|entry| entry.flags >> 12 != 0));
+    assert_ne!(entries[0].id, entries[1].id);
+    assert_ne!(entries[1].id, entries[2].id);
+
+    let repository = active(&fixture);
+    for side in [WorktreeSide::Staged, WorktreeSide::Unstaged] {
+        for version in [ContentVersion::Previous, ContentVersion::Saved] {
+            let response = get_worktree_file_content(
+                &repository,
+                &WorktreeFileContentRequest {
+                    side,
+                    path: "renamed.md".into(),
+                    version,
+                    previous_path: Some("old-name.md".into()),
+                    expected_revision: None,
+                    expand: false,
+                },
+            )
+            .unwrap();
+            assert_eq!(
+                response.status,
+                gitcanvas_core::worktree::WorktreeContentStatus::Conflict
+            );
+            assert_eq!(
+                response.omitted,
+                Some(gitcanvas_core::diff::DiffOmission::Conflict)
+            );
+            assert!(response.text.is_none());
+        }
+    }
+}
+
+fn assert_binary_origin(
+    repository: &ActiveRepo,
+    path: &str,
+    side: WorktreeSide,
+    version: ContentVersion,
+    bytes: &str,
+) {
+    let response = get_worktree_file_content(
+        repository,
+        &WorktreeFileContentRequest {
+            side,
+            path: path.into(),
+            version,
+            previous_path: None,
+            expected_revision: None,
+            expand: true,
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        response.status,
+        gitcanvas_core::worktree::WorktreeContentStatus::Binary
+    );
+    assert_eq!(
+        response.omitted,
+        Some(gitcanvas_core::diff::DiffOmission::Binary)
+    );
+    assert!(response.text.is_none());
+    assert_eq!(response.bytes, bytes);
+}
+
+fn assert_readable_origin(
+    repository: &ActiveRepo,
+    path: &str,
+    side: WorktreeSide,
+    version: ContentVersion,
+) {
+    let response = get_worktree_file_content(
+        repository,
+        &WorktreeFileContentRequest {
+            side,
+            path: path.into(),
+            version,
+            previous_path: None,
+            expected_revision: None,
+            expand: false,
+        },
+    )
+    .unwrap();
+    assert!(response.text.is_some(), "{path}/{side:?}/{version:?}");
 }
 
 #[test]

@@ -55,6 +55,17 @@ Image queries are per version and expire after 15 seconds. ICO dimensions come f
 first directory entry; final decoding support depends on the platform WebView. See ADR
 0010 and `docs/verification/v0.8.md`.
 
+## Markdown file previews (v0.10)
+
+Local changes and read-only stash comparisons offer Render and Code for Markdown files.
+The selected previous or saved side determines the bytes read; stash previews read the
+immutable stash object and never the live worktree. Binary, unresolved conflict,
+intent-to-add, missing previous version and oversized content show typed notices without
+rendering omitted content. Initial content is capped at 2 MiB; an explicit expansion may
+read up to 32 MiB, while larger requests return a resource-limit error. Markdown rendering
+keeps raw HTML and remote images inactive. These contracts are covered by the native
+`mv19` omission fixture and Rust blob, worktree, stash and IPC integration tests.
+
 ## Authors and GitHub releases (v0.9 implementation)
 
 Author identity is `(name, email)` after the repository's bounded `.mailmap`; authors

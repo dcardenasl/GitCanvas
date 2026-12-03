@@ -213,6 +213,23 @@ function createFixtureRepository(
       fs.writeFileSync(path.join(repository, "staged.md"), "base staged\n");
       fs.writeFileSync(path.join(repository, "unstaged.md"), "base unstaged\n");
       fs.writeFileSync(path.join(repository, "stash.md"), "base stash\n");
+      fs.writeFileSync(
+        path.join(repository, "stash-previous.markdown"),
+        Buffer.from([0x68, 0x65, 0x61, 0x64, 0xff, 0x0a]),
+      );
+      fs.writeFileSync(
+        path.join(repository, "stash-nul.md"),
+        "base stash nul\n",
+      );
+      fs.writeFileSync(
+        path.join(repository, "stash-large.md"),
+        "base large stash\n",
+      );
+      fs.writeFileSync(
+        path.join(repository, "lados.markdown"),
+        Buffer.from([0x68, 0x65, 0x61, 0x64, 0xff, 0x0a]),
+      );
+      fs.writeFileSync(path.join(repository, "large.md"), "base large local\n");
       fs.writeFileSync(path.join(repository, "nul.md"), "base NUL fixture\n");
       git("add", ".");
       git("commit", "-m", "markdown omission base");
@@ -222,8 +239,21 @@ function createFixtureRepository(
         path.join(repository, "stash.md"),
         Buffer.from([0x73, 0x61, 0x76, 0x65, 0x64, 0x20, 0xff, 0x0a]),
       );
+      fs.writeFileSync(
+        path.join(repository, "stash-previous.markdown"),
+        "saved side valid\n",
+      );
+      fs.writeFileSync(
+        path.join(repository, "stash-nul.md"),
+        Buffer.from([0x6e, 0x75, 0x6c, 0x00, 0x0a]),
+      );
+      fs.writeFileSync(
+        path.join(repository, "stash-large.md"),
+        "s".repeat(2 * 1024 * 1024 + 128),
+      );
       git("stash", "push", "-m", "invalid markdown stash");
       fs.writeFileSync(path.join(repository, "stash.md"), "base stash\n");
+      fs.writeFileSync(path.join(repository, "stash.md"), "vivo no guardado\n");
       // A genuine unmerged index, with readable HEAD/worktree bytes around it.
       fs.writeFileSync(path.join(repository, "conflict.md"), "base conflict\n");
       git("add", "conflict.md");
@@ -242,6 +272,24 @@ function createFixtureRepository(
       );
       git("add", "staged.md");
       fs.writeFileSync(path.join(repository, "staged.md"), "valid worktree\n");
+      fs.writeFileSync(
+        path.join(repository, "lados.markdown"),
+        "índice 🙂 válido\n",
+      );
+      git("add", "lados.markdown");
+      fs.writeFileSync(
+        path.join(repository, "lados.markdown"),
+        Buffer.from([0x64, 0x69, 0x73, 0x63, 0xff, 0x0a]),
+      );
+      fs.writeFileSync(
+        path.join(repository, "large.md"),
+        "l".repeat(2 * 1024 * 1024 + 128),
+      );
+      fs.writeFileSync(
+        path.join(repository, "intent.md"),
+        "intent to add content\n",
+      );
+      git("add", "-N", "intent.md");
       fs.writeFileSync(
         path.join(repository, "unstaged.md"),
         Buffer.from([0x64, 0x69, 0x73, 0x6b, 0x20, 0xff, 0x0a]),

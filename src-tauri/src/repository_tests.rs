@@ -425,12 +425,70 @@ fn worktree_content_ipc_returns_previous_intent_to_add_and_binary_statuses() {
 
 #[test]
 fn invoke_repite_t2_t3_serializado() {
-    use git2::{IndexEntry, IndexTime, Repository, Signature};
-    use std::fs;
-
     let directory = tempfile::tempdir().unwrap();
     let repository = Repository::init(directory.path()).unwrap();
     let signature = Signature::now("Test", "test@example.test").unwrap();
+    commit_base_with_invalid_entries(&repository, &signature);
+    stage_conflicting_index(&repository);
+    let stash_id = create_stash(&repository, &signature);
+    write_worktree_files(directory.path());
+    assert_index_conflict_stages(directory.path());
+
+    let path = directory.path().to_str().unwrap();
+    let webview = test_webview();
+    invoke(&webview, "open_repository", json!({"path": path})).unwrap();
+    let snapshot = invoke(&webview, "get_worktree_snapshot", json!({"path": path, "request": {"staged_cursor": null, "unstaged_cursor": null, "limit": null, "expected_revision": null}})).unwrap();
+    assert_invalid_and_conflict_surfaces(&webview, path, &snapshot["revision"]);
+    let previous = invoke(&webview, "get_worktree_file_content", json!({"path": path, "request": {"side": "unstaged", "path": "disk.md", "version": "previous", "expected_revision": snapshot["revision"], "expand": false}})).unwrap();
+    assert_eq!(previous["text"], "index disk side\n", "{previous}");
+    let saved = invoke(&webview, "get_worktree_file_content", json!({"path": path, "request": {"side": "unstaged", "path": "disk.md", "version": "saved", "expected_revision": snapshot["revision"], "expand": false}})).unwrap();
+    assert_eq!(saved["status"], "binary", "{saved}");
+    assert_eq!(saved["omitted"], "Binary", "{saved}");
+    assert!(saved["text"].is_null(), "{saved}");
+
+    for mode in ["all", "staged", "unstaged"] {
+        let stash_page = invoke(
+            &webview,
+            "get_stash_files",
+            json!({"path": path, "request": {"stash_id": stash_id.to_string(), "mode": mode, "limit": null, "cursor": null}}),
+        )
+        .unwrap();
+        let stash_file = stash_page["files"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|file| file["file"]["path"] == "stash.md")
+            .unwrap();
+        let stash_selection =
+            json!({"stash_id": stash_id.to_string(), "mode": mode, "file_key": stash_file["key"]});
+        for side in ["previous", "saved"] {
+            let content = invoke(
+                &webview,
+                "get_stash_file_content",
+                json!({"path": path, "request": {"file": stash_selection, "side": side, "expand": false}}),
+            )
+            .unwrap();
+            assert_eq!(
+                content["outcome"]["kind"], "available",
+                "{mode}/{side}: {content}"
+            );
+            assert_eq!(
+                content["outcome"]["content"]["omitted"], "Binary",
+                "{mode}/{side}: {content}"
+            );
+            assert!(
+                content["outcome"]["content"]["text"].is_null(),
+                "{mode}/{side}: {content}"
+            );
+        }
+    }
+}
+
+use git2::{IndexEntry, IndexTime, Repository, Signature};
+use std::fs;
+
+// Preparación del repositorio de la prueba IPC: base con entradas inválidas, índice en conflicto y stash.
+fn commit_base_with_invalid_entries(repository: &Repository, signature: &Signature) {
     let head_blob = repository.blob(b"HEAD \xff invalid\n").unwrap();
     let mut builder = repository.treebuilder(None).unwrap();
     builder.insert("invalid.md", head_blob, 0o100_644).unwrap();
@@ -440,10 +498,12 @@ fn invoke_repite_t2_t3_serializado() {
     let tree_id = builder.write().unwrap();
     let tree = repository.find_tree(tree_id).unwrap();
     repository
-        .commit(Some("HEAD"), &signature, &signature, "base", &tree, &[])
+        .commit(Some("HEAD"), signature, signature, "base", &tree, &[])
         .unwrap();
     repository.set_head("refs/heads/master").unwrap();
+}
 
+fn stage_conflicting_index(repository: &Repository) {
     let invalid = repository.blob(b"index \xff invalid\n").unwrap();
     let mut index = repository.index().unwrap();
     index
@@ -500,7 +560,9 @@ fn invoke_repite_t2_t3_serializado() {
         })
         .unwrap();
     index.write().unwrap();
+}
 
+fn create_stash(repository: &Repository, signature: &Signature) -> git2::Oid {
     let base_commit = repository.head().unwrap().peel_to_commit().unwrap();
     let base_tree = base_commit.tree().unwrap();
     let mut stash_base_builder = repository.treebuilder(Some(&base_tree)).unwrap();
@@ -517,8 +579,8 @@ fn invoke_repite_t2_t3_serializado() {
     let stash_base = repository
         .commit(
             Some("HEAD"),
-            &signature,
-            &signature,
+            signature,
+            signature,
             "stash base",
             &stash_base_tree,
             &[&base_commit],
@@ -539,8 +601,8 @@ fn invoke_repite_t2_t3_serializado() {
     let stash_index = repository
         .commit(
             Some("refs/heads/stash-index"),
-            &signature,
-            &signature,
+            signature,
+            signature,
             "stash index",
             &stash_index_tree,
             &[&stash_base_commit],
@@ -561,8 +623,8 @@ fn invoke_repite_t2_t3_serializado() {
     let stash_id = repository
         .commit(
             Some("refs/heads/stash-wip"),
-            &signature,
-            &signature,
+            signature,
+            signature,
             "stash worktree",
             &stash_worktree_tree,
             &[&stash_base_commit, &stash_index_commit],
@@ -572,12 +634,17 @@ fn invoke_repite_t2_t3_serializado() {
     repository
         .reference("refs/stash", stash_id, true, "On main: invalid markdown")
         .unwrap();
-    fs::write(directory.path().join("invalid.md"), "disk legible\n").unwrap();
-    fs::write(directory.path().join("conflict.md"), "worktree legible\n").unwrap();
-    fs::write(directory.path().join("disk.md"), b"disk \xff invalid\n").unwrap();
-    drop(tree);
+    stash_id
+}
 
-    let reopened = Repository::open(directory.path()).unwrap();
+fn write_worktree_files(directory: &std::path::Path) {
+    fs::write(directory.join("invalid.md"), "disk legible\n").unwrap();
+    fs::write(directory.join("conflict.md"), "worktree legible\n").unwrap();
+    fs::write(directory.join("disk.md"), b"disk \xff invalid\n").unwrap();
+}
+
+fn assert_index_conflict_stages(directory: &std::path::Path) {
+    let reopened = Repository::open(directory).unwrap();
     let reopened_index = reopened.index().unwrap();
     let conflict_stages = reopened_index
         .iter()
@@ -585,17 +652,16 @@ fn invoke_repite_t2_t3_serializado() {
         .map(|entry| entry.flags >> 12)
         .collect::<Vec<_>>();
     assert_eq!(conflict_stages, vec![1, 2, 3]);
+}
 
-    let path = directory.path().to_str().unwrap();
-    let webview = test_webview();
-    invoke(&webview, "open_repository", json!({"path": path})).unwrap();
-    let snapshot = invoke(&webview, "get_worktree_snapshot", json!({"path": path, "request": {"staged_cursor": null, "unstaged_cursor": null, "limit": null, "expected_revision": null}})).unwrap();
-    for (file, expected_status, expected_omission) in [
-        ("invalid.md", "binary", "Binary"),
-        ("conflict.md", "conflict", "Conflict"),
-    ] {
+fn assert_invalid_and_conflict_surfaces(
+    webview: &tauri::WebviewWindow<MockRuntime>,
+    path: &str,
+    revision: &Value,
+) {
+    for (file, expected_status, expected_omission) in [("invalid.md", "binary", "Binary")] {
         for version in ["previous", "saved"] {
-            let response = invoke(&webview, "get_worktree_file_content", json!({"path": path, "request": {"side": "staged", "path": file, "version": version, "expected_revision": snapshot["revision"], "expand": false}})).unwrap();
+            let response = invoke(webview, "get_worktree_file_content", json!({"path": path, "request": {"side": "staged", "path": file, "version": version, "expected_revision": revision, "expand": false}})).unwrap();
             assert_eq!(
                 response["status"], expected_status,
                 "{file}/{version}: {response}"
@@ -608,44 +674,34 @@ fn invoke_repite_t2_t3_serializado() {
             assert!(!response.to_string().contains("\u{fffd}"));
         }
     }
-    let previous = invoke(&webview, "get_worktree_file_content", json!({"path": path, "request": {"side": "unstaged", "path": "disk.md", "version": "previous", "expected_revision": snapshot["revision"], "expand": false}})).unwrap();
-    assert_eq!(previous["text"], "index disk side\n", "{previous}");
-    let saved = invoke(&webview, "get_worktree_file_content", json!({"path": path, "request": {"side": "unstaged", "path": "disk.md", "version": "saved", "expected_revision": snapshot["revision"], "expand": false}})).unwrap();
-    assert_eq!(saved["status"], "binary", "{saved}");
-    assert_eq!(saved["omitted"], "Binary", "{saved}");
-    assert!(saved["text"].is_null(), "{saved}");
-
-    let stash_page = invoke(
-        &webview,
-        "get_stash_files",
-        json!({"path": path, "request": {"stash_id": stash_id.to_string(), "mode": "all", "limit": null, "cursor": null}}),
-    )
-    .unwrap();
-    let stash_file = stash_page["files"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|file| file["file"]["path"] == "stash.md")
-        .unwrap();
-    let stash_selection =
-        json!({"stash_id": stash_id.to_string(), "mode": "all", "file_key": stash_file["key"]});
-    for side in ["previous", "saved"] {
-        let content = invoke(
-            &webview,
-            "get_stash_file_content",
-            json!({"path": path, "request": {"file": stash_selection, "side": side, "expand": false}}),
-        )
-        .unwrap();
-        assert_eq!(content["outcome"]["kind"], "available", "{side}: {content}");
-        assert_eq!(
-            content["outcome"]["content"]["omitted"], "Binary",
-            "{side}: {content}"
-        );
-        assert!(
-            content["outcome"]["content"]["text"].is_null(),
-            "{side}: {content}"
-        );
+    for side in ["staged", "unstaged"] {
+        for version in ["previous", "saved"] {
+            let response = invoke(webview, "get_worktree_file_content", json!({"path": path, "request": {"side": side, "path": "conflict.md", "version": version, "expected_revision": revision, "expand": false}})).unwrap();
+            assert_eq!(
+                response["status"], "conflict",
+                "{side}/{version}: {response}"
+            );
+            assert_eq!(
+                response["omitted"], "Conflict",
+                "{side}/{version}: {response}"
+            );
+            assert!(response["text"].is_null(), "{side}/{version}: {response}");
+            assert!(!response.to_string().contains("\u{fffd}"));
+        }
     }
+}
+
+#[test]
+fn preview_docs_solo_describe_lo_comprobado() {
+    let context = include_str!("../../CONTEXT.md");
+    let changelog = include_str!("../../CHANGELOG.md");
+    assert!(context.contains("Markdown file previews"));
+    assert!(context.contains("2 MiB"));
+    assert!(context.contains("32 MiB"));
+    assert!(context.contains("stash"));
+    assert!(changelog.contains("Local file comparisons"));
+    assert!(changelog.contains("Unreleased"));
+    assert!(!context.contains("stash uses SafeMarkdown"));
 }
 
 #[test]

@@ -9,10 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Markdown preview in diffs and stashes** — preview `.md` and `.markdown` files in local diffs and in the previous and saved sides of stashes, with Render and Code modes.
 - **Local file comparisons** — read the previous text version of staged and unstaged changes, including typed outcomes for unavailable content.
 
 ### Fixed
 
+- **Typed omission notices** — binary, conflicted, intent-to-add and no-previous files show a specific notice instead of stale or unrelated text, and large files keep their expansion control.
 - **Release panel** — show the cache and rate-limit times of release data as readable dates instead of raw Unix timestamps.
 
 ## [0.9.0] — 2026-11-23

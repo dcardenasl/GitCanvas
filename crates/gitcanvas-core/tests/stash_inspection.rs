@@ -657,7 +657,7 @@ fn binary_and_oversized_content_use_shared_omissions_and_explicit_expansion() {
 }
 
 #[test]
-fn invalid_utf8_on_each_stash_side_is_binary_without_text() {
+fn mv19_t2_stash_all_invalido_por_lado() {
     for (mode, side, base, index, saved_bytes, valid_text) in [
         (
             Mode::Staged,
@@ -690,6 +690,22 @@ fn invalid_utf8_on_each_stash_side_is_binary_without_text() {
             b"index\n".as_slice(),
             b"\xff\n".as_slice(),
             "index\n",
+        ),
+        (
+            Mode::All,
+            Side::Previous,
+            b"\xff previous\n".as_slice(),
+            b"index valid\n".as_slice(),
+            b"saved valid\n".as_slice(),
+            "saved valid\n",
+        ),
+        (
+            Mode::All,
+            Side::Saved,
+            b"previous valid\n".as_slice(),
+            b"index valid\n".as_slice(),
+            b"saved \xff\n".as_slice(),
+            "previous valid\n",
         ),
     ] {
         let saved = Saved::new(
@@ -729,7 +745,9 @@ fn invalid_utf8_on_each_stash_side_is_binary_without_text() {
                         assert_eq!(content.text.as_deref(), Some(valid_text));
                     }
                 }
-                other => panic!("Expected available content, got {other:?}"),
+                other @ StashContentOutcome::Unavailable { .. } => {
+                    panic!("Expected available content, got {other:?}")
+                }
             }
         }
     }

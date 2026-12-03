@@ -145,12 +145,18 @@ fn blob_size_limits_are_applied_before_content_is_returned() {
 }
 
 #[test]
-fn invalid_utf8_is_binary_without_replacement_text_even_when_expanded() {
+fn mv19_t1_secuencias_del_plan_y_utf8_valido_exacto() {
     let fixture = Fixture::new();
+    let long_valid_prefix = [b"valid\n".as_slice(), &vec![b'x'; 8_000]].concat();
+    let invalid_after_prefix = [long_valid_prefix.as_slice(), b"\xff\n"].concat();
     let inputs: &[(&str, &[u8])] = &[
         ("continuation", b"valid\n\xffstill readable\n"),
         ("truncated", b"valid\n\xe2\x82"),
         ("overlong", b"valid\n\xc0\xaf"),
+        ("continuation_sequence", b"\xff\n"),
+        ("invalid_continuation", b"\xc3\x28"),
+        ("after_valid_prefix", &invalid_after_prefix),
+        ("valid_unicode", "á🙂\n".as_bytes()),
     ];
     let commit = fixture.commit_files("refs/heads/main", "first", &[], 1_000, inputs);
 
@@ -159,8 +165,13 @@ fn invalid_utf8_is_binary_without_replacement_text_even_when_expanded() {
             let content =
                 get_file_content(&open(&fixture), &request(&commit.to_string(), path, expand))
                     .unwrap();
-            assert_eq!(content.omitted, Some(DiffOmission::Binary));
-            assert!(content.text.is_none());
+            if *path == "valid_unicode" {
+                assert_eq!(content.omitted, None);
+                assert_eq!(content.text.as_deref(), Some("á🙂\n"));
+            } else {
+                assert_eq!(content.omitted, Some(DiffOmission::Binary));
+                assert!(content.text.is_none());
+            }
             assert_eq!(content.bytes, raw.len().to_string());
         }
     }
