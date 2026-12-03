@@ -47,6 +47,16 @@ impl GitLabClient {
         }
     }
 
+    /// Checks access to a project with a bounded request, without returning account identity.
+    ///
+    /// # Errors
+    ///
+    /// Returns the typed authentication, access, not-found, network, and response-limit errors.
+    pub fn verify_project_access(&self, project: &GitLabProjectPath) -> Result<(), AppError> {
+        self.get_project_resource(project, "")?;
+        Ok(())
+    }
+
     /// Fetches a bounded API response for a validated project-relative endpoint.
     ///
     /// The endpoint must begin with `/projects/` and cannot change the API origin.
@@ -59,7 +69,7 @@ impl GitLabClient {
         project: &GitLabProjectPath,
         resource: &str,
     ) -> Result<Vec<u8>, AppError> {
-        if !resource.starts_with('/')
+        if (!resource.is_empty() && !resource.starts_with('/'))
             || resource.starts_with("//")
             || resource.contains(['?', '#', '\\'])
             || resource.split('/').any(|part| matches!(part, "." | ".."))
@@ -273,5 +283,18 @@ mod tests {
             large_client.get_project_resource(&project, "/releases"),
             Err(AppError::ResourceLimitExceeded(_))
         ));
+    }
+
+    #[test]
+    fn project_access_returns_typed_auth_and_not_found_errors() {
+        let project = GitLabProjectPath::parse("group/project").unwrap();
+        for (status, expected) in [(401, "auth"), (403, "auth"), (404, "not_found")] {
+            let (client, _requests) = client_for_response(status, Vec::new(), Vec::new());
+            let result = client.verify_project_access(&project);
+            match (expected, result) {
+                ("auth", Err(AppError::Auth(_))) | ("not_found", Err(AppError::NotFound)) => {}
+                (_, other) => panic!("unexpected response for HTTP {status}: {other:?}"),
+            }
+        }
     }
 }
