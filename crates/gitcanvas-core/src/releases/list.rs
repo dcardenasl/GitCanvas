@@ -736,6 +736,17 @@ mod tests {
             .filter_map(Result::ok)
             .map(|reference| (reference.name().map(str::to_owned), reference.target()))
             .collect::<Vec<_>>();
+        let refs_snapshot_before = crate::refs::get_repository_refs(&active).unwrap();
+        let history_before = crate::history::get_commits(
+            &active,
+            &crate::history::HistoryRequest {
+                limit: 100,
+                cursor: None,
+                roots: None,
+                references: None,
+            },
+        )
+        .unwrap();
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
         let (sender, requests) = mpsc::channel();
@@ -783,6 +794,32 @@ mod tests {
             .map(|reference| (reference.name().map(str::to_owned), reference.target()))
             .collect::<Vec<_>>();
         assert_eq!(references_after, references_before);
+        assert_eq!(
+            crate::refs::get_repository_refs(&active).unwrap(),
+            refs_snapshot_before
+        );
+        let history_after = crate::history::get_commits(
+            &active,
+            &crate::history::HistoryRequest {
+                limit: 100,
+                cursor: None,
+                roots: None,
+                references: None,
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            history_after
+                .commits
+                .iter()
+                .map(|commit| (&commit.id, &commit.parents))
+                .collect::<Vec<_>>(),
+            history_before
+                .commits
+                .iter()
+                .map(|commit| (&commit.id, &commit.parents))
+                .collect::<Vec<_>>()
+        );
         let Some(ReleaseListEntry::Release {
             release,
             local_tag: Some(tag),
