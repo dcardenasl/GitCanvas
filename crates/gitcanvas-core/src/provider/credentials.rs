@@ -179,6 +179,14 @@ pub fn has_gitlab_token() -> Result<bool, AppError> {
     has_token(Provider::Gitlab)
 }
 
+/// Reads the GitLab REST token inside the core crate.
+///
+/// # Errors
+/// Returns an authentication error when no GitLab token is stored.
+pub fn read_gitlab_token() -> Result<String, AppError> {
+    read_token_with(&*keyring_store(), Provider::Gitlab)
+}
+
 fn has_token(provider: Provider) -> Result<bool, AppError> {
     has_token_with(&*keyring_store(), provider)
 }

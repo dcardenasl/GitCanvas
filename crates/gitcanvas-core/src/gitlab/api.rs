@@ -32,6 +32,41 @@ impl GitLabClient {
         Self::new(Some(token), API_BASE.to_owned())
     }
 
+    /// Builds a client from the GitLab token stored in the operating-system keychain.
+    ///
+    /// # Errors
+    /// Returns keychain errors without exposing the stored token.
+    pub fn from_optional_stored_token() -> Result<Self, AppError> {
+        if crate::provider::credentials::has_gitlab_token()? {
+            crate::provider::credentials::read_gitlab_token().map(Self::with_token)
+        } else {
+            Ok(Self::anonymous())
+        }
+    }
+
+    /// Builds a client pinned to the loopback origin configured by native E2E.
+    ///
+    /// # Errors
+    /// Returns an error if the URL is not an HTTP loopback origin.
+    #[cfg(feature = "e2e")]
+    pub fn with_e2e_base_url(base_url: String) -> Result<Self, AppError> {
+        let parsed = Url::parse(&base_url)
+            .map_err(|_| AppError::InvalidInput("invalid GitLab E2E API URL".to_owned()))?;
+        if parsed.scheme() != "http"
+            || !matches!(parsed.host(), Some(url::Host::Ipv4(host)) if host.is_loopback())
+            || parsed.port().is_none()
+            || !parsed.username().is_empty()
+            || parsed.password().is_some()
+            || parsed.query().is_some()
+            || parsed.fragment().is_some()
+        {
+            return Err(AppError::InvalidInput(
+                "GitLab E2E API URL must use a loopback HTTP origin".to_owned(),
+            ));
+        }
+        Ok(Self::new(None, base_url))
+    }
+
     fn new(token: Option<String>, base_url: String) -> Self {
         Self {
             base_url,
@@ -45,6 +80,11 @@ impl GitLabClient {
                     .build(),
             ),
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_base_url_for_tests(base_url: String) -> Self {
+        Self::new(None, base_url)
     }
 
     /// Checks access to a project with a bounded request, without returning account identity.
@@ -69,20 +109,45 @@ impl GitLabClient {
         project: &GitLabProjectPath,
         resource: &str,
     ) -> Result<Vec<u8>, AppError> {
-        if (!resource.is_empty() && !resource.starts_with('/'))
-            || resource.starts_with("//")
-            || resource.contains(['?', '#', '\\'])
-            || resource.split('/').any(|part| matches!(part, "." | ".."))
-        {
-            return Err(AppError::InvalidInput(
-                "invalid GitLab API resource".to_owned(),
-            ));
-        }
+        validate_resource(resource)?;
         let encoded_project = project.as_str().replace('/', "%2F");
         let base_url = Url::parse(&self.base_url)
             .map_err(|_| AppError::Internal("invalid built-in GitLab API URL".to_owned()))?;
         let url = Url::parse(&format!("{base_url}/projects/{encoded_project}{resource}"))
             .map_err(|_| AppError::InvalidInput("invalid GitLab API resource".to_owned()))?;
+        if url.origin() != base_url.origin() {
+            return Err(AppError::InvalidInput(
+                "invalid GitLab API resource".to_owned(),
+            ));
+        }
+        self.get(&url)
+    }
+
+    /// Fetches one bounded page for a fixed project-relative endpoint.
+    ///
+    /// # Errors
+    /// Returns a typed error for invalid paths, transport failures, HTTP errors, or oversized responses.
+    pub fn get_project_page(
+        &self,
+        project: &GitLabProjectPath,
+        resource: &str,
+        page: u32,
+        per_page: u32,
+    ) -> Result<Vec<u8>, AppError> {
+        validate_resource(resource)?;
+        if page == 0 || per_page == 0 || per_page > 100 {
+            return Err(AppError::InvalidInput(
+                "invalid GitLab pagination parameters".to_owned(),
+            ));
+        }
+        let encoded_project = project.as_str().replace('/', "%2F");
+        let base_url = Url::parse(&self.base_url)
+            .map_err(|_| AppError::Internal("invalid built-in GitLab API URL".to_owned()))?;
+        let mut url = Url::parse(&format!("{base_url}/projects/{encoded_project}{resource}"))
+            .map_err(|_| AppError::InvalidInput("invalid GitLab API resource".to_owned()))?;
+        url.query_pairs_mut()
+            .append_pair("per_page", &per_page.to_string())
+            .append_pair("page", &page.to_string());
         if url.origin() != base_url.origin() {
             return Err(AppError::InvalidInput(
                 "invalid GitLab API resource".to_owned(),
@@ -123,6 +188,19 @@ impl GitLabClient {
             Err(_) => Err(AppError::Offline),
         }
     }
+}
+
+fn validate_resource(resource: &str) -> Result<(), AppError> {
+    if (!resource.is_empty() && !resource.starts_with('/'))
+        || resource.starts_with("//")
+        || resource.contains(['?', '#', '\\'])
+        || resource.split('/').any(|part| matches!(part, "." | ".."))
+    {
+        return Err(AppError::InvalidInput(
+            "invalid GitLab API resource".to_owned(),
+        ));
+    }
+    Ok(())
 }
 
 fn status_error(status: u16) -> AppError {
@@ -296,5 +374,29 @@ mod tests {
                 (_, other) => panic!("unexpected response for HTTP {status}: {other:?}"),
             }
         }
+    }
+
+    #[test]
+    fn project_page_adds_bounded_pagination_without_changing_the_project_path() {
+        let project = GitLabProjectPath::parse("Group/Subgroup/Project").unwrap();
+        let (client, requests) = client_for_response(200, b"[]".to_vec(), Vec::new());
+        assert_eq!(
+            client
+                .get_project_page(&project, "/releases", 2, 100)
+                .unwrap(),
+            b"[]"
+        );
+        let request = requests.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert!(
+            request.contains("/projects/Group%2FSubgroup%2FProject/releases?per_page=100&page=2")
+        );
+        assert!(matches!(
+            client.get_project_page(&project, "/releases", 0, 100),
+            Err(AppError::InvalidInput(_))
+        ));
+        assert!(matches!(
+            client.get_project_page(&project, "/releases", 1, 101),
+            Err(AppError::InvalidInput(_))
+        ));
     }
 }

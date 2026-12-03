@@ -56,21 +56,27 @@ impl ReleaseProvider for GitHubClient {
     }
 }
 
+impl ReleaseProvider for crate::gitlab::api::GitLabClient {
+    fn capabilities() -> ProviderCapabilities {
+        ProviderCapabilities {
+            releases: true,
+            remote_tag_detail: true,
+            asset_download: true,
+            asset_size: true,
+            asset_digest: false,
+            prerelease_flag: false,
+            upcoming_flag: true,
+        }
+    }
+}
+
 impl ProviderCapabilities {
     /// Returns the operations supported by a validated release source.
     #[must_use]
     pub fn for_source(source: &ReleaseSource) -> Self {
         match source {
             ReleaseSource::Github { .. } => github_provider_capabilities(),
-            ReleaseSource::Gitlab { .. } => Self {
-                releases: true,
-                remote_tag_detail: true,
-                asset_download: true,
-                asset_size: true,
-                asset_digest: false,
-                prerelease_flag: false,
-                upcoming_flag: true,
-            },
+            ReleaseSource::Gitlab { .. } => crate::gitlab::api::GitLabClient::capabilities(),
         }
     }
 }
@@ -111,6 +117,38 @@ impl From<&ReleaseInfo> for ProviderRelease {
             prerelease: release.prerelease,
             published_at: release.published_at.clone(),
             upcoming: false,
+        }
+    }
+}
+
+/// GitLab's release record, kept separate from the stable GitHub cache record.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GitlabReleaseRecord {
+    /// Validated Git tag identity for this release.
+    pub tag_name: String,
+    /// Human-readable release title, if supplied.
+    pub name: Option<String>,
+    /// Release description, truncated at the shared release-notes limit.
+    pub notes: String,
+    /// GitLab release page URL.
+    pub html_url: Option<String>,
+    /// UTC publication timestamp, absent for an upcoming release.
+    pub published_at: Option<String>,
+    /// Whether GitLab marks this release as upcoming.
+    pub upcoming: bool,
+}
+
+impl From<GitlabReleaseRecord> for ProviderRelease {
+    fn from(release: GitlabReleaseRecord) -> Self {
+        Self {
+            key: ReleaseKey::Gitlab(release.tag_name.clone()),
+            tag_name: release.tag_name,
+            name: release.name,
+            notes: release.notes,
+            html_url: release.html_url,
+            prerelease: false,
+            published_at: release.published_at,
+            upcoming: release.upcoming,
         }
     }
 }
