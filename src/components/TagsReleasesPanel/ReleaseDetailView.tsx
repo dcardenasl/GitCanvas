@@ -10,6 +10,7 @@ import {
   useDownloadReleaseAsset,
   useFetchReleaseTag,
   usePendingReleaseAction,
+  useReleaseSource,
   useReleaseAssets,
   useReleaseDownloadProgress,
   useReleaseTransfers,
@@ -19,18 +20,26 @@ import type { ReleaseTransferState } from "../../state/releases";
 import { useNavigationActions } from "../../state/workspace";
 import { invalidateLive } from "../../state/queryKeys";
 import { errorKind } from "../../lib/errors";
+import { openExternalUrl } from "../../lib/ipc";
 import { ErrorMessage } from "../ErrorMessage";
 import { ReleaseAccessForm } from "./ReleaseAccessForm";
 import { SafeMarkdown } from "../Markdown";
 import {
   formatReleaseDate,
   latestStableReleaseId,
+  releaseSourceLabel,
 } from "./releasePresentation";
 
 import "./ReleaseDetailView.css";
 
-function isAccessRequired(error: unknown): boolean {
-  return errorKind(error) === "AccessRequired";
+function isAccessRequired(
+  error: unknown,
+  provider: "github" | "gitlab",
+): boolean {
+  const kind = errorKind(error);
+  return (
+    kind === "AccessRequired" || (provider === "gitlab" && kind === "Auth")
+  );
 }
 
 function transferProgress(
@@ -75,6 +84,12 @@ export function ReleaseDetailView({
   const queryClient = useQueryClient();
   const { closeRelease } = useNavigationActions();
   const query = useReleases(repositoryPath);
+  const sourceQuery = useReleaseSource(repositoryPath);
+  const provider =
+    sourceQuery.data !== undefined && "gitlab" in sourceQuery.data
+      ? "gitlab"
+      : "github";
+  const providerLabel = t(`access.provider.${provider}`);
   const entry = query.data?.entries.find(
     (candidate) =>
       candidate.kind === "release" && candidate.release.id === releaseId,
@@ -99,6 +114,10 @@ export function ReleaseDetailView({
   const [linkError, setLinkError] = useState<unknown>(null);
   useReleaseDownloadProgress(repositoryPath);
   const latestId = latestStableReleaseId(query.data?.entries ?? []);
+  const source = query.data?.source ?? sourceQuery.data;
+  const latestLabel = query.data?.capabilities.prerelease_flag
+    ? t("latest")
+    : t("latestPublished");
 
   useEffect(() => {
     titleRef.current?.focus();
@@ -133,7 +152,7 @@ export function ReleaseDetailView({
   }, [closeRelease, releaseId]);
 
   const accessError = [query.error, assets.error, fetchTag.error].some(
-    isAccessRequired,
+    (error) => isAccessRequired(error, provider),
   );
   const accessChallenge =
     (pendingAction !== null && accessError) ||
@@ -170,7 +189,16 @@ export function ReleaseDetailView({
         transferId: crypto.randomUUID(),
       });
     } catch (error) {
-      if (isAccessRequired(error)) setDownloadNeedsRetry(true);
+      if (isAccessRequired(error, provider)) setDownloadNeedsRetry(true);
+    }
+  }
+
+  async function openAssetExternally(url: string): Promise<void> {
+    setLinkError(null);
+    try {
+      await openExternalUrl(url);
+    } catch (error) {
+      setLinkError(error);
     }
   }
 
@@ -189,10 +217,10 @@ export function ReleaseDetailView({
   }
 
   const accessMessage = downloadNeedsRetry
-    ? t("access.downloadRetry")
+    ? t("access.downloadRetry", { provider: providerLabel })
     : pendingAction === null
-      ? t("access.requiredNoPending")
-      : t("access.required");
+      ? t("access.requiredNoPending", { provider: providerLabel })
+      : t("access.required", { provider: providerLabel });
 
   return (
     <section className="release-detail" aria-labelledby="release-detail-title">
@@ -217,11 +245,14 @@ export function ReleaseDetailView({
           {accessChallenge && (
             <ReleaseAccessForm
               repositoryPath={repositoryPath}
+              provider={provider}
               action={
                 pendingAction?.kind === "getReleases" ? pendingAction : null
               }
               scope="detail"
-              message={t("access.requiredNoPending")}
+              message={t("access.requiredNoPending", {
+                provider: providerLabel,
+              })}
               onSaved={() => {
                 setManualRetryReady(true);
               }}
@@ -242,6 +273,14 @@ export function ReleaseDetailView({
         <>
           <header className="release-detail__header">
             <div className="release-detail__identity">
+              {source !== undefined && (
+                <p
+                  className="release-detail__published"
+                  aria-label={t("sourceLabel")}
+                >
+                  {releaseSourceLabel(source)}
+                </p>
+              )}
               <div className="release-detail__heading">
                 <h1
                   id="release-detail-title"
@@ -256,14 +295,20 @@ export function ReleaseDetailView({
               <div className="release-detail__badges">
                 {release.id === latestId && (
                   <span className="tags-releases-panel__badge">
-                    {t("latest")}
+                    {latestLabel}
                   </span>
                 )}
-                {release.prerelease && (
+                {query.data?.capabilities.upcoming_flag && release.upcoming && (
                   <span className="tags-releases-panel__badge tags-releases-panel__badge--muted">
-                    {t("prerelease")}
+                    {t("upcoming")}
                   </span>
                 )}
+                {query.data?.capabilities.prerelease_flag &&
+                  release.prerelease && (
+                    <span className="tags-releases-panel__badge tags-releases-panel__badge--muted">
+                      {t("prerelease")}
+                    </span>
+                  )}
               </div>
               {release.published_at !== null && (
                 <p className="release-detail__published">
@@ -319,7 +364,9 @@ export function ReleaseDetailView({
               <SafeMarkdown
                 className="release-detail__notes"
                 markdown={release.notes}
-                policy="release-github"
+                policy={
+                  provider === "gitlab" ? "release-gitlab" : "release-github"
+                }
                 releaseUrl={release.html_url}
                 onError={setLinkError}
               />
@@ -349,7 +396,8 @@ export function ReleaseDetailView({
                 {t("localStatusUnavailable")}
               </p>
             )}
-            {query.data?.local_tags_available &&
+            {query.data?.capabilities.remote_tag_detail &&
+              query.data.local_tags_available &&
               releaseEntry !== null &&
               releaseEntry.local_tag === null && (
                 <button
@@ -394,7 +442,7 @@ export function ReleaseDetailView({
             {assets.isError && (
               <div role="alert">
                 <ErrorMessage error={assets.error} />
-                {!isAccessRequired(assets.error) && (
+                {!isAccessRequired(assets.error, provider) && (
                   <button
                     type="button"
                     className="button"
@@ -440,9 +488,13 @@ export function ReleaseDetailView({
                             <span className="release-detail__asset-name">
                               {asset.name}
                             </span>
-                            <span className="release-detail__asset-size">
-                              {t("assets.size", { bytes: asset.size })}
-                            </span>
+                            {query.data?.capabilities.asset_size && (
+                              <span className="release-detail__asset-size">
+                                {asset.size === null
+                                  ? t("assets.sizeUnknown")
+                                  : t("assets.size", { bytes: asset.size })}
+                              </span>
+                            )}
                           </div>
                           {transfer !== undefined && (
                             <div
@@ -481,18 +533,34 @@ export function ReleaseDetailView({
                             <ErrorMessage error={download.error} />
                           )}
                           <div className="release-detail__asset-actions">
-                            <button
-                              type="button"
-                              className="button button--primary"
-                              disabled={
-                                download.isPending ||
-                                pendingAction !== null ||
-                                activeTransfer
-                              }
-                              onClick={() => void downloadAsset(asset)}
-                            >
-                              {t("assets.download")}
-                            </button>
+                            {asset.download_available &&
+                              query.data?.capabilities.asset_download && (
+                                <button
+                                  type="button"
+                                  className="button button--primary"
+                                  disabled={
+                                    download.isPending ||
+                                    pendingAction !== null ||
+                                    activeTransfer
+                                  }
+                                  onClick={() => void downloadAsset(asset)}
+                                >
+                                  {t("assets.download")}
+                                </button>
+                              )}
+                            {asset.open_url !== null && (
+                              <button
+                                type="button"
+                                className="button"
+                                onClick={() => {
+                                  const url = asset.open_url;
+                                  if (url !== null)
+                                    void openAssetExternally(url);
+                                }}
+                              >
+                                {t("assets.openInBrowser")}
+                              </button>
+                            )}
                             {activeTransfer && (
                               <button
                                 type="button"
@@ -522,6 +590,7 @@ export function ReleaseDetailView({
           {accessChallenge && (
             <ReleaseAccessForm
               repositoryPath={repositoryPath}
+              provider={provider}
               action={pendingAction}
               scope="detail"
               message={accessMessage}

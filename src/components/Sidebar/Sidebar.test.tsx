@@ -17,6 +17,9 @@ const releaseQuery = vi.hoisted(() => ({
 }));
 
 vi.mock("../../state/releases", () => ({
+  useReleaseSource: () => ({
+    data: { github: { owner: "example", name: "repo" } },
+  }),
   useReleases: () => ({
     data: releaseQuery.data,
     isLoading: false,

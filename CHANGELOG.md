@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **GitLab release details** — show release metadata and assets according to each provider's capabilities, with contextual access recovery and external asset links.
 - **Markdown preview in diffs and stashes** — preview `.md` and `.markdown` files in local diffs and in the previous and saved sides of stashes, with Render and Code modes.
 - **Local file comparisons** — read the previous text version of staged and unstaged changes, including typed outcomes for unavailable content.
 
