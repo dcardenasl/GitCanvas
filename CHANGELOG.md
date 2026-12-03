@@ -15,7 +15,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Local changes** — refresh staged and unstaged diffs from backgrounded windows when Git changes externally.
 - **Typed omission notices** — binary, conflicted, intent-to-add and no-previous files show a specific notice instead of stale or unrelated text, and large files keep their expansion control.
+- **Release detail focus** — restore keyboard focus after closing a release detail even when WebKit suspends animation frames.
 - **Release panel** — show the cache and rate-limit times of release data as readable dates instead of raw Unix timestamps.
 
 ## [0.9.0] — 2026-11-23
