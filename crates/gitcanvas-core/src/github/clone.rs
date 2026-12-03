@@ -16,7 +16,8 @@ use specta::Type;
 
 use crate::{
     error::AppError,
-    github::{cache, credentials},
+    github::cache,
+    provider::credentials::{self, OperationScope},
 };
 
 /// How far along a clone is.
@@ -235,7 +236,7 @@ fn clone_into_cache(
     let partial = PartialClone::new(&cache_root, &entry);
 
     let mut callbacks = RemoteCallbacks::new();
-    callbacks.credentials(credentials::callback());
+    callbacks.credentials(credentials::callback(OperationScope::Clone));
     let mut throttle = ProgressThrottle { last: None };
     callbacks.transfer_progress(move |stats| {
         let complete =

@@ -256,6 +256,7 @@ fn setup_app(
     // themselves stay free of `AppHandle`, which lets the typed builder collect
     // them without a runtime parameter.
     app.manage(commands::github::CacheRoot(data_dir.join("clones")));
+    app.manage(commands::github::CredentialService::default());
     app.manage(commands::releases::ReleaseDataRoot(data_dir.clone()));
     app.manage(commands::releases::ReleaseApiBaseUrl(e2e_api_base_url));
     app.manage(commands::releases::ActiveTransfers::default());
