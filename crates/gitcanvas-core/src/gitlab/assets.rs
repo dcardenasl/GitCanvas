@@ -415,6 +415,7 @@ mod tests {
             "link:1x",
             "source:rar",
             "Source:zip",
+            "unknown:zip",
         ] {
             assert!(GitlabAssetKey::parse(invalid).is_err(), "{invalid}");
         }
