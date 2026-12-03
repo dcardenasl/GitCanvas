@@ -11,16 +11,15 @@ v0.9.0 sigue publicada y v0.10 está pendiente de cierre. `MV-20-2` (`57bd44f`) 
 
 ## Próximo paso
 
-Conciliar el presupuesto agregado y resolver la conformidad de `MV-20-2` y `MV-20-3` antes de reabrir despachos para MV-20.
+Decisiones de MV-20 resueltas por el Director el 2026-12-02 ([registro](runs/2026-12-02-director-mv20/DECISION.md)): MV-20-2/3 conformes, presupuesto de QA conciliado, ningún despacho de MV-20 se reabre. Siguen las suites finales de v0.10.
 
 ## Bloqueos
 
-La autorización de David cubrió una ronda de QA en Codex con la sesión ChatGPT Plus, ya ejecutada en `MV-20-5c`. El presupuesto agregado inicial de QA fue 200.000 tokens. Los registros de `MV-20-2/3` suman 1.689.142 tokens y la telemetría de la ronda nueva quedó sin medir. Una nueva ronda requiere presupuesto autorizado.
+Ninguno de MV-20. El presupuesto de QA de MV-20-2/3 fue 23.485 tokens sin caché (1.689.142 brutos con caché) frente a 200.000. Tokens del Constructor y de QA en MV-20-5c: no medidos. Excepción temporal de proveedor Claude/Claude (2026-12-02, Codex sin tokens) descrita en el registro.
 
 ## Decisiones pendientes de David
 
-- ¿Autorizas abrir en DCL OS una tarea para admitir QA Codex independiente después de Constructor Codex? Recomendación: sí, preservando separación de contexto; no cambiar a Claude ni alterar el runner por fuera del proceso.
-- ¿Ratificas los PASS técnicos de MV-20-2/3 pese al proveedor distinto? Recomendación: conservar los commits y no reconocer conformidad operativa hasta QA Codex o una excepción expresa.
+Ninguna.
 
 ## Verificado y no verificado
 
