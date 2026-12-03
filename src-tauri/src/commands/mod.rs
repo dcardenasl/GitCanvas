@@ -13,6 +13,8 @@
 
 pub mod actions;
 
+pub mod accounts;
+
 pub mod authors;
 
 pub mod diff;

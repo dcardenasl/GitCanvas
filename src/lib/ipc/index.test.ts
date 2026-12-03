@@ -123,6 +123,14 @@ const FORWARDS: [string, () => Promise<unknown>, string, unknown[]][] = [
   ["hasGithubToken", () => ipc.hasGithubToken(), "hasGithubToken", []],
   ["forgetGithubToken", () => ipc.forgetGithubToken(), "forgetGithubToken", []],
   [
+    "storeGitlabToken",
+    () => ipc.storeGitlabToken("t"),
+    "storeGitlabToken",
+    ["t"],
+  ],
+  ["hasGitlabToken", () => ipc.hasGitlabToken(), "hasGitlabToken", []],
+  ["forgetGitlabToken", () => ipc.forgetGitlabToken(), "forgetGitlabToken", []],
+  [
     "listGithubRepositories",
     () => ipc.listGithubRepositories(),
     "listGithubRepositories",

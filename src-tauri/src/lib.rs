@@ -56,6 +56,9 @@ fn normalize_generated_bindings(path: &std::path::Path) -> std::io::Result<()> {
 fn specta_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
     tauri_specta::Builder::<R>::new()
         .commands(collect_commands![
+            commands::accounts::store_gitlab_token,
+            commands::accounts::has_gitlab_token,
+            commands::accounts::forget_gitlab_token,
             commands::repository::open_repository,
             commands::open_repos::sync_open_repositories,
             commands::repository::get_startup_repository,
@@ -93,6 +96,7 @@ fn specta_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             commands::actions::pull_fast_forward,
             commands::actions::push_current_branch,
             commands::releases::get_releases,
+            commands::releases::get_release_source,
             commands::releases::get_cached_releases,
             commands::releases::get_release_assets,
             commands::releases::fetch_tag,

@@ -5,6 +5,12 @@ import * as __TAURI_EVENT from "@tauri-apps/api/event";
 
 /** Commands */
 export const commands = {
+	/**  Stores a GitLab token in the GitLab keychain entry. */
+	storeGitlabToken: (token: string) => typedError<null, AppError>(__TAURI_INVOKE("store_gitlab_token", { token })),
+	/**  Reports whether a GitLab token exists without revealing it. */
+	hasGitlabToken: () => typedError<boolean, AppError>(__TAURI_INVOKE("has_gitlab_token")),
+	/**  Removes the GitLab token without affecting the GitHub keychain entry. */
+	forgetGitlabToken: () => typedError<null, AppError>(__TAURI_INVOKE("forget_gitlab_token")),
 	/**  Validates and opens a local repository, returning its canonical identity. */
 	openRepository: (path: string) => typedError<RepositoryInfo, AppError>(__TAURI_INVOKE("open_repository", { path })),
 	/**  Reports which repositories the interface has open. */
@@ -122,6 +128,8 @@ export const commands = {
 	pushCurrentBranch: (path: string) => typedError<PushOutcome, AppError>(__TAURI_INVOKE("push_current_branch", { path })),
 	/**  Queries release metadata through the independent network-transfer gate. */
 	getReleases: (path: string) => typedError<ReleaseListIpc, AppError>(__TAURI_INVOKE("get_releases", { path })),
+	/**  Selects the release provider from repository remotes without making a network request. */
+	getReleaseSource: (path: string) => typedError<ReleaseSource, AppError>(__TAURI_INVOKE("get_release_source", { path })),
 	/**  Reads the release cache on the normal, retryable read gate without network access. */
 	getCachedReleases: (path: string) => typedError<{
 	source: ReleaseSource,
@@ -967,8 +975,10 @@ export type ReferenceTreePreferences = {
 export type ReleaseAssetInfoIpc = {
 	id: string,
 	name: string,
-	size: string,
+	size: string | null,
 	sha256: string | null,
+	download_available: boolean,
+	open_url: string | null,
 };
 
 /**  Bounded asset descriptors for one published release. */
