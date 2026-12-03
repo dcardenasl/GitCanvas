@@ -41,9 +41,21 @@ vi.mock("@tauri-apps/api/webview", () => ({
 }));
 
 vi.mock("../../state/releases", () => ({
+  useReleaseSource: () => ({
+    data: { github: { owner: "example", name: "repo" } },
+  }),
   useReleases: () => ({
     data: {
       source: { github: { owner: "example", name: "repo" } },
+      capabilities: {
+        releases: true,
+        remote_tag_detail: true,
+        asset_download: true,
+        asset_size: true,
+        asset_digest: true,
+        prerelease_flag: true,
+        upcoming_flag: true,
+      },
       entries: [],
       truncated: false,
       local_tags_available: true,

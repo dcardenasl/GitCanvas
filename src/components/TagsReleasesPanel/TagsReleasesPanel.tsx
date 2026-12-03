@@ -6,13 +6,18 @@ import {
   useNavigationActions,
   useActiveRepository,
 } from "../../state/workspace";
-import { usePendingReleaseAction, useReleases } from "../../state/releases";
+import {
+  usePendingReleaseAction,
+  useReleaseSource,
+  useReleases,
+} from "../../state/releases";
 import { errorKind } from "../../lib/errors";
 import { ErrorMessage } from "../ErrorMessage";
 import { ReleaseAccessForm } from "./ReleaseAccessForm";
 import {
   formatReleaseDate,
   latestStableReleaseId,
+  releaseSourceLabel,
 } from "./releasePresentation";
 
 import "./TagsReleasesPanel.css";
@@ -33,18 +38,29 @@ export function TagsReleasesPanel({
   const repository = useActiveRepository();
   const root = repository?.path ?? null;
   const query = useReleases(root);
+  const sourceQuery = useReleaseSource(root);
   const releaseView = useNavigation((navigation) => navigation.releaseView);
   const { openRelease } = useNavigationActions();
   const [manualRetryReady, setManualRetryReady] = useState(false);
   const expanded = !collapsed;
   const active = panelOpen && expanded && releaseView === null;
   const pendingAction = usePendingReleaseAction(root, active);
-  const isAccessRequired = errorKind(query.error) === "AccessRequired";
+  const provider =
+    sourceQuery.data !== undefined && "gitlab" in sourceQuery.data
+      ? "gitlab"
+      : "github";
+  const isAccessRequired =
+    errorKind(query.error) === "AccessRequired" ||
+    (provider === "gitlab" && errorKind(query.error) === "Auth");
   const accessChallenge =
     isAccessRequired && !manualRetryReady && query.error !== null;
   const releases =
     query.data?.entries.filter((entry) => entry.kind === "release") ?? [];
   const latestReleaseId = latestStableReleaseId(query.data?.entries ?? []);
+  const source = query.data?.source ?? sourceQuery.data;
+  const latestLabel = query.data?.capabilities.prerelease_flag
+    ? t("latest")
+    : t("latestPublished");
 
   return (
     <section className="tags-releases-panel" aria-label={t("title")}>
@@ -71,6 +87,14 @@ export function TagsReleasesPanel({
         {query.isLoading && (
           <p className="tags-releases-panel__notice" role="status">
             {t("loading")}
+          </p>
+        )}
+        {source !== undefined && (
+          <p
+            className="tags-releases-panel__notice"
+            aria-label={t("sourceLabel")}
+          >
+            {releaseSourceLabel(source)}
           </p>
         )}
         {query.isError && (
@@ -142,14 +166,21 @@ export function TagsReleasesPanel({
                     <span className="tags-releases-panel__badges">
                       {release.id === latestReleaseId && (
                         <span className="tags-releases-panel__badge">
-                          {t("latest")}
+                          {latestLabel}
                         </span>
                       )}
-                      {release.prerelease && (
-                        <span className="tags-releases-panel__badge tags-releases-panel__badge--muted">
-                          {t("prerelease")}
-                        </span>
-                      )}
+                      {query.data?.capabilities.upcoming_flag &&
+                        release.upcoming && (
+                          <span className="tags-releases-panel__badge tags-releases-panel__badge--muted">
+                            {t("upcoming")}
+                          </span>
+                        )}
+                      {query.data?.capabilities.prerelease_flag &&
+                        release.prerelease && (
+                          <span className="tags-releases-panel__badge tags-releases-panel__badge--muted">
+                            {t("prerelease")}
+                          </span>
+                        )}
                     </span>
                   </button>
                 </li>
@@ -165,6 +196,7 @@ export function TagsReleasesPanel({
         {accessChallenge && pendingAction !== null && (
           <ReleaseAccessForm
             repositoryPath={root ?? ""}
+            provider={provider}
             action={pendingAction}
             scope="list"
             onSaved={(action) => {

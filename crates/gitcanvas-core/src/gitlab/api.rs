@@ -296,8 +296,14 @@ mod tests {
 
     #[test]
     fn status_mapping_keeps_auth_not_found_and_rate_limit_typed() {
-        assert!(matches!(status_error(401), AppError::Auth(_)));
-        assert!(matches!(status_error(403), AppError::Auth(_)));
+        assert_eq!(
+            status_error(401),
+            AppError::Auth("GitLab rejected the credential".to_owned())
+        );
+        assert_eq!(
+            status_error(403),
+            AppError::Auth("GitLab denied access to the requested resource".to_owned())
+        );
         assert_eq!(status_error(404), AppError::NotFound);
         assert!(matches!(status_error(429), AppError::RateLimited { .. }));
     }

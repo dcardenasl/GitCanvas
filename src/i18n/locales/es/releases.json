@@ -46,7 +46,9 @@
     "empty": "Este release no tiene archivos para descargar.",
     "size": "{{bytes}} bytes",
     "download": "Descargar",
-    "truncated": "Se muestran solo los primeros 1.000 adjuntos."
+    "truncated": "Se muestran solo los primeros 1.000 adjuntos.",
+    "sizeUnknown": "Tamaño no disponible",
+    "openInBrowser": "Abrir en el navegador"
   },
   "transfer": {
     "starting": "Abriendo el diálogo para guardar…",
@@ -60,13 +62,20 @@
   },
   "access": {
     "title": "Se requiere acceso a GitHub",
-    "required": "Guarda un token de GitHub para reanudar esta acción.",
-    "requiredNoPending": "Guarda un token de GitHub y luego reintenta la acción explícitamente.",
-    "downloadRetry": "Guarda un token de GitHub y vuelve a elegir Descargar para seleccionar dónde guardar el archivo.",
-    "tokenLabel": "Token de acceso personal",
+    "required": "Guarda un token de {{provider}} para reanudar esta acción.",
+    "requiredNoPending": "Guarda un token de {{provider}} y luego reintenta la acción explícitamente.",
+    "downloadRetry": "Guarda un token de {{provider}} y vuelve a elegir Descargar para seleccionar dónde guardar el archivo.",
+    "tokenLabel": "Token de acceso personal de {{provider}}",
     "save": "Guardar token",
     "saving": "Verificando y guardando…",
     "retryDownload": "Acceso restablecido. Elige Descargar de nuevo para seleccionar dónde guardar el archivo.",
-    "retryAction": "Acceso guardado. Reintenta la acción anterior de forma explícita."
-  }
+    "retryAction": "Acceso guardado. Reintenta la acción anterior de forma explícita.",
+    "provider": {
+      "github": "GitHub",
+      "gitlab": "GitLab"
+    }
+  },
+  "latestPublished": "Más reciente publicado",
+  "upcoming": "Próximo",
+  "sourceLabel": "Fuente del release"
 }
