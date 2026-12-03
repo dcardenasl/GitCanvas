@@ -30,9 +30,19 @@ línea que estos artefactos no demuestren.
 10. `src-tauri/src/repository_tests.rs`
 
 `git diff-tree` confirma que el cambio de `c4347fd` afecta exactamente estos diez
-archivos. El respaldo histórico disponible para MV-3 está bajo `.dcl/respaldos/MV-3/` y
-contiene manifiestos JSON, `HEAD`, `commits.patch`, `cambios.patch` y archivos sin
-seguimiento de sus intentos. Esa carpeta no se modifica en este registro.
+archivos. El historial de MV-3 quedó preservado en
+[`MV-3-preservation/`](MV-3-preservation/): `MV-3.bundle` contiene la rama
+`archivo/MV-3-escalada-2026-11-30` hasta `a4d8dc8007239579208d29cab4ec6327fbe62693`
+y `git bundle verify` confirmó que está completo. La rama conserva los informes QA
+r1–r5. `MV-3-dcl-records.tgz` preserva seis eventos, cuatro registros de etapa y los
+artefactos de respaldo disponibles. Los hashes y límites están en
+[`manifest.json`](MV-3-preservation/manifest.json).
+
+El respaldo de código bajo `.dcl/respaldos/MV-3/` existe solo para el intento 1, que
+terminó `constructor_incompleto` por deriva del mensaje de commit. Hay dos autorizaciones
+para rondas adicionales, pero no existen respaldos de código para los intentos 2–5; el
+bundle sí conserva sus informes QA versionados r1–r5. Este registro no afirma que los
+artefactos ausentes existan.
 
 Comparación de blob Git por archivo entre el SHA fuente declarado y el candidato:
 
@@ -52,6 +62,6 @@ Comparación de blob Git por archivo entre el SHA fuente declarado y el candidat
 ## Límite de la evidencia
 
 El paquete MV-21 vincula el SHA fuente con el alcance; los blob IDs permiten reproducir
-esta comparación. Cuatro archivos se adaptaron y seis comparten el mismo objeto Git.
-El manifiesto no certifica el contenido de los respaldos ignorados ni reemplaza la
-revisión de QA de esos objetos y del diff de la candidata.
+esta comparación. Cinco archivos se adaptaron y cinco comparten el mismo objeto Git. El
+bundle certifica el historial versionado y el tgz los registros enumerados; esto no
+reemplaza la revisión de QA de esos objetos y del diff de la candidata.

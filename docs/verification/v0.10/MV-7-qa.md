@@ -11,3 +11,7 @@ las entradas finales estén completas y dentro del límite.
 
 QA independiente emitió PASS para C1–C4. La dependencia MV-21b sigue registrada en
 [MV-4](MV-4-qa.md).
+
+**Seguimiento de dependencia (2026-12-03):** el gate histórico MV-21b referido arriba
+quedó resuelto con QA PASS e integración en `dev`; véase [MV-21b](MV-21b-qa.md) y el
+[manifiesto](../../../runs/2026-11-30-revision/MV-21-procedencia.md).

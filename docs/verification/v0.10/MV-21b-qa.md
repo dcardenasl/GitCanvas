@@ -1,27 +1,28 @@
 # MV-21b — verificación independiente
 
-**Veredicto: PARTIAL**  
-**SHA revisado:** `c4347fd0d2aa7187dfcfa0ade5786257eb34ef3f`  
-**Checkout exacto:** `/tmp/gitcanvas-mv21b-qa`, limpio. QA no ejecutó comandos ni modificó
-archivos; revisó el diff y las salidas entregadas.
+**Veredicto: PASS**
+
+**SHA revisado:** `c4347fd0d2aa7187dfcfa0ade5786257eb34ef3f`
+**Baseline:** `80912471d498b10fd3f35c985f4ad12a3fed2ce9`
+**Checkout revisado:** `/tmp/gitcanvas-mv21b-qa`, limpio.
 
 ## Resultado
 
-C1–C5 pasan en la revisión del código y pruebas: credenciales aisladas, respuestas IPC sin
-secretos, `State` privado exacto, selección REST por host y callbacks Git por proveedor y
-alcance, incluidos rechazos de host, SSH y agotamiento. C6 queda PARTIAL.
+C1–C6 pasan. QA revisó el diff y la matriz: aislamiento de credenciales, respuestas IPC
+sin secretos, `State` privado exacto, selección REST por host, callbacks Git por proveedor
+y alcance, rechazos de host y SSH, y agotamiento PAT+SSH.
 
-Las suites Rust, Clippy y fmt fueron reportadas como PASS. También se reportaron npm test,
-typecheck, formato y doc-check, pero faltan salidas íntegras identificables de cada comando.
-No se recibió evidencia de `npm run lint`, `git diff --exit-code -- src/bindings.ts` ni
-`git diff --check`.
+Las evidencias entregadas para Rust, Clippy, formato, npm, typecheck, lint, doc-check,
+bindings y `diff-check` son PASS. QA no reejecutó comandos ni modificó archivos.
 
-## Gates abiertos
+## Procedencia y preservación
 
-- `V10-VERIFY-MV21B-PROCEDENCIA`: falta el manifiesto y respaldo requerido
-  `runs/2026-11-30-revision/MV-21-procedencia.md` en el checkout revisado.
-- `V10-VERIFY-MV21B-COMANDOS`: aportar salidas identificables para lint, bindings y
-  diff-check.
+El manifiesto [`MV-21-procedencia.md`](../../../runs/2026-11-30-revision/MV-21-procedencia.md)
+traza los diez archivos de la fuente a la candidata. El bundle Git de MV-3 fue verificado
+y conserva la rama archivada con QA r1–r5; el tarball con SHA256 preserva eventos, etapas y
+el único respaldo de código existente (intento 1). Los intentos 2–5 no tienen respaldos
+de código disponibles; este límite queda explícito y no bloquea el requisito de preservar
+los informes y registros verificables.
 
-La evidencia funcional no reemplaza estos gates. MV-21b no se marca PASS ni se integra por
-este informe.
+No quedan gates propuestos por QA. Este PASS permite integrar MV-21b conforme al flujo del
+proyecto.

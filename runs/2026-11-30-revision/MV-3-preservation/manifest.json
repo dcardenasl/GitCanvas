@@ -1,0 +1,24 @@
+{
+  "task": "MV-3",
+  "archived_branch": "archivo/MV-3-escalada-2026-11-30",
+  "archived_head": "a4d8dc8007239579208d29cab4ec6327fbe62693",
+  "source_attempt_backup": ".dcl/respaldos/MV-3/intento-1",
+  "backup_state": "constructor_incompleto; solo intento 1 tiene patch de cambios y patch de commits",
+  "later_attempts": "No hay respaldos de código intentos 2-5 en .dcl/respaldos/MV-3; la rama archivada contiene sus informes QA versionados r1-r5.",
+  "artifacts": {
+    "MV-3.bundle": {
+      "sha256": "4d1762af27009362a2a2d70061fe89642418e09f4a81882a2cf94d8bd0122cb9",
+      "bytes": 23624227,
+      "bundle_verified": true
+    },
+    "MV-3-dcl-records.tgz": {
+      "sha256": "469b22bcc0baeaf8697189e9a73c1fcc83d487fafd58869c4a15c01bb79a5d30",
+      "bytes": 28828,
+      "event_files": 6,
+      "stage_files": 4,
+      "backup_files": 5,
+      "archived_files": 16
+    }
+  },
+  "scope": "Local preservation in the repository. No deleted or unavailable attempt artifacts are represented as present."
+}

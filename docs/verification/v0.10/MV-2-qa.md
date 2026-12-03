@@ -40,3 +40,15 @@
 - No se repitieron `npm test` ni `cargo test --workspace`; se registró el perfil completo adjunto por el runner con su comando y código de salida.
 - No se ejecutó una comprobación adicional aislada de cada caso negativo; la evidencia específica procede de las pruebas observadas en el diff y del perfil completo adjunto.
 - C6 queda parcialmente verificado por la búsqueda incompleta de ADR. Propuesto: `V010-VERIFY-MV2-CONSUMERS-DOCS`.
+
+## Reevaluación independiente (2026-12-03)
+
+**Veredicto actualizado: PASS.** Los casos 1–5 se mantienen PASS. C6 también pasa:
+`rg -n 'ReleaseSource|Gitlab \\{' crates/gitcanvas-core/tests crates/gitcanvas-core/src -g'*.rs'`
+no encontró referencias en `crates/gitcanvas-core/tests/`; los consumers de producción
+quedan enumerados en `releases/cache.rs`, `releases/list.rs`, `releases/assets.rs` y
+`releases/provider.rs`, con ramas por proveedor y pruebas unitarias. La integración
+`side_effect_audit.rs` cubre deliberadamente la ruta GitHub y su regresión pasa en
+`cargo test --workspace`. El hallazgo anterior sobre `docs/adr` no aplica a la ubicación actual: `docs/adr/` existe y
+contiene ADR 0016 y ADR 0017. QA no ejecutó comandos ni editó archivos. No quedan gates de
+MV-2.

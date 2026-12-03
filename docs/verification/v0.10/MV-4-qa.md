@@ -12,3 +12,12 @@ condicionados a la resolución de MV-21b y sus gates de procedencia.
 QA recibió evidencia de suites dirigidas y de workspace. `MV-21b` no recibió PASS: el
 QA exacto lo dejó PARTIAL por respaldo de procedencia y comandos obligatorios sin salida
 identificable. No se interpreta este informe como autorización para saltar esa dependencia.
+
+## Seguimiento de dependencia (2026-12-03)
+
+El condicionamiento administrativo anterior se resolvió: MV-21b obtuvo QA PASS en
+[`MV-21b-qa.md`](MV-21b-qa.md), su candidata ya está integrada en `dev`, y la procedencia
+se verificó en [`MV-21-procedencia.md`](../../../runs/2026-11-30-revision/MV-21-procedencia.md).
+La preservación local de MV-3 está en
+[`MV-3-preservation`](../../../runs/2026-11-30-revision/MV-3-preservation/manifest.json).
+La observación histórica de este informe se conserva; no queda gate de dependencia abierto.
