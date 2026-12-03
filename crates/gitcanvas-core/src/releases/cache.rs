@@ -412,8 +412,7 @@ fn unix_seconds() -> u64 {
 
 #[cfg(test)]
 mod tests {
-    use fs2::FileExt;
-    use std::{fs, fs::OpenOptions, path::Path};
+    use std::{fs, path::Path};
 
     use filetime::{set_file_mtime, FileTime};
 
@@ -699,55 +698,116 @@ mod tests {
             return;
         };
         let root = Path::new(&root);
-        fs::write(root.join("child-started"), b"started").unwrap();
-        let lock_path = root.join("releases").join(".cache.lock");
-        let lock = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .open(lock_path)
-            .unwrap();
-        loop {
-            match lock.try_lock_exclusive() {
-                Ok(()) => {
-                    fs::write(root.join("child-acquired"), b"acquired").unwrap();
-                    lock.unlock().unwrap();
-                    return;
-                }
-                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                    fs::write(root.join("child-blocked"), b"blocked").unwrap();
-                    std::thread::yield_now();
-                }
-                Err(error) => panic!("could not try cache lock: {error}"),
+        let provider = std::env::var("GITCANVAS_CACHE_TEST_PROVIDER").unwrap();
+        fs::write(root.join(format!("{provider}-started")), b"started").unwrap();
+        match provider.as_str() {
+            "github" => assert!(store(
+                root,
+                &source(999),
+                &[release("process-github".to_owned())],
+                false
+            )
+            .unwrap()),
+            "gitlab" => {
+                let mut release = gitlab_release("process-gitlab");
+                release.notes = "process-gitlab".to_owned();
+                assert!(
+                    store_gitlab(root, &gitlab_source("Group/ProcessRepo"), &[release], false)
+                        .unwrap()
+                );
             }
+            other => panic!("unknown cache test provider: {other}"),
         }
+        fs::write(root.join(format!("{provider}-finished")), b"finished").unwrap();
     }
 
     #[test]
     #[allow(clippy::disallowed_methods)] // MV-D19 requires an OS-process file-lock exclusion check.
-    fn provider_cache_writer_waits_for_the_first_lock_across_processes() {
+    fn concurrent_provider_processes_purge_safely_while_readers_observe_complete_entries() {
         let directory = tempfile::tempdir().unwrap();
         let root = directory.path().to_path_buf();
-        let github_root = super::cache_root(&root);
-        let first_lock = super::lock_cache(&github_root, true).unwrap().unwrap();
-        let mut child = std::process::Command::new(std::env::current_exe().unwrap())
-            .args([
-                "--exact",
-                "releases::cache::tests::gitlab_cache_writer_child_process",
-                "--nocapture",
-            ])
-            .env("GITCANVAS_CACHE_TEST_ROOT", &root)
-            .spawn()
-            .unwrap();
+        for index in 0..(MAX_REPOSITORIES - 1) {
+            if index % 2 == 0 {
+                assert!(
+                    store(&root, &source(index), &[release(index.to_string())], false).unwrap()
+                );
+            } else {
+                assert!(store_gitlab(
+                    &root,
+                    &gitlab_source(&format!("Group/Repo{index}")),
+                    &[gitlab_release(&index.to_string())],
+                    false
+                )
+                .unwrap());
+            }
+        }
+
+        let mut children = ["github", "gitlab"].map(|provider| {
+            std::process::Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "releases::cache::tests::gitlab_cache_writer_child_process",
+                    "--nocapture",
+                ])
+                .env("GITCANVAS_CACHE_TEST_ROOT", &root)
+                .env("GITCANVAS_CACHE_TEST_PROVIDER", provider)
+                .spawn()
+                .unwrap()
+        });
+
+        let reader_root = root.clone();
+        let reader = std::thread::spawn(move || {
+            for _ in 0..100 {
+                if let Some(cached) = load(&reader_root, &source(999)).unwrap() {
+                    assert_eq!(cached.releases[0].notes, "process-github");
+                }
+                if let Some(cached) =
+                    load_gitlab(&reader_root, &gitlab_source("Group/ProcessRepo")).unwrap()
+                {
+                    assert_eq!(cached.releases[0].notes, "process-gitlab");
+                }
+                std::thread::yield_now();
+            }
+        });
+
         let started_at = std::time::Instant::now();
-        while !root.join("child-blocked").exists() {
+        while !root.join("github-finished").exists() || !root.join("gitlab-finished").exists() {
             assert!(started_at.elapsed() < std::time::Duration::from_secs(10));
-            assert!(child.try_wait().unwrap().is_none());
+            for (child, provider) in children.iter_mut().zip(["github", "gitlab"]) {
+                if !root.join(format!("{provider}-finished")).exists() {
+                    assert!(child.try_wait().unwrap().is_none());
+                }
+            }
             std::thread::yield_now();
         }
-        drop(first_lock);
-        let output = child.wait_with_output().unwrap();
-        assert!(output.status.success());
-        assert!(root.join("child-acquired").exists());
+        for child in children {
+            assert!(child.wait_with_output().unwrap().status.success());
+        }
+        reader.join().unwrap();
+
+        assert_eq!(
+            load(&root, &source(999)).unwrap().unwrap().releases[0].notes,
+            "process-github"
+        );
+        assert_eq!(
+            load_gitlab(&root, &gitlab_source("Group/ProcessRepo"))
+                .unwrap()
+                .unwrap()
+                .releases[0]
+                .notes,
+            "process-gitlab"
+        );
+        let github_count = fs::read_dir(root.join("releases"))
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "json"))
+            .count();
+        let gitlab_count = fs::read_dir(root.join("releases-gitlab"))
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "json"))
+            .count();
+        assert_eq!(github_count + gitlab_count, MAX_REPOSITORIES);
     }
 
     #[test]
