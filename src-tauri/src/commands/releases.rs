@@ -17,7 +17,7 @@ use gitcanvas_core::{
     releases::{
         self,
         download::{DownloadOutcome, DownloadProgress},
-        ReleaseAssetList, ReleaseList, ReleaseSource,
+        ProviderCapabilities, ReleaseAssetList, ReleaseList, ReleaseSource,
     },
     write_lock::with_repository_write_lock,
 };
@@ -71,6 +71,7 @@ pub enum ReleaseListEntryIpc {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
 pub struct ReleaseListIpc {
     pub source: ReleaseSource,
+    pub capabilities: ProviderCapabilities,
     pub entries: Vec<ReleaseListEntryIpc>,
     pub truncated: bool,
     pub local_tags_available: bool,
@@ -221,6 +222,7 @@ impl From<ReleaseList> for ReleaseListIpc {
             .collect();
         Self {
             source: list.source,
+            capabilities: list.capabilities,
             entries,
             truncated: list.truncated,
             local_tags_available: list.local_tags_available,

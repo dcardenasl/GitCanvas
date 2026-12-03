@@ -125,6 +125,7 @@ export const commands = {
 	/**  Reads the release cache on the normal, retryable read gate without network access. */
 	getCachedReleases: (path: string) => typedError<{
 	source: ReleaseSource,
+	capabilities: ProviderCapabilities,
 	entries: ReleaseListEntryIpc[],
 	truncated: boolean,
 	local_tags_available: boolean,
@@ -875,6 +876,24 @@ export type PathChange =
 /**  The path existed in the first parent and is absent here. */
 "deleted";
 
+/**  Operations supported by a release provider. */
+export type ProviderCapabilities = {
+	/**  Whether release metadata can be listed. */
+	releases: boolean,
+	/**  Whether a remote tag can be queried independently. */
+	remote_tag_detail: boolean,
+	/**  Whether release assets can be downloaded in-app. */
+	asset_download: boolean,
+	/**  Whether asset size is available from provider metadata. */
+	asset_size: boolean,
+	/**  Whether assets have a provider-supplied digest. */
+	asset_digest: boolean,
+	/**  Whether prerelease state is represented. */
+	prerelease_flag: boolean,
+	/**  Whether upcoming-release state is represented. */
+	upcoming_flag: boolean,
+};
+
 /**  The outcome of a pull attempt. */
 export type PullOutcome =
 /**  Already up to date; nothing was fetched that changes the branch. */
@@ -985,6 +1004,7 @@ export type ReleaseListEntryIpc = { kind: "release"; release: ReleaseInfoIpc; lo
 /**  Typed Tauri payload for release metadata, separate from the persisted cache model. */
 export type ReleaseListIpc = {
 	source: ReleaseSource,
+	capabilities: ProviderCapabilities,
 	entries: ReleaseListEntryIpc[],
 	truncated: boolean,
 	local_tags_available: boolean,

@@ -19,7 +19,7 @@ pub enum ReleaseKey {
 
 /// Operations supported by a release provider.
 #[allow(clippy::struct_excessive_bools)] // These flags are the provider capability contract.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct ProviderCapabilities {
     /// Whether release metadata can be listed.
     pub releases: bool,

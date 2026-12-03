@@ -11,7 +11,7 @@ use crate::{
     error::AppError,
     github::api::GitHubClient,
     refs::TagInfo,
-    releases::{cache, select_source_remote, ProviderRelease, ReleaseSource},
+    releases::{cache, select_source_remote, ProviderCapabilities, ProviderRelease, ReleaseSource},
     repository::ActiveRepo,
 };
 
@@ -64,6 +64,8 @@ pub enum ReleaseListEntry {
 pub struct ReleaseList {
     /// Validated source that supplied the release metadata.
     pub source: ReleaseSource,
+    /// Declared operations and metadata flags supported by this source.
+    pub capabilities: ProviderCapabilities,
     /// Releases first in GitHub's newest-first order, then unmatched local tags.
     pub entries: Vec<ReleaseListEntry>,
     /// Whether GitHub had more releases after the 1,000-item cap.
@@ -146,6 +148,7 @@ pub fn get_cached_releases(
         ),
     };
     Ok(Some(ReleaseList {
+        capabilities: ProviderCapabilities::for_source(&source),
         source,
         entries,
         truncated: cached.truncated,
@@ -208,6 +211,7 @@ fn get_releases_with_client_and_data_dir(
     let local_tags = read_local_tags(&repository)?;
     let Some(mut local_tags) = local_tags else {
         return Ok(ReleaseList {
+            capabilities: ProviderCapabilities::for_source(&source),
             source,
             entries: releases
                 .into_iter()
@@ -238,6 +242,7 @@ fn get_releases_with_client_and_data_dir(
     );
 
     Ok(ReleaseList {
+        capabilities: ProviderCapabilities::for_source(&source),
         source,
         entries,
         truncated,
