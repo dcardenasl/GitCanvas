@@ -1220,6 +1220,36 @@ mod tests {
     }
 
     #[test]
+    fn oversized_gitlab_stream_removes_partial_and_preserves_confirmed_destination() {
+        let directory = tempfile::tempdir().unwrap();
+        let (url, server_thread) = serve("200 OK", &[], b"12345");
+        let destination = directory.path().join("archive.zip");
+        std::fs::write(&destination, b"old contents").unwrap();
+        let request = DownloadRequest {
+            url,
+            file_name: "archive.zip".to_owned(),
+            size: None,
+            sha256: None,
+            provider: DownloadProvider::Gitlab,
+        };
+        let error = run_test_download(
+            &request,
+            &destination,
+            true,
+            &AtomicBool::new(false),
+            &mut |_| {},
+            4,
+            4,
+        )
+        .unwrap_err();
+
+        assert!(matches!(error, AppError::ResourceLimitExceeded(_)));
+        assert_eq!(std::fs::read(&destination).unwrap(), b"old contents");
+        assert!(temporary_files(directory.path()).is_empty());
+        server_thread.join().unwrap();
+    }
+
+    #[test]
     fn unknown_size_requires_space_for_the_full_transfer_cap() {
         let directory = tempfile::tempdir().unwrap();
         let request = DownloadRequest {

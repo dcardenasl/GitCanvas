@@ -502,8 +502,8 @@ mod tests {
     use crate::{error::AppError, github::api::GitHubClient, repository::ActiveRepo};
 
     use super::{
-        get_release_assets_with_client, resolve_release_asset_with_client_impl,
-        ProviderReleaseAssetInfo, MAX_PAGES, PAGE_SIZE,
+        get_release_assets, get_release_assets_with_client, resolve_release_asset,
+        resolve_release_asset_with_client_impl, ProviderReleaseAssetInfo, MAX_PAGES, PAGE_SIZE,
     };
 
     struct FakeResponse {
@@ -952,6 +952,19 @@ mod tests {
                 .is_err(),
             "a full tenth page must not trigger an eleventh request"
         );
+    }
+
+    #[test]
+    fn github_ipc_ids_must_be_canonical_before_any_api_request() {
+        let (_directory, active) = repository();
+        assert!(matches!(
+            get_release_assets(&active, "not-a-decimal-id"),
+            Err(AppError::InvalidInput(_))
+        ));
+        assert!(matches!(
+            resolve_release_asset(&active, "1", "not-a-decimal-id"),
+            Err(AppError::InvalidInput(_))
+        ));
     }
 
     #[test]
