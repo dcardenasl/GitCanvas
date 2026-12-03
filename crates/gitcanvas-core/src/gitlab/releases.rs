@@ -132,7 +132,7 @@ fn release_from_raw(raw: RawRelease, project: &GitLabProjectPath) -> Option<Gitl
     })
 }
 
-fn validate_tag_name(tag_name: &str) -> Result<(), AppError> {
+pub(crate) fn validate_tag_name(tag_name: &str) -> Result<(), AppError> {
     if tag_name.is_empty()
         || tag_name.len() > 1_024
         || tag_name.bytes().any(|byte| byte.is_ascii_control())

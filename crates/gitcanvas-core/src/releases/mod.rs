@@ -7,7 +7,10 @@ pub mod list;
 mod provider;
 mod source;
 
-pub use assets::{get_release_assets, resolve_release_asset, ReleaseAssetInfo, ReleaseAssetList};
+pub use assets::{
+    get_release_assets, resolve_release_asset, ProviderReleaseAssetInfo, ReleaseAssetInfo,
+    ReleaseAssetList,
+};
 #[cfg(feature = "e2e")]
 pub use assets::{get_release_assets_with_e2e_client, resolve_release_asset_with_e2e_client};
 #[cfg(feature = "e2e")]

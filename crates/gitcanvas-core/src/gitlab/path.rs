@@ -22,7 +22,9 @@ impl GitLabProjectPath {
                     || *segment == "."
                     || *segment == ".."
                     || segment.starts_with('-')
-                    || segment.contains(['\\', ':'])
+                    || !segment.bytes().all(|byte| {
+                        byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-')
+                    })
             })
         {
             return None;
@@ -68,6 +70,7 @@ mod tests {
         assert!(GitLabProjectPath::parse(&twenty).is_some());
         for invalid in [
             "project", "a//b", "a/./b", "a/../b", "a/-b", "a/b/", "a\\b/c", "a/b?x", "a/b#x",
+            "a/b c", "a/b%2F", "a/b@c", "a/b:c",
         ] {
             assert!(GitLabProjectPath::parse(invalid).is_none(), "{invalid}");
         }

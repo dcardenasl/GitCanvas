@@ -28,15 +28,32 @@ pub struct ReleaseAssetInfo {
     pub sha256: Option<String>,
 }
 
+/// Provider-neutral asset descriptor used by the release IPC contract.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProviderReleaseAssetInfo {
+    /// Canonical provider-scoped asset identity.
+    pub id: String,
+    /// Suggested filename or source archive label.
+    pub name: String,
+    /// Known size, absent when the provider does not report it.
+    pub size: Option<u64>,
+    /// Optional provider-supplied SHA-256 digest.
+    pub sha256: Option<String>,
+    /// Whether the asset can be downloaded in-app.
+    pub download_available: bool,
+    /// Safe HTTPS destination for the explicit external opener.
+    pub open_url: Option<String>,
+}
+
 /// Bounded metadata for assets belonging to one published release.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReleaseAssetList {
     /// Validated GitHub source.
     pub source: ReleaseSource,
     /// Stable identifier of the published release.
-    pub release_id: u64,
+    pub release_id: String,
     /// Assets returned within the configured page bound.
-    pub assets: Vec<ReleaseAssetInfo>,
+    pub assets: Vec<ProviderReleaseAssetInfo>,
     /// Whether a full final page may have left more assets unlisted.
     pub truncated: bool,
 }
@@ -62,10 +79,23 @@ struct RawAsset {
 /// Returns provider, repository, access, pagination, or resource-limit errors.
 pub fn get_release_assets(
     active: &ActiveRepo,
-    release_id: u64,
+    release_id: &str,
 ) -> Result<ReleaseAssetList, AppError> {
-    let client = GitHubClient::from_optional_stored_token()?;
-    get_release_assets_with_client(active, release_id, &client)
+    let repository = active.open()?;
+    let (source, _) = select_source_remote(&repository)?;
+    match &source {
+        ReleaseSource::Github { .. } => {
+            let id = parse_canonical_positive_id(release_id, "release ID")?;
+            let client = GitHubClient::from_optional_stored_token()?;
+            get_release_assets_with_client(active, id, &client)
+        }
+        ReleaseSource::Gitlab { path } => {
+            let project = crate::gitlab::path::GitLabProjectPath::parse(path)
+                .ok_or(AppError::UnsupportedSource)?;
+            let client = crate::gitlab::api::GitLabClient::from_optional_stored_token()?;
+            get_gitlab_release_assets(active, release_id, &client, &project)
+        }
+    }
 }
 
 /// Lists assets with an explicitly injected anonymous E2E client.
@@ -75,10 +105,25 @@ pub fn get_release_assets(
 #[cfg(feature = "e2e")]
 pub fn get_release_assets_with_e2e_client(
     active: &ActiveRepo,
-    release_id: u64,
+    release_id: &str,
     client: &GitHubClient,
 ) -> Result<ReleaseAssetList, AppError> {
-    get_release_assets_with_client(active, release_id, client)
+    let repository = active.open()?;
+    let (source, _) = select_source_remote(&repository)?;
+    match &source {
+        ReleaseSource::Github { .. } => {
+            let id = parse_canonical_positive_id(release_id, "release ID")?;
+            get_release_assets_with_client(active, id, client)
+        }
+        ReleaseSource::Gitlab { path } => {
+            let origin = client.e2e_origin().ok_or(AppError::UnsupportedSource)?;
+            let base_url = format!("{}/api/v4", origin.as_str().trim_end_matches('/'));
+            let gitlab_client = crate::gitlab::api::GitLabClient::with_e2e_base_url(base_url)?;
+            let project = crate::gitlab::path::GitLabProjectPath::parse(path)
+                .ok_or(AppError::UnsupportedSource)?;
+            get_gitlab_release_assets(active, release_id, &gitlab_client, &project)
+        }
+    }
 }
 
 /// Re-resolves an asset from the selected published release before download.
@@ -87,11 +132,25 @@ pub fn get_release_assets_with_e2e_client(
 /// Returns provider, repository, access, membership, URL-validation, or size-limit errors.
 pub fn resolve_release_asset(
     active: &ActiveRepo,
-    release_id: u64,
-    asset_id: u64,
-) -> Result<(ReleaseAssetInfo, DownloadRequest), AppError> {
-    let client = GitHubClient::from_optional_stored_token()?;
-    resolve_release_asset_with_client_impl(active, release_id, asset_id, &client)
+    release_id: &str,
+    asset_id: &str,
+) -> Result<(ProviderReleaseAssetInfo, DownloadRequest), AppError> {
+    let repository = active.open()?;
+    let (source, _) = select_source_remote(&repository)?;
+    match &source {
+        ReleaseSource::Github { .. } => {
+            let release_id = parse_canonical_positive_id(release_id, "release ID")?;
+            let asset_id = parse_canonical_positive_id(asset_id, "asset ID")?;
+            let client = GitHubClient::from_optional_stored_token()?;
+            resolve_release_asset_with_client_impl(active, release_id, asset_id, &client)
+        }
+        ReleaseSource::Gitlab { path } => {
+            let project = crate::gitlab::path::GitLabProjectPath::parse(path)
+                .ok_or(AppError::UnsupportedSource)?;
+            let client = crate::gitlab::api::GitLabClient::from_optional_stored_token()?;
+            get_gitlab_release_asset(active, release_id, asset_id, &client, &project)
+        }
+    }
 }
 
 /// Resolves an asset with an explicitly injected anonymous E2E client.
@@ -101,11 +160,28 @@ pub fn resolve_release_asset(
 #[cfg(feature = "e2e")]
 pub fn resolve_release_asset_with_e2e_client(
     active: &ActiveRepo,
-    release_id: u64,
-    asset_id: u64,
+    release_id: &str,
+    asset_id: &str,
     client: &GitHubClient,
-) -> Result<(ReleaseAssetInfo, DownloadRequest), AppError> {
-    resolve_release_asset_with_client_impl(active, release_id, asset_id, client)
+) -> Result<(ProviderReleaseAssetInfo, DownloadRequest), AppError> {
+    let repository = active.open()?;
+    let (source, _) = select_source_remote(&repository)?;
+    match &source {
+        ReleaseSource::Github { .. } => resolve_release_asset_with_client_impl(
+            active,
+            parse_canonical_positive_id(release_id, "release ID")?,
+            parse_canonical_positive_id(asset_id, "asset ID")?,
+            client,
+        ),
+        ReleaseSource::Gitlab { path } => {
+            let origin = client.e2e_origin().ok_or(AppError::UnsupportedSource)?;
+            let base_url = format!("{}/api/v4", origin.as_str().trim_end_matches('/'));
+            let gitlab_client = crate::gitlab::api::GitLabClient::with_e2e_base_url(base_url)?;
+            let project = crate::gitlab::path::GitLabProjectPath::parse(path)
+                .ok_or(AppError::UnsupportedSource)?;
+            get_gitlab_release_asset(active, release_id, asset_id, &gitlab_client, &project)
+        }
+    }
 }
 
 fn get_release_assets_with_client(
@@ -120,8 +196,18 @@ fn get_release_assets_with_client(
     let (assets, truncated) = collect_assets(client, &owner_name, release_id, None)?;
     Ok(ReleaseAssetList {
         source,
-        release_id,
-        assets: assets.into_iter().map(|(asset, _)| asset).collect(),
+        release_id: release_id.to_string(),
+        assets: assets
+            .into_iter()
+            .map(|(asset, _)| ProviderReleaseAssetInfo {
+                id: asset.id.to_string(),
+                name: asset.name,
+                size: Some(asset.size),
+                sha256: asset.sha256,
+                download_available: true,
+                open_url: None,
+            })
+            .collect(),
         truncated,
     })
 }
@@ -131,7 +217,7 @@ fn resolve_release_asset_with_client_impl(
     release_id: u64,
     asset_id: u64,
     client: &GitHubClient,
-) -> Result<(ReleaseAssetInfo, DownloadRequest), AppError> {
+) -> Result<(ProviderReleaseAssetInfo, DownloadRequest), AppError> {
     if asset_id == 0 {
         return Err(AppError::InvalidInput(
             "release asset ID must be positive".to_owned(),
@@ -167,10 +253,95 @@ fn resolve_release_asset_with_client_impl(
     let request = DownloadRequest {
         url: raw.url,
         file_name: info.name.clone(),
-        size: info.size,
+        size: Some(info.size),
         sha256: info.sha256.clone(),
+        provider: crate::releases::download::DownloadProvider::Github,
     };
-    Ok((info, request))
+    let provider_info = ProviderReleaseAssetInfo {
+        id: info.id.to_string(),
+        name: info.name,
+        size: Some(info.size),
+        sha256: info.sha256,
+        download_available: true,
+        open_url: None,
+    };
+    Ok((provider_info, request))
+}
+
+fn get_gitlab_release_assets(
+    active: &ActiveRepo,
+    release_id: &str,
+    client: &crate::gitlab::api::GitLabClient,
+    project: &crate::gitlab::path::GitLabProjectPath,
+) -> Result<ReleaseAssetList, AppError> {
+    validate_selected_gitlab_source(active, project)?;
+    let list = crate::gitlab::assets::list_release_assets(client, project, release_id)?;
+    Ok(ReleaseAssetList {
+        source: ReleaseSource::Gitlab {
+            path: project.as_str().to_owned(),
+        },
+        release_id: release_id.to_owned(),
+        assets: list
+            .assets
+            .into_iter()
+            .map(|asset| ProviderReleaseAssetInfo {
+                id: asset.id,
+                name: asset.name,
+                size: asset.size,
+                sha256: None,
+                download_available: asset.download.is_some(),
+                open_url: asset.open_url,
+            })
+            .collect(),
+        truncated: list.truncated,
+    })
+}
+
+fn get_gitlab_release_asset(
+    active: &ActiveRepo,
+    release_id: &str,
+    asset_id: &str,
+    client: &crate::gitlab::api::GitLabClient,
+    project: &crate::gitlab::path::GitLabProjectPath,
+) -> Result<(ProviderReleaseAssetInfo, DownloadRequest), AppError> {
+    validate_selected_gitlab_source(active, project)?;
+    let (asset, request) =
+        crate::gitlab::assets::resolve_release_asset(client, project, release_id, asset_id)?;
+    Ok((
+        ProviderReleaseAssetInfo {
+            id: asset.id,
+            name: asset.name,
+            size: asset.size,
+            sha256: None,
+            download_available: true,
+            open_url: asset.open_url,
+        },
+        request,
+    ))
+}
+
+fn validate_selected_gitlab_source(
+    active: &ActiveRepo,
+    project: &crate::gitlab::path::GitLabProjectPath,
+) -> Result<(), AppError> {
+    let repository = active.open()?;
+    let (source, _) = select_source_remote(&repository)?;
+    match source {
+        ReleaseSource::Gitlab { path } if path == project.as_str() => Ok(()),
+        _ => Err(AppError::UnsupportedSource),
+    }
+}
+
+fn parse_canonical_positive_id(value: &str, label: &str) -> Result<u64, AppError> {
+    if value.is_empty()
+        || value.starts_with('0')
+        || !value.bytes().all(|byte| byte.is_ascii_digit())
+    {
+        return Err(AppError::InvalidInput(format!("invalid {label}")));
+    }
+    value
+        .parse::<u64>()
+        .map_err(|_| AppError::InvalidInput(format!("invalid {label}")))
 }
 
 fn source_owner_name(source: &ReleaseSource) -> Result<String, AppError> {
@@ -331,8 +502,8 @@ mod tests {
     use crate::{error::AppError, github::api::GitHubClient, repository::ActiveRepo};
 
     use super::{
-        get_release_assets_with_client, resolve_release_asset_with_client_impl, ReleaseAssetInfo,
-        MAX_PAGES, PAGE_SIZE,
+        get_release_assets_with_client, resolve_release_asset_with_client_impl,
+        ProviderReleaseAssetInfo, MAX_PAGES, PAGE_SIZE,
     };
 
     struct FakeResponse {
@@ -479,17 +650,19 @@ mod tests {
                 name: "project".into()
             }
         );
-        assert_eq!(assets.release_id, 18);
+        assert_eq!(assets.release_id, "18");
         assert_eq!(
             assets.assets,
-            vec![ReleaseAssetInfo {
-                id: 19,
+            vec![ProviderReleaseAssetInfo {
+                id: "19".into(),
                 name: "asset-19.zip".into(),
-                size: 20,
+                size: Some(20),
                 sha256: Some(
                     "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
                         .into()
                 ),
+                download_available: true,
+                open_url: None,
             }]
         );
         assert!(!assets.truncated);
@@ -510,7 +683,7 @@ mod tests {
         ]);
         let (info, request) =
             resolve_release_asset_with_client_impl(&active, 18, 19, &server.client()).unwrap();
-        assert_eq!(info.id, 19);
+        assert_eq!(info.id, "19");
         assert_eq!(
             request.url,
             "https://api.github.com/repos/example/project/releases/assets/19"
