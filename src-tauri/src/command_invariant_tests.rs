@@ -214,69 +214,6 @@ fn registered_command_names() -> Vec<String> {
     visitor.names
 }
 
-/// Whether `path` is exactly the plain, argument-free path `expected`.
-fn is_exact_plain_path(path: &syn::Path, expected: &[&str]) -> bool {
-    path.leading_colon.is_none()
-        && path.segments.len() == expected.len()
-        && path
-            .segments
-            .iter()
-            .zip(expected)
-            .all(|(segment, name)| segment.ident == name && segment.arguments.is_none())
-}
-
-/// Accepts only `tauri::State<'_, crate::commands::github::CredentialService>`:
-/// full paths, no qualified self, one `'_` lifetime and one service type. A
-/// suffix match would also accept `other::CredentialService`.
-fn is_credential_service_state(argument: &syn::FnArg) -> bool {
-    let syn::FnArg::Typed(argument) = argument else {
-        return false;
-    };
-    let syn::Type::Path(type_path) = argument.ty.as_ref() else {
-        return false;
-    };
-    if type_path.qself.is_some() {
-        return false;
-    }
-    let path = &type_path.path;
-    if path.leading_colon.is_some() || path.segments.len() != 2 {
-        return false;
-    }
-    let (Some(tauri), Some(state)) = (path.segments.first(), path.segments.last()) else {
-        return false;
-    };
-    if tauri.ident != "tauri" || !tauri.arguments.is_none() || state.ident != "State" {
-        return false;
-    }
-    let syn::PathArguments::AngleBracketed(arguments) = &state.arguments else {
-        return false;
-    };
-    if arguments.colon2_token.is_some() || arguments.args.len() != 2 {
-        return false;
-    }
-    let mut args = arguments.args.iter();
-    let (Some(syn::GenericArgument::Lifetime(lifetime)), Some(syn::GenericArgument::Type(service))) =
-        (args.next(), args.next())
-    else {
-        return false;
-    };
-    if lifetime.ident != "_" {
-        return false;
-    }
-    let syn::Type::Path(service) = service else {
-        return false;
-    };
-    service.qself.is_none()
-        && is_exact_plain_path(
-            &service.path,
-            &["crate", "commands", "github", "CredentialService"],
-        )
-}
-
-fn credential_command_parameters_are_private_state_only(function: &ItemFn) -> bool {
-    function.sig.inputs.len() == 1 && function.sig.inputs.iter().all(is_credential_service_state)
-}
-
 #[test]
 fn every_tauri_command_runs_through_the_runtime_gate() {
     let (commands, gates_by_command) = command_functions();
@@ -374,24 +311,19 @@ fn ipc_registry_matches_every_command_and_safe_handlers_dispatch() {
     // Never execute credential deletion, keychain access, or a live GitHub
     // request in a test. Their registry entries are checked against every
     // command attribute above; all other handlers pass through real IPC.
-    let credential_state_commands = ["forget_github_token", "has_github_token"];
+    let unsafe_zero_argument = [
+        "forget_github_token",
+        "has_github_token",
+        "list_github_repositories",
+    ];
     let mut dispatched = 0;
     for name in registered {
         let function = commands.get(&name).expect("registered command exists");
-        if credential_state_commands.contains(&name.as_str()) {
+        if unsafe_zero_argument.contains(&name.as_str()) {
             assert!(
-                credential_command_parameters_are_private_state_only(function),
-                "{name} may receive only its private CredentialService State, not IPC arguments"
+                function.sig.inputs.is_empty(),
+                "review IPC probe when {name} gains parameters"
             );
-            let result = super::repository_tests::invoke(&webview, &name, serde_json::json!({}));
-            assert!(
-                result.is_ok(),
-                "{name} must dispatch with an empty IPC payload"
-            );
-            continue;
-        }
-        if name == "list_github_repositories" {
-            assert!(function.sig.inputs.is_empty());
             continue;
         }
         let result = super::repository_tests::invoke(&webview, &name, serde_json::json!({}));
@@ -400,71 +332,5 @@ fn ipc_registry_matches_every_command_and_safe_handlers_dispatch() {
         }
         dispatched += 1;
     }
-    assert_eq!(
-        dispatched,
-        commands.len() - credential_state_commands.len() - 1
-    );
-}
-
-#[test]
-fn credential_service_state_rejects_noncanonical_types() {
-    let commands = command_functions().0;
-    let has = commands.get("has_github_token").unwrap();
-    assert!(credential_command_parameters_are_private_state_only(has));
-    assert!(credential_command_parameters_are_private_state_only(
-        commands.get("forget_github_token").unwrap()
-    ));
-
-    let mut extra_argument = has.clone();
-    extra_argument
-        .sig
-        .inputs
-        .push(syn::parse_quote!(token: String));
-    assert!(!credential_command_parameters_are_private_state_only(
-        &extra_argument
-    ));
-
-    let mut wrong_state = has.clone();
-    wrong_state.sig.inputs.clear();
-    wrong_state
-        .sig
-        .inputs
-        .push(syn::parse_quote!(service: tauri::State<'_, CacheRoot>));
-    assert!(!credential_command_parameters_are_private_state_only(
-        &wrong_state
-    ));
-
-    for rejected in [
-        "service: tauri::State<'_, other::CredentialService>",
-        "service: tauri::State<'_, crate::other::CredentialService>",
-        "service: tauri::State<'_, CredentialService>",
-        "service: tauri::State<'_, commands::github::CredentialService>",
-        "service: State<'_, crate::commands::github::CredentialService>",
-        "service: other::State<'_, crate::commands::github::CredentialService>",
-        "service: tauri::State<'_, crate::commands::github::CredentialService, Extra>",
-        "service: tauri::State<crate::commands::github::CredentialService>",
-        "service: tauri::State<'static, crate::commands::github::CredentialService>",
-        "service: tauri::State<'_, crate::commands::github::CredentialService<T>>",
-        "service: tauri::State<'_, <T as Trait>::CredentialService>",
-        "service: tauri::State<'_, ::crate::commands::github::CredentialService>",
-        "service: &crate::commands::github::CredentialService",
-    ] {
-        let mut candidate = has.clone();
-        candidate.sig.inputs.clear();
-        candidate
-            .sig
-            .inputs
-            .push(syn::parse_str::<syn::FnArg>(rejected).unwrap());
-        assert!(
-            !credential_command_parameters_are_private_state_only(&candidate),
-            "accepted {rejected}"
-        );
-    }
-
-    assert!(commands
-        .get("list_github_repositories")
-        .unwrap()
-        .sig
-        .inputs
-        .is_empty());
+    assert_eq!(dispatched, commands.len() - unsafe_zero_argument.len());
 }

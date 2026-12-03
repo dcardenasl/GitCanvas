@@ -7,10 +7,7 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 
 use crate::{
-    error::AppError,
-    provider::credentials::{self, OperationScope},
-    releases::select_source_remote,
-    repository::ActiveRepo,
+    error::AppError, github::credentials, releases::select_source_remote, repository::ActiveRepo,
 };
 
 /// The result of explicitly fetching one tag.
@@ -91,7 +88,7 @@ fn fetch_tag_from_remote(
 ) -> Result<FetchTagOutcome, AppError> {
     let remote_target = {
         let mut callbacks = git2::RemoteCallbacks::new();
-        callbacks.credentials(credentials::callback(OperationScope::FetchTag));
+        callbacks.credentials(credentials::callback());
         let connection = remote
             .connect_auth(Direction::Fetch, Some(callbacks), None)
             .map_err(AppError::from_git2_remote)?;
@@ -123,7 +120,7 @@ fn fetch_tag_from_remote(
     let refspec = format!("{reference_name}:{temporary_name}");
     let mut options = FetchOptions::new();
     let mut callbacks = git2::RemoteCallbacks::new();
-    callbacks.credentials(credentials::callback(OperationScope::FetchTag));
+    callbacks.credentials(credentials::callback());
     options.remote_callbacks(callbacks);
     options.download_tags(AutotagOption::None);
     remote

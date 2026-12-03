@@ -44,49 +44,17 @@ pub struct CacheRoot(pub PathBuf);
 #[derive(Clone)]
 pub struct ProgressEmitter(pub Arc<dyn Fn(CloneProgressEvent) + Send + Sync>);
 
-/// Per-application backend for the three existing credential commands.
-pub struct CredentialService(pub Arc<dyn CredentialOperations>);
-
-pub trait CredentialOperations: Send + Sync {
-    fn store(&self, token: &str) -> Result<GitHubAccount, AppError>;
-    fn has(&self) -> Result<bool, AppError>;
-    fn forget(&self) -> Result<(), AppError>;
-}
-
-struct KeyringCredentialOperations;
-
-impl CredentialOperations for KeyringCredentialOperations {
-    fn store(&self, token: &str) -> Result<GitHubAccount, AppError> {
-        let token = credentials::normalize_token(token)?.to_owned();
-        let account = GitHubClient::new(token.clone()).verify()?;
-        credentials::store_token(&token)?;
-        Ok(account)
-    }
-    fn has(&self) -> Result<bool, AppError> {
-        credentials::has_token()
-    }
-    fn forget(&self) -> Result<(), AppError> {
-        credentials::delete_token()
-    }
-}
-
-impl Default for CredentialService {
-    fn default() -> Self {
-        Self(Arc::new(KeyringCredentialOperations))
-    }
-}
-
 /// Stores a personal access token in the OS keychain.
 #[tauri::command]
 #[specta::specta]
-pub async fn store_github_token(
-    token: String,
-    service: tauri::State<'_, crate::commands::github::CredentialService>,
-) -> Result<GitHubAccount, AppError> {
-    let service = Arc::clone(&service.0);
+pub async fn store_github_token(token: String) -> Result<GitHubAccount, AppError> {
     write("store_github_token", move || {
         let token = credentials::normalize_token(&token)?.to_owned();
-        service.store(&token)
+        // Verified before it is stored, so a token that cannot work never
+        // becomes the reason a later clone fails for no visible reason.
+        let account = GitHubClient::new(token.clone()).verify()?;
+        credentials::store_token(&token)?;
+        Ok(account)
     })
     .await
 }
@@ -94,21 +62,15 @@ pub async fn store_github_token(
 /// Reports whether a token is stored, without revealing it.
 #[tauri::command]
 #[specta::specta]
-pub async fn has_github_token(
-    service: tauri::State<'_, crate::commands::github::CredentialService>,
-) -> Result<bool, AppError> {
-    let service = Arc::clone(&service.0);
-    read("has_github_token", move || service.has()).await
+pub async fn has_github_token() -> Result<bool, AppError> {
+    read("has_github_token", credentials::has_token).await
 }
 
 /// Removes the stored token.
 #[tauri::command]
 #[specta::specta]
-pub async fn forget_github_token(
-    service: tauri::State<'_, crate::commands::github::CredentialService>,
-) -> Result<(), AppError> {
-    let service = Arc::clone(&service.0);
-    write("forget_github_token", move || service.forget()).await
+pub async fn forget_github_token() -> Result<(), AppError> {
+    write("forget_github_token", credentials::delete_token).await
 }
 
 /// Lists the repositories the stored token can reach.

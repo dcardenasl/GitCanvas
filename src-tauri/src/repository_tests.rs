@@ -12,42 +12,12 @@ pub(super) fn test_webview() -> tauri::WebviewWindow<MockRuntime> {
 fn test_webview_with_external_opener(
     external_opener: crate::commands::external_links::ExternalUrlOpener,
 ) -> tauri::WebviewWindow<MockRuntime> {
-    struct InertCredentials;
-    impl crate::commands::github::CredentialOperations for InertCredentials {
-        fn store(
-            &self,
-            _token: &str,
-        ) -> Result<gitcanvas_core::github::api::GitHubAccount, gitcanvas_core::error::AppError>
-        {
-            Ok(gitcanvas_core::github::api::GitHubAccount {
-                login: "test-account".into(),
-                name: None,
-            })
-        }
-        fn has(&self) -> Result<bool, gitcanvas_core::error::AppError> {
-            Ok(false)
-        }
-        fn forget(&self) -> Result<(), gitcanvas_core::error::AppError> {
-            Ok(())
-        }
-    }
-    test_webview_with_services(
-        external_opener,
-        crate::commands::github::CredentialService(std::sync::Arc::new(InertCredentials)),
-    )
-}
-
-fn test_webview_with_services(
-    external_opener: crate::commands::external_links::ExternalUrlOpener,
-    credentials: crate::commands::github::CredentialService,
-) -> tauri::WebviewWindow<MockRuntime> {
     let builder = super::specta_builder();
     let app = mock_builder()
         .manage(external_opener)
         .manage(crate::commands::github::CacheRoot(
             std::env::temp_dir().join("gitcanvas-test-cache"),
         ))
-        .manage(credentials)
         .manage(crate::commands::releases::ReleaseDataRoot(
             std::env::temp_dir().join("gitcanvas-test-data"),
         ))
@@ -127,107 +97,6 @@ pub(super) fn invoke(
         },
     )
     .map(|response| response.deserialize().unwrap())
-}
-
-#[test]
-fn github_credential_commands_dispatch_to_isolated_service_without_serializing_tokens() {
-    use std::sync::{Arc, Mutex};
-
-    #[derive(Default)]
-    struct Fake(Mutex<Vec<String>>);
-    impl crate::commands::github::CredentialOperations for Fake {
-        fn store(
-            &self,
-            token: &str,
-        ) -> Result<gitcanvas_core::github::api::GitHubAccount, gitcanvas_core::error::AppError>
-        {
-            self.0.lock().unwrap().push(token.to_owned());
-            Ok(gitcanvas_core::github::api::GitHubAccount {
-                login: "synthetic-account".into(),
-                name: Some("Synthetic".into()),
-            })
-        }
-        fn has(&self) -> Result<bool, gitcanvas_core::error::AppError> {
-            Ok(!self.0.lock().unwrap().is_empty())
-        }
-        fn forget(&self) -> Result<(), gitcanvas_core::error::AppError> {
-            self.0.lock().unwrap().clear();
-            Ok(())
-        }
-    }
-    let fake = Arc::new(Fake::default());
-    let webview = test_webview_with_services(
-        crate::commands::external_links::ExternalUrlOpener::new(|_| Ok(())),
-        crate::commands::github::CredentialService(fake.clone()),
-    );
-    let saved = invoke(
-        &webview,
-        "store_github_token",
-        json!({"token":"  synthetic-github-secret  "}),
-    )
-    .unwrap();
-    assert_eq!(saved["login"], "synthetic-account");
-    assert_eq!(
-        fake.0.lock().unwrap().as_slice(),
-        &["synthetic-github-secret"]
-    );
-    assert_eq!(
-        invoke(&webview, "has_github_token", json!({})).unwrap(),
-        true
-    );
-    invoke(&webview, "forget_github_token", json!({})).unwrap();
-    assert_eq!(
-        invoke(&webview, "has_github_token", json!({})).unwrap(),
-        false
-    );
-    let response = serde_json::to_string(&saved).unwrap();
-    for secret in [
-        "synthetic-github-secret",
-        "synthetic-gitlab-secret",
-        "token",
-        "masked",
-    ] {
-        assert!(!response.contains(secret));
-    }
-}
-
-#[test]
-fn github_credential_command_errors_do_not_echo_secrets() {
-    use std::sync::Arc;
-    struct Failing;
-    impl crate::commands::github::CredentialOperations for Failing {
-        fn store(
-            &self,
-            _: &str,
-        ) -> Result<gitcanvas_core::github::api::GitHubAccount, gitcanvas_core::error::AppError>
-        {
-            Err(gitcanvas_core::error::AppError::Internal(
-                "synthetic backend failure".into(),
-            ))
-        }
-        fn has(&self) -> Result<bool, gitcanvas_core::error::AppError> {
-            Err(gitcanvas_core::error::AppError::Internal(
-                "synthetic backend failure".into(),
-            ))
-        }
-        fn forget(&self) -> Result<(), gitcanvas_core::error::AppError> {
-            Err(gitcanvas_core::error::AppError::Internal(
-                "synthetic backend failure".into(),
-            ))
-        }
-    }
-    let webview = test_webview_with_services(
-        crate::commands::external_links::ExternalUrlOpener::new(|_| Ok(())),
-        crate::commands::github::CredentialService(Arc::new(Failing)),
-    );
-    let error = invoke(
-        &webview,
-        "store_github_token",
-        json!({"token":"synthetic-github-secret"}),
-    )
-    .unwrap_err();
-    assert!(error.to_string().contains("synthetic backend failure"));
-    assert!(!error.to_string().contains("synthetic-github-secret"));
 }
 
 #[test]
