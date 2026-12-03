@@ -1162,6 +1162,64 @@ mod tests {
     }
 
     #[test]
+    fn gitlab_download_handles_missing_content_length_as_indeterminate() {
+        let directory = tempfile::tempdir().unwrap();
+        let body = b"unbounded-length archive";
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = Vec::new();
+            let mut byte = [0_u8; 1];
+            while stream.read_exact(&mut byte).is_ok() {
+                request.push(byte[0]);
+                if request.ends_with(b"\r\n\r\n") {
+                    break;
+                }
+            }
+            stream
+                .write_all(b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n")
+                .unwrap();
+            stream.write_all(body).unwrap();
+            String::from_utf8(request).unwrap()
+        });
+        let request = DownloadRequest {
+            url: format!("http://{address}/archive.zip"),
+            file_name: "archive.zip".to_owned(),
+            size: None,
+            sha256: None,
+            provider: DownloadProvider::Gitlab,
+        };
+        let destination = directory.path().join("archive.zip");
+        let mut progress = Vec::new();
+        let outcome = run_test_download(
+            &request,
+            &destination,
+            false,
+            &AtomicBool::new(false),
+            &mut |update| progress.push(update),
+            MAX_DOWNLOAD_BYTES,
+            MAX_DOWNLOAD_BYTES,
+        )
+        .unwrap();
+
+        assert_eq!(
+            outcome,
+            DownloadOutcome::Completed {
+                downloaded_bytes: 24
+            }
+        );
+        assert_eq!(std::fs::read(destination).unwrap(), body);
+        assert_eq!(progress.first().unwrap().total_bytes, 0);
+        assert_eq!(progress.last().unwrap().total_bytes, 0);
+        assert!(server
+            .join()
+            .unwrap()
+            .to_ascii_lowercase()
+            .contains("get /archive.zip"));
+    }
+
+    #[test]
     fn unknown_size_requires_space_for_the_full_transfer_cap() {
         let directory = tempfile::tempdir().unwrap();
         let request = DownloadRequest {
@@ -1240,6 +1298,32 @@ mod tests {
                 .next()
                 .is_none());
         }
+
+        let directory = tempfile::tempdir().unwrap();
+        let (url, server_thread) = serve_sequence(vec![(
+            "302 Found",
+            vec![("Location", "https://evil.example/archive.zip".to_owned())],
+            vec![],
+        )]);
+        let request = DownloadRequest {
+            url,
+            file_name: "archive.zip".to_owned(),
+            size: None,
+            sha256: None,
+            provider: DownloadProvider::Gitlab,
+        };
+        let error = run_test_download(
+            &request,
+            &directory.path().join("archive.zip"),
+            false,
+            &AtomicBool::new(false),
+            &mut |_| {},
+            MAX_DOWNLOAD_BYTES,
+            MAX_DOWNLOAD_BYTES,
+        )
+        .unwrap_err();
+        assert!(matches!(error, AppError::InvalidInput(_)));
+        assert_eq!(server_thread.join().unwrap().len(), 1);
     }
 
     #[cfg(feature = "e2e")]

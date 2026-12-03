@@ -357,6 +357,46 @@ fn hex(byte: u8) -> Option<u8> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::{
+        io::{BufRead, BufReader, Write},
+        net::TcpListener,
+        thread,
+    };
+
+    fn client_with_responses(
+        body: &'static str,
+        count: usize,
+    ) -> (GitLabClient, thread::JoinHandle<Vec<String>>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let thread = thread::spawn(move || {
+            let mut requests = Vec::new();
+            for _ in 0..count {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut request = String::new();
+                loop {
+                    let mut line = String::new();
+                    if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
+                        break;
+                    }
+                    request.push_str(&line);
+                }
+                requests.push(request);
+                write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                )
+                .unwrap();
+            }
+            requests
+        });
+        (
+            GitLabClient::with_base_url_for_tests(format!("http://{address}/api/v4")),
+            thread,
+        )
+    }
 
     #[test]
     fn parses_only_canonical_asset_keys() {
@@ -394,6 +434,7 @@ mod tests {
             "https://gitlab.com/Group/Subgroup/Project/-/releases/v2/downloads/file.zip",
             "https://gitlab.com/Group/Subgroup/Project/-/releases/v1/downloads/%2e%2e/file.zip",
             "https://gitlab.com/Group/Subgroup/Project/-/releases/v1/downloads/%252Fescape",
+            "https://gitlab.com/Group/Subgroup/Project/-/releases/v1/downloads/%2Fescape",
             "https://user@gitlab.com/Group/Subgroup/Project/-/releases/v1/downloads/file.zip",
             "https://gitlab.com:443/Group/Subgroup/Project/-/releases/v1/downloads/file.zip",
         ] {
@@ -402,5 +443,69 @@ mod tests {
                 "{invalid}"
             );
         }
+    }
+
+    #[test]
+    fn lists_and_resolves_only_current_project_assets_and_source_archives() {
+        let body = r#"{"tag_name":"v1","assets":{"sources":[{"format":"zip"},{"format":"rar"}],"links":[{"id":7,"name":"release.zip","direct_asset_url":"https://gitlab.com/Group/Subgroup/Project/-/releases/v1/downloads/release.zip","url":"https://gitlab.com/Group/Subgroup/Project/-/releases/v1/downloads/release.zip"},{"id":8,"name":"docs","direct_asset_url":"https://example.test/docs","url":"https://example.test/docs"}]}}"#;
+        let (client, server) = client_with_responses(body, 2);
+        let project = GitLabProjectPath::parse("Group/Subgroup/Project").unwrap();
+
+        let list = list_release_assets(&client, &project, "v1").unwrap();
+        assert_eq!(list.assets.len(), 3);
+        let source = list
+            .assets
+            .iter()
+            .find(|asset| asset.id == "source:zip")
+            .unwrap();
+        assert_eq!(source.size, None);
+        assert!(source
+            .download
+            .as_ref()
+            .unwrap()
+            .url
+            .contains("/projects/Group%2FSubgroup%2FProject/repository/archive.zip?sha=v1"));
+        assert!(list
+            .assets
+            .iter()
+            .find(|asset| asset.id == "link:7")
+            .unwrap()
+            .download
+            .is_some());
+        let external = list
+            .assets
+            .iter()
+            .find(|asset| asset.id == "link:8")
+            .unwrap();
+        assert!(external.download.is_none());
+        assert_eq!(
+            external.open_url.as_deref(),
+            Some("https://example.test/docs")
+        );
+
+        let (asset, request) = resolve_release_asset(&client, &project, "v1", "link:7").unwrap();
+        assert_eq!(asset.id, "link:7");
+        assert_eq!(request.provider, DownloadProvider::Gitlab);
+        assert_eq!(request.size, None);
+        let requests = server.join().unwrap();
+        assert_eq!(requests.len(), 2);
+        assert!(requests[0].contains("/projects/Group%2FSubgroup%2FProject/releases/v1"));
+    }
+
+    #[test]
+    fn invalid_asset_key_is_rejected_before_a_provider_request() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let project = GitLabProjectPath::parse("Group/Project").unwrap();
+        let client = GitLabClient::with_base_url_for_tests(format!("http://{address}/api/v4"));
+        assert!(matches!(
+            resolve_release_asset(&client, &project, "v1", "link:01"),
+            Err(AppError::InvalidInput(_))
+        ));
+        assert!(matches!(
+            list_release_assets(&client, &project, &"v".repeat(1_025)),
+            Err(AppError::InvalidInput(_))
+        ));
+        drop(listener);
     }
 }
