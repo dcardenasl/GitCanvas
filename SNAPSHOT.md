@@ -5,15 +5,17 @@
 
 ## Dónde quedé
 
-v0.9.0 sigue publicada; v0.10 no está completa. MV-20-2 (`57bd44f`) y MV-20-3 (`4de0991`) están integradas en `dev`, con informes QA PASS en sus tareas, pero ambos QA fueron Claude aunque la autorización vigente pide Codex y `dcl agente` por etapas. La QA reportó 1.689.142 tokens acumulados; la telemetría del Constructor es desconocida. El Director recomienda pausar; su invocación DCL más reciente quedó `fallido` por configuración local de Codex no confiable, por lo que la recomendación no quedó como veredicto válido del runner. Hoy el worktree registrado es `tarea/MV-20-5c`, limpio en `fa93c7a`. El kit y los archivos locales de Codex se sincronizaron desde DCL OS `18b84e7`.
+`MV-20-5c` está integrada en `dev` como `605a89f`, con [QA independiente PASS](docs/verification/v0.10/MV-20-5c-qa.md) sobre `fa93c7a`. Se archivó la fila y se retiró su worktree. GitCanvas usa el runner central `607ce8f`; la autorización para ejecutar el perfil exacto `npm test && cargo test --workspace` fuera del sandbox del runner se registró en `de59eb1`.
+
+v0.9.0 sigue publicada y v0.10 está pendiente de cierre. `MV-20-2` (`57bd44f`) y `MV-20-3` (`4de0991`) tienen PASS técnicos de Claude y su conformidad operativa se conserva como decisión pendiente.
 
 ## Próximo paso
 
-Resolver el presupuesto y la ruta de QA de MV-20-5c. El orquestador todavía ofrece construir desde la fase local `pendiente` pese a la entrega `fa93c7a`.
+Conciliar el presupuesto agregado y resolver la conformidad de `MV-20-2` y `MV-20-3` antes de reabrir despachos para MV-20.
 
 ## Bloqueos
 
-El preflight real `dcl agente --rol qa --herramienta codex --tarea MV-20-3` rechazó la combinación con `QA debe usar otro proveedor que el Constructor (ambos codex)`, sin iniciar agente. El Director había indicado detenerse ante ese rechazo. El presupuesto QA autorizado era 200.000 tokens iniciales y el consumo observado fue 1.689.142; Constructor sigue `null`. No se autorizaron presupuesto adicional ni ciclos extra. El plan específico exige cierre agregado MV-20; TASKS subdivide MV-20 en MV-20-2 a MV-20-5.
+La autorización de David cubrió una ronda de QA en Codex con la sesión ChatGPT Plus, ya ejecutada en `MV-20-5c`. El presupuesto agregado inicial de QA fue 200.000 tokens. Los registros de `MV-20-2/3` suman 1.689.142 tokens y la telemetría de la ronda nueva quedó sin medir. Una nueva ronda requiere presupuesto autorizado.
 
 ## Decisiones pendientes de David
 
@@ -22,12 +24,11 @@ El preflight real `dcl agente --rol qa --herramienta codex --tarea MV-20-3` rech
 
 ## Verificado y no verificado
 
-- Verificado el 2026-12-02: `kit-sync` al día y `sync --herramienta codex --check` con 22 elementos OK. En un clon local, la CLI real con agentes simulados detectó conflicto, mostró el diff, rechazó el SHA obsoleto e integró el SHA revisado con una sola ejecución de QA.
-- `qa-paquete MV-20-5c` preparó C1–C5 sobre `fa93c7a` sin lanzar sesiones. La prueba local heredada de intentos da un fallo y tres errores antes y después del sync al exigir eventos 4–6. El schema admite hasta 3.
-- Verificado el 2026-12-01: `python3 .dcl/dcl.py doc-check` → `doc-check: todo en orden`; `dev` contiene `57bd44f` y `4de0991`; `git status -sb` muestra `dev` por delante de `origin/dev` y cuatro artefactos sin seguimiento preservados. Worktree limpio `tarea/MV-20-4`; resultado `1bb3e7b858f6f909` → `fallido`, categoría `interrumpido`, sin cambios de código.
-- Verificado en resultados DCL: MV-20-2 PASS, Constructor Codex y QA Claude; tokens QA input 22, cache 912337, output 12562, total 924921. MV-20-3 PASS, Constructor Codex y QA Claude; input 20, cache 753320, output 10881, total 764221. Los informes QA y commits están en `dev`. El preflight Codex/Codex devolvió el rechazo de proveedor esperado antes de lanzar agente.
-- No verificado: conciliación de tokens del Constructor; QA final independiente con Codex; matriz agregada MV20-T1–T6/MV19-T1–T6; ejecución completa de v0.10; decisión formal del Director de esta sesión (su runner marcó `fallido` por configuración de proyecto no confiable); suites finales de versión.
-- Sesión DCL: `d09409671654288e`, rol `director-estrategico`, tarea `-`. No se inició etapa declarada.
+- Sobre `fa93c7a`, el perfil oficial `npm test && cargo test --workspace` salió 0. Pasaron ESLint, `doc-check` y los dos casos WDIO nativos de omisiones en Markdown.
+- Ejecución `f06b7f66697a380b`: QA Codex `PASS` en C1–C5 y tracking completo. La sesión confirmó autenticación de ChatGPT Plus. El runner solicitó Luna con esfuerzo medio. La selección efectiva y la telemetría de tokens quedaron sin verificar.
+- La repetición de Vitest por QA quedó bloqueada por el entorno de solo lectura. El informe registra ese fallo y la evidencia de ejecución local que sustenta el PASS.
+- `avanzar MV-20-5c` pasó el perfil sobre el árbol de integración. El contenido de la entrega en `605a89f` coincide con `fa93c7a`; el informe viajó con la integración.
+- Quedan pendientes las suites finales de v0.10 y la conciliación del gasto agregado.
 
 ## Comandos para retomar
 
