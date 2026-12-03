@@ -263,6 +263,60 @@ mod tests {
     }
 
     #[test]
+    fn stops_after_one_thousand_releases_and_marks_the_list_truncated() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let (sender, receiver) = mpsc::channel();
+        let server = thread::spawn(move || {
+            for expected_page in 1..=10 {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut request = String::new();
+                loop {
+                    let mut line = String::new();
+                    if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" {
+                        break;
+                    }
+                    request.push_str(&line);
+                }
+                sender.send(request).unwrap();
+                let page = (0..100)
+                    .map(|index| {
+                        serde_json::json!({
+                            "tag_name": format!("v{expected_page}-{index}"),
+                            "name": "Release",
+                            "description": "notes",
+                            "released_at": "2026-11-01T00:00:00Z",
+                            "upcoming_release": false
+                        })
+                    })
+                    .collect::<Vec<_>>();
+                let body = serde_json::to_vec(&page).unwrap();
+                write!(
+                    stream,
+                    "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                )
+                .unwrap();
+                stream.write_all(&body).unwrap();
+            }
+        });
+        let client = GitLabClient::with_base_url_for_tests(format!("http://{address}/api/v4"));
+        let project = GitLabProjectPath::parse("Group/Project").unwrap();
+        let (releases, truncated) = list_releases(&client, &project).unwrap();
+        let requests = (0..10)
+            .map(|_| receiver.recv_timeout(Duration::from_secs(2)).unwrap())
+            .collect::<Vec<_>>();
+        server.join().unwrap();
+
+        assert_eq!(releases.len(), 1_000);
+        assert!(truncated);
+        assert!(requests[0].contains("per_page=100&page=1"));
+        assert!(requests[9].contains("per_page=100&page=10"));
+        assert_eq!(requests.len(), 10);
+    }
+
+    #[test]
     fn remote_tag_detail_encodes_the_tag_as_one_path_component() {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();

@@ -490,6 +490,34 @@ mod tests {
     }
 
     #[test]
+    fn loads_a_v0_9_github_cache_fixture_offline_with_the_original_v1_schema() {
+        let directory = tempfile::tempdir().unwrap();
+        let source = source(0);
+        let path = cache_file(directory.path(), &source);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(
+            &path,
+            r#"{"version":1,"source":{"github":{"owner":"owner0","name":"repo"}},"releases":[{"id":7,"tag_name":"v1.0","name":"Release","notes":"cached offline","html_url":"https://github.com/owner0/repo/releases/tag/v1.0","prerelease":false,"published_at":"2026-11-22T00:00:00Z"}],"truncated":false,"captured_at":"1763769600"}"#,
+        )
+        .unwrap();
+
+        let cached = load(directory.path(), &source).unwrap().unwrap();
+        let stored: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+
+        assert_eq!(cached.releases[0].notes, "cached offline");
+        assert_eq!(cached.captured_at, "1763769600");
+        assert_eq!(
+            stored
+                .as_object()
+                .unwrap()
+                .keys()
+                .cloned()
+                .collect::<Vec<_>>(),
+            ["captured_at", "releases", "source", "truncated", "version"]
+        );
+    }
+
+    #[test]
     fn gitlab_cache_uses_a_separate_hashed_root_and_versioned_record() {
         let directory = tempfile::tempdir().unwrap();
         let github = source(0);
@@ -601,6 +629,68 @@ mod tests {
             })
             .collect::<Vec<_>>();
         assert!(cached.iter().all(Option::is_some));
+    }
+
+    #[test]
+    fn concurrent_mixed_provider_writes_and_reads_keep_the_shared_repository_cap() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path().to_path_buf();
+        let barrier = std::sync::Arc::new(std::sync::Barrier::new(3));
+        let github_barrier = barrier.clone();
+        let github_root = root.clone();
+        let github_writer = std::thread::spawn(move || {
+            github_barrier.wait();
+            for index in 0..30 {
+                store(
+                    &github_root,
+                    &source(index),
+                    &[release(index.to_string())],
+                    false,
+                )
+                .unwrap();
+            }
+        });
+        let gitlab_barrier = barrier.clone();
+        let gitlab_root = root.clone();
+        let gitlab_writer = std::thread::spawn(move || {
+            gitlab_barrier.wait();
+            for index in 0..30 {
+                store_gitlab(
+                    &gitlab_root,
+                    &gitlab_source(&format!("Group/Repo{index}")),
+                    &[gitlab_release(&index.to_string())],
+                    false,
+                )
+                .unwrap();
+            }
+        });
+        let reader_barrier = barrier;
+        let reader_root = root.clone();
+        let reader = std::thread::spawn(move || {
+            reader_barrier.wait();
+            for index in 0..30 {
+                let github = load(&reader_root, &source(index));
+                let gitlab =
+                    load_gitlab(&reader_root, &gitlab_source(&format!("Group/Repo{index}")));
+                assert!(github.is_ok());
+                assert!(gitlab.is_ok());
+            }
+        });
+        github_writer.join().unwrap();
+        gitlab_writer.join().unwrap();
+        reader.join().unwrap();
+
+        let github_count = fs::read_dir(root.join("releases"))
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "json"))
+            .count();
+        let gitlab_count = fs::read_dir(root.join("releases-gitlab"))
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "json"))
+            .count();
+        assert_eq!(github_count + gitlab_count, MAX_REPOSITORIES);
     }
 
     #[test]
@@ -761,6 +851,33 @@ mod tests {
 
         assert!(load(directory.path(), &oldest).unwrap().is_none());
         assert!(load(directory.path(), &newest).unwrap().is_some());
+    }
+
+    #[test]
+    fn evicts_old_github_data_when_gitlab_pushes_both_provider_roots_over_byte_cap() {
+        let directory = tempfile::tempdir().unwrap();
+        let github = source(0);
+        let gitlab = gitlab_source("Group/Repo");
+        let large_notes = "x".repeat(12 * 1024 * 1024);
+        assert!(store(
+            directory.path(),
+            &github,
+            &[release(large_notes.clone())],
+            false
+        )
+        .unwrap());
+        set_file_mtime(
+            cache_file(directory.path(), &github),
+            FileTime::from_unix_time(1, 0),
+        )
+        .unwrap();
+
+        let mut large_gitlab_release = gitlab_release("v1");
+        large_gitlab_release.notes = large_notes;
+        assert!(store_gitlab(directory.path(), &gitlab, &[large_gitlab_release], false).unwrap());
+
+        assert!(load(directory.path(), &github).unwrap().is_none());
+        assert!(load_gitlab(directory.path(), &gitlab).unwrap().is_some());
     }
 
     #[test]
