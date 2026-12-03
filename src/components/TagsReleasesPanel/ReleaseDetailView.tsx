@@ -68,9 +68,15 @@ function focusReleaseRow(releaseId: string): void {
       row ?? document.querySelector<HTMLButtonElement>("[data-releases-toggle]")
     )?.focus();
   };
-  if (typeof window.requestAnimationFrame === "function")
-    window.requestAnimationFrame(focus);
-  else window.setTimeout(focus, 0);
+  if (typeof window.requestAnimationFrame === "function") {
+    const frame = window.requestAnimationFrame(focus);
+    // A backgrounded WebKit view may suspend animation frames indefinitely.
+    // Restore focus after React commits the closed view even in that state.
+    window.setTimeout(() => {
+      window.cancelAnimationFrame(frame);
+      focus();
+    }, 0);
+  } else window.setTimeout(focus, 0);
 }
 
 /** Central reader for one published GitHub release and its downloadable assets. */

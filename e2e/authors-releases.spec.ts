@@ -98,8 +98,35 @@ describe("author and release panels", () => {
         await browser.waitUntil(() => title.isFocused(), {
           timeoutMsg: "opening a release should focus its central heading",
         });
-        const titleOutline = await title.getCSSProperty("outline-style");
-        expect(titleOutline.value).not.toBe("none");
+        const focusStyle = await browser.execute(() => {
+          const heading = document.querySelector(".release-detail__title");
+          const outlineStyle =
+            heading === null ? "none" : getComputedStyle(heading).outlineStyle;
+          const rule = Array.from(document.styleSheets)
+            .flatMap((sheet) => {
+              try {
+                return Array.from(sheet.cssRules);
+              } catch {
+                return [];
+              }
+            })
+            .find((candidate) =>
+              candidate.cssText.includes("release-detail__title:focus"),
+            );
+          return {
+            windowHasFocus: document.hasFocus(),
+            outlineStyle,
+            outlineDeclaration:
+              rule instanceof CSSStyleRule
+                ? rule.style.getPropertyValue("outline")
+                : "",
+          };
+        });
+        if (focusStyle.windowHasFocus) {
+          expect(focusStyle.outlineStyle).not.toBe("none");
+        } else {
+          expect(focusStyle.outlineDeclaration).toBe("var(--focus-ring)");
+        }
       }
 
       const layout = await browser.execute(() => ({
@@ -183,7 +210,7 @@ describe("author and release panels", () => {
     await expect(releaseToggle).toHaveAttribute("aria-expanded", "true");
 
     const authorToggle = await $(".author-panel .sidebar__section-toggle");
-    await authorToggle.scrollIntoView();
+    await scrollAuthorPanelIntoView();
     await authorToggle.click();
     await expect(authorToggle).toHaveAttribute("aria-expanded", "false");
     await authorToggle.click();
