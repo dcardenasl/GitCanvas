@@ -728,6 +728,14 @@ mod tests {
             .remote_set_url("origin", "https://gitlab.com/Group/Subgroup/Project.git")
             .unwrap();
         drop(repository);
+        let references_before = active
+            .open()
+            .unwrap()
+            .references()
+            .unwrap()
+            .filter_map(Result::ok)
+            .map(|reference| (reference.name().map(str::to_owned), reference.target()))
+            .collect::<Vec<_>>();
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
         let (sender, requests) = mpsc::channel();
@@ -766,6 +774,15 @@ mod tests {
         );
         assert!(listed.capabilities.upcoming_flag);
         assert_eq!(listed.entries.len(), 2);
+        let references_after = active
+            .open()
+            .unwrap()
+            .references()
+            .unwrap()
+            .filter_map(Result::ok)
+            .map(|reference| (reference.name().map(str::to_owned), reference.target()))
+            .collect::<Vec<_>>();
+        assert_eq!(references_after, references_before);
         let Some(ReleaseListEntry::Release {
             release,
             local_tag: Some(tag),
