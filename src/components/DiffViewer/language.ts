@@ -32,6 +32,16 @@ const EXTENSION_LANGUAGE: ReadonlyMap<string, SyntaxLanguage> = new Map(
   ),
 );
 
+/** Resolves an explicit Markdown fence language or one of its short aliases. */
+export function syntaxLanguageForFence(label: string): SyntaxLanguage | null {
+  const name = label.toLowerCase();
+  return (
+    SYNTAX_LANGUAGES.find(({ id }) => id === name)?.id ??
+    EXTENSION_LANGUAGE.get(name) ??
+    null
+  );
+}
+
 /** Resolves a supported syntax only from the final, case-insensitive extension. */
 export function syntaxLanguageForPath(path: string): SyntaxLanguage | null {
   const basename = path.slice(path.lastIndexOf("/") + 1);

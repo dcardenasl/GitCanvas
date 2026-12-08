@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { StashView, StashReading } from "../../state/stashNavigation";
+import type { StashView } from "../../state/stashNavigation";
 import { useNavigationActions } from "../../state/workspace";
 import { getStashFileContent, getStashFileDiff } from "../../lib/ipc";
 import { queryKeys } from "../../state/queryKeys";
@@ -9,10 +9,13 @@ import { shouldProbeImage, useStashImage } from "../../state/image";
 import type { ImageVersion } from "../../bindings";
 import { DiffViewer } from "../DiffViewer";
 import { WholeFilePreview } from "../FileDiffView/WholeFilePreview";
+import {
+  FileViewerHeader,
+  FileViewerWrap,
+} from "../FileDiffView/FileViewerHeader";
 import { ErrorMessage } from "../ErrorMessage";
 import { focusStashControl } from "./metadata";
 import { ImageCompare } from "../ImageCompare";
-import { SafeMarkdown } from "../Markdown";
 import { isMarkdownPath } from "../Markdown/isMarkdownPath";
 import "../FileDiffView/FileDiffView.css";
 
@@ -24,10 +27,9 @@ export function StashFileView({
   readonly root: string;
   readonly view: StashView;
 }) {
-  const { t } = useTranslation(["stash", "common"]);
+  const { t } = useTranslation(["stash", "common", "files"]);
   const { updateStash } = useNavigationActions();
   const [wrap, setWrap] = useState(true);
-  const [previewCode, setPreviewCode] = useState(false);
   const id = view.entry.stash_id;
   const selected = view.file;
   const key = selected?.key ?? "";
@@ -73,19 +75,25 @@ export function StashFileView({
     (previousImageRequest !== null && previousImage.isPending) ||
     (savedImageRequest !== null && savedImage.isPending);
   const effectiveReading =
-    view.reading === "diff" &&
-    selected?.file.omitted === "Binary" &&
-    (imageAvailable || imagePending)
-      ? "image"
+    view.reading === "auto"
+      ? selected?.file.omitted === "Binary" && (imageAvailable || imagePending)
+        ? "image"
+        : "diff"
       : view.reading;
   const diff = useQuery({
     queryKey: queryKeys.stashDiff(root, id, view.mode, key, view.expanded),
-    enabled: ready && view.reading === "diff",
+    enabled: ready && effectiveReading === "diff",
     queryFn: () =>
       getStashFileDiff(root, { file: request, expand: view.expanded }),
     staleTime: Infinity,
   });
-  const side = view.reading === "previous" ? "previous" : "saved";
+  const isPreview = view.reading === "preview";
+  const side =
+    view.reading === "previous" || (isPreview && selected?.saved === null)
+      ? "previous"
+      : "saved";
+  const readsWhole =
+    isPreview || view.reading === "previous" || view.reading === "saved";
   const whole = useQuery({
     queryKey: queryKeys.stashContent(
       root,
@@ -95,24 +103,12 @@ export function StashFileView({
       side,
       view.expanded,
     ),
-    enabled: ready && (view.reading === "previous" || view.reading === "saved"),
+    enabled: ready && readsWhole,
     queryFn: () =>
       getStashFileContent(root, { file: request, side, expand: view.expanded }),
     staleTime: Infinity,
   });
   const current = effectiveReading === "diff" ? diff : whole;
-  const content = whole.data?.outcome;
-  const markdown =
-    isMarkdownPath(path) &&
-    selected?.file.omitted == null &&
-    content?.kind === "available" &&
-    content.content.text !== null &&
-    content.content.omitted === null &&
-    BigInt(content.content.bytes) <= 2n * 1024n * 1024n;
-  const previewLimit =
-    content?.kind === "available" &&
-    (content.content.omitted === "TooLarge" ||
-      BigInt(content.content.bytes) > 2n * 1024n * 1024n);
   const expand = () => {
     updateStash(id, (state) => ({ ...state, expanded: true }));
   };
@@ -122,108 +118,101 @@ export function StashFileView({
   };
   return (
     <section className="file-diff" aria-label={path}>
-      <header className="file-diff__head">
-        <button
-          className="file-diff__back"
-          type="button"
-          data-stash-back
-          onClick={back}
-        >
-          {t("back")}
-        </button>
-        <div className="file-diff__title">
-          <span className="file-diff__path" title={path}>
-            {selected?.file.old_path !== null &&
-            selected?.file.old_path !== undefined
-              ? `${selected.file.old_path} → ${path}`
-              : path}
-          </span>
-          <span className="file-diff__commit">
-            {id.slice(0, 12)} · {t(view.mode)} · {t("readonly")}
-          </span>
-        </div>
-        <div className="file-diff__controls">
-          <div className="segmented" role="group" aria-label={t("reading")}>
-            {(["diff", "previous", "saved"] as const).map(
-              (reading: StashReading) => (
-                <button
-                  type="button"
-                  className="segmented__option"
-                  key={reading}
-                  aria-pressed={view.reading === reading}
-                  disabled={
-                    !ready ||
-                    (reading === "previous" && selected.previous === null) ||
-                    (reading === "saved" && selected.saved === null)
-                  }
-                  onClick={() => {
-                    updateStash(id, (state) => ({
-                      ...state,
-                      reading,
-                      expanded: false,
-                    }));
-                  }}
-                >
-                  {t(reading)}
-                </button>
-              ),
+      <FileViewerHeader
+        path={
+          selected?.file.old_path ? `${selected.file.old_path} → ${path}` : path
+        }
+        summary={`${id.slice(0, 12)} · ${t(view.mode)} · ${t("readonly")}`}
+        back={
+          <button
+            className="button"
+            type="button"
+            data-stash-back
+            onClick={back}
+          >
+            {t("back")}
+          </button>
+        }
+        views={
+          <div
+            className="segmented"
+            role="group"
+            aria-label={t("files:diff.modeLabel")}
+          >
+            <button
+              type="button"
+              className="segmented__option"
+              aria-pressed={effectiveReading === "diff"}
+              disabled={!ready}
+              onClick={() => {
+                updateStash(id, (state) => ({
+                  ...state,
+                  reading: "diff",
+                  expanded: false,
+                }));
+              }}
+            >
+              {t("files:diff.modeChanges")}
+            </button>
+            {ready && isMarkdownPath(path) && (
+              <button
+                type="button"
+                className="segmented__option"
+                aria-pressed={isPreview}
+                onClick={() => {
+                  updateStash(id, (state) => ({
+                    ...state,
+                    reading: "preview",
+                  }));
+                }}
+              >
+                {t("files:diff.modePreview")}
+              </button>
             )}
+            {(["previous", "saved"] as const).map((reading) => (
+              <button
+                type="button"
+                className="segmented__option"
+                key={reading}
+                aria-pressed={effectiveReading === reading}
+                disabled={!ready || selected[reading] === null}
+                onClick={() => {
+                  updateStash(id, (state) => ({
+                    ...state,
+                    reading,
+                    expanded: false,
+                  }));
+                }}
+              >
+                {t(reading)}
+              </button>
+            ))}
             {imageAvailable && (
               <button
                 type="button"
                 className="segmented__option"
-                aria-pressed={view.reading === "image"}
+                aria-pressed={effectiveReading === "image"}
                 onClick={() => {
                   updateStash(id, (state) => ({ ...state, reading: "image" }));
                 }}
               >
-                {t("image")}
+                {t("files:diff.modeImage")}
               </button>
             )}
           </div>
-          {markdown &&
-            (view.reading === "previous" || view.reading === "saved") && (
-              <div
-                className="segmented"
-                role="group"
-                aria-label={t("previewFormatLabel")}
-              >
-                <button
-                  type="button"
-                  className="segmented__option"
-                  aria-pressed={!previewCode}
-                  onClick={() => {
-                    setPreviewCode(false);
-                  }}
-                >
-                  {t("previewRender")}
-                </button>
-                <button
-                  type="button"
-                  className="segmented__option"
-                  aria-pressed={previewCode}
-                  onClick={() => {
-                    setPreviewCode(true);
-                  }}
-                >
-                  {t("previewCode")}
-                </button>
-              </div>
-            )}
-          {effectiveReading !== "image" && (
-            <button
-              type="button"
-              className="button"
-              aria-pressed={wrap}
-              onClick={() => {
-                setWrap(!wrap);
+        }
+        actions={
+          effectiveReading !== "image" &&
+          !isPreview && (
+            <FileViewerWrap
+              pressed={wrap}
+              onToggle={() => {
+                setWrap((on) => !on);
               }}
-            >
-              {t("wrap")}
-            </button>
-          )}
-        </div>
-      </header>
+            />
+          )
+        }
+      />
       <div className="file-diff__body">
         {(selected?.previous?.path_lossy === true ||
           selected?.saved?.path_lossy === true) && (
@@ -282,52 +271,38 @@ export function StashFileView({
               onExpand={expand}
             />
           ))}
-        {ready &&
-          (effectiveReading === "previous" || effectiveReading === "saved") &&
-          whole.data !== undefined && (
-            <>
-              {whole.data.version !== null && (
-                <p className="diff-viewer__notice">
-                  {t("sourcePath", { path: whole.data.version.path })} ·{" "}
-                  <code>{whole.data.version.commit_id.slice(0, 12)}</code>
-                  {whole.data.version.path_lossy && <> · {t("lossy")}</>}
-                </p>
-              )}
-              {previewLimit && (
-                <p className="diff-viewer__notice">{t("previewLimit")}</p>
-              )}
-              {whole.data.outcome.kind === "available" ? (
-                previewCode || !markdown ? (
-                  <WholeFilePreview
-                    content={whole.data.outcome.content}
-                    path={whole.data.version?.path ?? path}
-                    wrap={wrap}
-                    expanded={view.expanded}
-                    fetching={whole.isFetching}
-                    onExpand={expand}
-                  />
-                ) : (
-                  <div
-                    role="region"
-                    aria-label={t("previewRegion", {
-                      path: whole.data.version?.path ?? path,
-                      side: t(side),
-                    })}
-                  >
-                    <SafeMarkdown
-                      className="markdown-preview"
-                      markdown={whole.data.outcome.content.text ?? ""}
-                      policy="file"
-                    />
-                  </div>
-                )
-              ) : (
-                <p className="diff-viewer__notice">
-                  {t(whole.data.outcome.reason)}
-                </p>
-              )}
-            </>
-          )}
+        {ready && readsWhole && whole.data !== undefined && (
+          <>
+            {whole.data.version !== null && (
+              <p className="diff-viewer__notice">
+                {t("sourcePath", { path: whole.data.version.path })} ·{" "}
+                <code>{whole.data.version.commit_id.slice(0, 12)}</code>
+                {whole.data.version.path_lossy && <> · {t("lossy")}</>}
+              </p>
+            )}
+            {whole.data.outcome.kind === "available" ? (
+              <WholeFilePreview
+                content={whole.data.outcome.content}
+                path={whole.data.version?.path ?? path}
+                wrap={wrap}
+                markdownLabel={
+                  isPreview
+                    ? t("files:diff.previewRegion", {
+                        path: whole.data.version?.path ?? path,
+                      })
+                    : undefined
+                }
+                expanded={view.expanded}
+                fetching={whole.isFetching}
+                onExpand={expand}
+              />
+            ) : (
+              <p className="diff-viewer__notice">
+                {t(whole.data.outcome.reason)}
+              </p>
+            )}
+          </>
+        )}
       </div>
     </section>
   );

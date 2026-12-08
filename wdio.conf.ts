@@ -227,7 +227,7 @@ function createFixtureRepository(
         "base large stash\n",
       );
       fs.writeFileSync(
-        path.join(repository, "lados.markdown"),
+        path.join(repository, "guia.md"),
         Buffer.from([0x68, 0x65, 0x61, 0x64, 0xff, 0x0a]),
       );
       fs.writeFileSync(path.join(repository, "large.md"), "base large local\n");
@@ -274,12 +274,30 @@ function createFixtureRepository(
       git("add", "staged.md");
       fs.writeFileSync(path.join(repository, "staged.md"), "valid worktree\n");
       fs.writeFileSync(
-        path.join(repository, "lados.markdown"),
-        "índice 🙂 válido\n",
+        path.join(repository, "guia.md"),
+        [
+          "# Guía de contribución",
+          "",
+          "Lee el documento antes de publicar los cambios.",
+          "",
+          "> El historial conserva la versión preparada de este archivo.",
+          "",
+          "```js",
+          'const branch = "main";',
+          "```",
+          "",
+          "## Comprobaciones",
+          "",
+          "| Comando | Qué comprueba |",
+          "| :--- | :--- |",
+          "| `npm test` | Pruebas del frontend |",
+          "| `npm run lint` | Estilo del código |",
+          "",
+        ].join("\n"),
       );
-      git("add", "lados.markdown");
+      git("add", "guia.md");
       fs.writeFileSync(
-        path.join(repository, "lados.markdown"),
+        path.join(repository, "guia.md"),
         Buffer.from([0x64, 0x69, 0x73, 0x63, 0xff, 0x0a]),
       );
       fs.writeFileSync(
@@ -381,7 +399,8 @@ function createFixtureRepository(
       // rename with identical content (exact), and a deletion at HEAD.
       fs.writeFileSync(path.join(repository, "notes.txt"), "base\n");
       fs.writeFileSync(path.join(repository, "old.txt"), "shared body\n");
-      git("add", "notes.txt", "old.txt");
+      fs.writeFileSync(path.join(repository, "guia.md"), "# Guía inicial\n");
+      git("add", "notes.txt", "old.txt", "guia.md");
       git("commit", "-m", "base commit");
 
       git("checkout", "-b", "side");
@@ -390,6 +409,7 @@ function createFixtureRepository(
 
       git("checkout", "main");
       fs.writeFileSync(path.join(repository, "notes.txt"), "base\nmain\n");
+      fs.writeFileSync(path.join(repository, "guia.md"), "# Guía revisada\n");
       git("commit", "-am", "main change to notes");
 
       // The merge conflicts on notes.txt by design; resolving it is the point.

@@ -1,6 +1,7 @@
 {
   "backHint": "Leave (Esc)",
   "back": "Back to graph",
+  "backToFile": "Back to file",
   "change": {
     "added": "Added",
     "modified": "Modified",

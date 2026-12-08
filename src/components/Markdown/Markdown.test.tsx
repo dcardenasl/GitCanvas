@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
 import { performance } from "node:perf_hooks";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { runHighlightJob } from "../DiffViewer/highlightJob";
+import { syntaxHighlighter } from "../DiffViewer/highlighter";
 import { SafeMarkdown } from "./index";
 import { isMarkdownPath } from "./isMarkdownPath";
 
@@ -15,10 +17,48 @@ vi.mock("../../lib/ipc", () => ({ openExternalUrl }));
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
   openExternalUrl.mockReset().mockResolvedValue(undefined);
 });
 
 describe("SafeMarkdown", () => {
+  it("highlights a supported file fence with the shared tokens and preserves its text", async () => {
+    const highlight = vi
+      .spyOn(syntaxHighlighter, "highlight")
+      .mockImplementation((job) => Promise.resolve(runHighlightJob(job)));
+    const source = 'const branch = "main";\n\nconsole.log(branch);\n';
+    const markdown = [
+      "`const inline = 1;`",
+      "```JS\n" + source + "```",
+      "```unsupported\n" + source + "```",
+      "```\n" + source + "```",
+    ].join("\n\n");
+    const { container, rerender } = render(
+      <SafeMarkdown markdown={markdown} policy="file" />,
+    );
+
+    await waitFor(() => {
+      expect(
+        container.querySelector("pre code .syntax-token--keyword")?.textContent,
+      ).toBe("const");
+    });
+    expect(
+      Array.from(
+        container.querySelectorAll("pre code"),
+        (code) => code.textContent,
+      ),
+    ).toEqual([source, source, source]);
+    expect(highlight).toHaveBeenCalledTimes(1);
+    expect(highlight).toHaveBeenCalledWith(
+      expect.objectContaining({ language: "javascript", mode: "source" }),
+      expect.any(AbortSignal),
+    );
+
+    rerender(<SafeMarkdown markdown={markdown} policy="release-github" />);
+    expect(container.querySelector(".syntax-token--keyword")).toBeNull();
+    expect(highlight).toHaveBeenCalledTimes(1);
+  });
+
   it("renders GFM tables, task lists, strike-through and autolinks", () => {
     const { container } = render(
       <SafeMarkdown
@@ -28,7 +68,9 @@ describe("SafeMarkdown", () => {
         policy="file"
       />,
     );
-    expect(container.querySelector("table")).not.toBeNull();
+    const table = screen.getByRole("table");
+    expect(table.parentElement?.tabIndex).toBe(0);
+    expect(screen.getByRole("columnheader", { name: "A" })).toBeTruthy();
     expect(container.querySelector('input[type="checkbox"]')).not.toBeNull();
     expect(container.querySelector("del")?.textContent).toBe("old");
     expect(

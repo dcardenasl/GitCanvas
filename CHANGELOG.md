@@ -10,11 +10,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **GitLab release details** — show release metadata and assets according to each provider's capabilities, with contextual access recovery and external asset links.
-- **Markdown preview in diffs and stashes** — preview `.md` and `.markdown` files in local diffs and in the previous and saved sides of stashes, with Render and Code modes.
+- **Markdown preview** — render `.md` and `.markdown` files directly from the file toolbar in commits, file history, local changes, and stashes, with syntax highlighting for supported fenced code blocks.
 - **Local file comparisons** — read the previous text version of staged and unstaged changes, including typed outcomes for unavailable content.
 
 ### Fixed
 
+- **File viewer toolbar** — keep view controls in the same order and fit the available pane width across commits, history, local changes, and stashes.
 - **Local changes** — refresh staged and unstaged diffs from backgrounded windows when Git changes externally.
 - **Typed omission notices** — binary, conflicted, intent-to-add and no-previous files show a specific notice instead of stale or unrelated text, and large files keep their expansion control.
 - **Release detail focus** — restore keyboard focus after closing a release detail even when WebKit suspends animation frames.

@@ -6,6 +6,8 @@ import { useTranslation } from "react-i18next";
 
 import { openExternalUrl } from "../../lib/ipc";
 import { resolveMarkdownLink } from "../TagsReleasesPanel/markdownLinks";
+import { MarkdownFence } from "./MarkdownFence";
+import { markHighlightableFences } from "./markHighlightableFences";
 
 /** Determines which Markdown destinations may become external-link buttons. */
 export type MarkdownLinkPolicy = "release-github" | "release-gitlab" | "file";
@@ -291,6 +293,30 @@ export function SafeMarkdown({
   const { t } = useTranslation("releases");
   const clamped = clampPathologicalLines(markdown);
   const components: Components = {
+    ...(policy === "file"
+      ? {
+          code: MarkdownFence,
+          table: ({ children }) => (
+            <div
+              className="markdown-table"
+              tabIndex={0}
+              onKeyDown={(event) => {
+                const table = event.currentTarget;
+                if (
+                  event.target !== table ||
+                  (event.key !== "ArrowLeft" && event.key !== "ArrowRight") ||
+                  table.scrollWidth <= table.clientWidth
+                )
+                  return;
+                event.preventDefault();
+                table.scrollBy(event.key === "ArrowLeft" ? -40 : 40, 0);
+              }}
+            >
+              <table>{children}</table>
+            </div>
+          ),
+        }
+      : {}),
     a: ({ href, children }) => (
       <MarkdownLink
         href={href}
@@ -317,6 +343,7 @@ export function SafeMarkdown({
           htmlNoticePlugin(t("htmlNotShown")),
           boundedNestingPlugin(t("nestingLimited"), clamped.limited),
         ]}
+        rehypePlugins={policy === "file" ? [markHighlightableFences] : []}
         urlTransform={transformUrl}
         components={components}
       >

@@ -278,11 +278,33 @@ describe("file history view", () => {
     );
     openHistory();
     renderView(graph(["b"]));
+    await screen.findByRole("button", { name: "Mostrar en el gráfico" });
 
     await userEvent.click(
       await screen.findByRole("button", { name: "Volver al gráfico" }),
     );
     expect(activeNavigation().fileHistory).toBeNull();
+  });
+
+  it("keeps the return action in the file header even when history has no rows", async () => {
+    getFileHistory.mockResolvedValue(fileHistoryPage([], null));
+    const selection = {
+      kind: "commit" as const,
+      commitId: START,
+      filePath: "src/app.ts",
+    };
+    patchNavigation({ selection });
+    openHistory();
+    const { container } = renderView(graph([]));
+
+    const back = await screen.findByRole("button", {
+      name: "Volver al archivo",
+    });
+    expect(back.closest(".file-diff__head")).not.toBeNull();
+    expect(container.querySelector(".file-history header button")).toBeNull();
+    await userEvent.click(back);
+    expect(activeNavigation().fileHistory).toBeNull();
+    expect(activeNavigation().selection).toEqual(selection);
   });
 
   it("offers a refresh when HEAD moved, and restarts from the new HEAD", async () => {

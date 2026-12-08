@@ -1,6 +1,7 @@
 {
   "backHint": "Salir (Esc)",
   "back": "Volver al gráfico",
+  "backToFile": "Volver al archivo",
   "change": {
     "added": "Añadido",
     "modified": "Modificado",

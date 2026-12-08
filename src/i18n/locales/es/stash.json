@@ -40,11 +40,6 @@
   "filesCount": "{{count}} archivos",
   "readFailed": "No se pudo leer este estado guardado.",
   "hardLimit": "Este archivo supera el tamaño máximo de previsualización.",
-  "previewFormatLabel": "Formato de vista previa Markdown",
-  "previewRender": "Render",
-  "previewCode": "Código",
-  "previewRegion": "Vista previa de {{path}} ({{side}})",
-  "previewLimit": "El archivo supera el límite de renderizado. Usa Código para ver su fuente.",
   "sourcePath": "Ruta guardada: {{path}}",
   "graph": {
     "title": "Stashes basados en este commit",

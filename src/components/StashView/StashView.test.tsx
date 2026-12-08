@@ -270,7 +270,7 @@ describe("stash inventory and saved readers", () => {
   });
 
   it.each(["README.MD", "guide.MARKDOWN"])(
-    "vista_previa_markdown_en_stash_por_lado (%s)",
+    "uses the stash toolbar for Markdown and keeps exact source versions (%s)",
     async (path) => {
       navigationActionsFor(root).openStash(stashEntry());
       const file = stashFile({ file: { ...stashFile().file, path } });
@@ -302,50 +302,11 @@ describe("stash inventory and saved readers", () => {
         await screen.findByRole("button", { name: new RegExp(path) }),
       );
       await userEvent.click(
-        screen.getByRole("button", { name: "Versión anterior" }),
+        screen.getByRole("button", { name: "Vista previa" }),
       );
-      expect(
-        await screen.findByRole("heading", { name: "Previous exact" }),
-      ).toBeTruthy();
-      expect(
-        screen.getByRole("group", { name: "Formato de vista previa Markdown" }),
-      ).toBeTruthy();
-      expect(
-        screen.getByRole("region", {
-          name: "Vista previa de notes.txt (Versión anterior)",
-        }),
-      ).toBeTruthy();
-      expect(ipc.getStashFileContent).toHaveBeenLastCalledWith(
-        root,
-        expect.objectContaining({
-          side: "previous",
-          file: {
-            stash_id: stashEntry().stash_id,
-            mode: "all",
-            file_key: file.key,
-          },
-          expand: false,
-        }),
-      );
-      expect(ipc.getStashFileContent).toHaveBeenCalledTimes(1);
-      expect(ipc.getWorktreeSnapshot).not.toHaveBeenCalled();
-      expect(ipc.getWorktreeFileDiff).not.toHaveBeenCalled();
-      await userEvent.click(screen.getByRole("button", { name: "Código" }));
-      expect(await screen.findByText("# Previous exact")).toBeTruthy();
-      await userEvent.click(
-        screen.getByRole("button", { name: "Versión guardada" }),
-      );
-      await userEvent.click(screen.getByRole("button", { name: "Render" }));
       expect(
         await screen.findByRole("heading", { name: "Saved exact" }),
       ).toBeTruthy();
-      expect(
-        screen.getByRole("region", {
-          name: "Vista previa de notes.txt (Versión guardada)",
-        }),
-      ).toBeTruthy();
-      await userEvent.click(screen.getByRole("button", { name: "Código" }));
-      expect(await screen.findByText("# Saved exact")).toBeTruthy();
       expect(ipc.getStashFileContent).toHaveBeenLastCalledWith(
         root,
         expect.objectContaining({
@@ -358,38 +319,47 @@ describe("stash inventory and saved readers", () => {
           expand: false,
         }),
       );
+      for (const name of ["Render", "Código"]) {
+        expect(screen.queryByRole("button", { name })).toBeNull();
+      }
+      await userEvent.click(
+        screen.getByRole("button", { name: "Versión guardada" }),
+      );
+      expect(await screen.findByText("# Saved exact")).toBeTruthy();
+      expect(screen.queryByRole("heading", { name: "Saved exact" })).toBeNull();
+      await userEvent.click(
+        screen.getByRole("button", { name: "Versión anterior" }),
+      );
+      expect(await screen.findByText("# Previous exact")).toBeTruthy();
+      expect(ipc.getStashFileContent).toHaveBeenLastCalledWith(
+        root,
+        expect.objectContaining({ side: "previous" }),
+      );
       expect(ipc.getStashFileContent).toHaveBeenCalledTimes(2);
       expect(ipc.getWorktreeSnapshot).not.toHaveBeenCalled();
       expect(ipc.getWorktreeFileDiff).not.toHaveBeenCalled();
     },
   );
 
-  it("stash_lado_seleccionado_sin_worktree_vivo", async () => {
+  it("previews the previous stash version when the saved side was deleted", async () => {
     navigationActionsFor(root).openStash(stashEntry());
-    const markdownFile = stashFile({
-      file: { ...stashFile().file, path: "notes.markdown" },
+    const file = stashFile({
+      file: { ...stashFile().file, path: "notes.markdown", change: "Deleted" },
+      saved: null,
     });
-    ipc.getStashFiles.mockResolvedValue(
-      stashFilesPage({ files: [markdownFile] }),
-    );
+    ipc.getStashFiles.mockResolvedValue(stashFilesPage({ files: [file] }));
     ipc.getStashFileContent.mockImplementation((_root, request) =>
       Promise.resolve({
         inspection: stashFilesPage().inspection,
         file_key: request.file.file_key,
         side: request.side,
-        version:
-          request.side === "previous"
-            ? markdownFile.previous
-            : markdownFile.saved,
+        version: file.previous,
         outcome: {
           kind: "available",
           content: {
             path: "notes.markdown",
-            text:
-              request.side === "previous"
-                ? "# saved base only"
-                : "# saved stash only",
-            bytes: "16",
+            text: "# saved base only",
+            bytes: "17",
             lines: 1,
             omitted: null,
           },
@@ -401,35 +371,14 @@ describe("stash inventory and saved readers", () => {
     await userEvent.click(
       await screen.findByRole("button", { name: /notes.markdown/ }),
     );
-
-    await userEvent.click(
-      screen.getByRole("button", { name: "Versión anterior" }),
-    );
+    await userEvent.click(screen.getByRole("button", { name: "Vista previa" }));
     expect(
       await screen.findByRole("heading", { name: "saved base only" }),
     ).toBeTruthy();
-    expect(ipc.getStashFileContent.mock.calls.at(-1)?.[1].side).toBe(
-      "previous",
+    expect(ipc.getStashFileContent).toHaveBeenLastCalledWith(
+      root,
+      expect.objectContaining({ side: "previous" }),
     );
-    await userEvent.click(screen.getByRole("button", { name: "Código" }));
-    expect(await screen.findByText("# saved base only")).toBeTruthy();
-    await userEvent.click(screen.getByRole("button", { name: "Render" }));
-    expect(
-      await screen.findByRole("heading", { name: "saved base only" }),
-    ).toBeTruthy();
-    await userEvent.click(
-      screen.getByRole("button", { name: "Versión guardada" }),
-    );
-    expect(
-      await screen.findByRole("heading", { name: "saved stash only" }),
-    ).toBeTruthy();
-    expect(ipc.getStashFileContent.mock.calls.at(-1)?.[1].side).toBe("saved");
-    await userEvent.click(screen.getByRole("button", { name: "Código" }));
-    expect(await screen.findByText("# saved stash only")).toBeTruthy();
-    await userEvent.click(screen.getByRole("button", { name: "Render" }));
-    expect(
-      await screen.findByRole("heading", { name: "saved stash only" }),
-    ).toBeTruthy();
     expect(ipc.getWorktreeSnapshot).not.toHaveBeenCalled();
     expect(ipc.getWorktreeFileDiff).not.toHaveBeenCalled();
   });
@@ -497,14 +446,14 @@ describe("stash inventory and saved readers", () => {
         await screen.findByRole("button", { name: /guide.md/ }),
       );
       await userEvent.click(
-        screen.getByRole("button", { name: "Versión guardada" }),
+        screen.getByRole("button", { name: "Vista previa" }),
       );
       expect(
         await screen.findByRole("heading", { name: "residual content" }),
       ).toBeTruthy();
       await userEvent.click(screen.getByRole("button", { name: /README.md/ }));
       await userEvent.click(
-        screen.getByRole("button", { name: "Versión guardada" }),
+        screen.getByRole("button", { name: "Vista previa" }),
       );
       expect(await screen.findByText(notice)).toBeTruthy();
       expect(
@@ -552,14 +501,16 @@ describe("stash inventory and saved readers", () => {
     await userEvent.click(
       await screen.findByRole("button", { name: /README.md/ }),
     );
+    await userEvent.click(screen.getByRole("button", { name: "Vista previa" }));
+    expect(
+      await screen.findByText(/límite de la vista previa Markdown/),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: "Ver archivo completo" }),
+    ).toBeNull();
     await userEvent.click(
       screen.getByRole("button", { name: "Versión guardada" }),
     );
-    expect(
-      await screen.findByText(
-        "El archivo supera el límite de renderizado. Usa Código para ver su fuente.",
-      ),
-    ).toBeTruthy();
     expect(
       await screen.findByText(/retenido para no bloquear la vista/i),
     ).toBeTruthy();
@@ -647,6 +598,23 @@ describe("stash inventory and saved readers", () => {
       root,
       expect.objectContaining({ version: "saved" }),
     );
+    const showImage = screen.getByRole("button", { name: "Imagen" });
+    const showChanges = screen.getByRole("button", { name: "Cambios" });
+    expect(showImage.getAttribute("aria-pressed")).toBe("true");
+    expect(showChanges.getAttribute("aria-pressed")).toBe("false");
+    await userEvent.click(showChanges);
+    expect(showChanges.getAttribute("aria-pressed")).toBe("true");
+    expect(
+      screen.queryByRole("region", {
+        name: "Vista previa de imagen de logo.png",
+      }),
+    ).toBeNull();
+    await userEvent.click(showImage);
+    expect(
+      await screen.findByRole("region", {
+        name: "Vista previa de imagen de logo.png",
+      }),
+    ).toBeTruthy();
   });
 
   it("does not select another file when a comparison excludes the selected path", async () => {

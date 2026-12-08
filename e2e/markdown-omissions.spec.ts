@@ -105,10 +105,6 @@ describe("markdown typed omissions", () => {
       await expect(
         browser.$(".file-diff [aria-label^='Vista previa de']"),
       ).not.toExist();
-      const render = await browser.$(
-        "//*[@class='file-diff']//*[@aria-label='Formato de vista previa Markdown']//button[normalize-space()='Render']",
-      );
-      if (await render.isExisting()) await expect(render).toBeDisabled();
     };
     // Each open waits for the header to name the requested file, so a click that
     // leaves the previous file open cannot make the next assertion pass.
@@ -118,34 +114,23 @@ describe("markdown typed omissions", () => {
         { timeout: 20_000, timeoutMsg: `file ${name} did not open` },
       );
     };
-    // Reads the Render/Código controls of the open file; null when absent.
-    const previewControls = () =>
-      browser.execute(() => {
-        const group = document.querySelector(
-          '[aria-label="Formato de vista previa Markdown"]',
-        );
-        const buttons = [...(group?.querySelectorAll("button") ?? [])];
-        const find = (label: string) =>
-          buttons.find((button) => button.textContent?.trim() === label);
-        return {
-          codePressed: find("Código")?.getAttribute("aria-pressed") ?? null,
-          renderDisabled: find("Render")?.disabled ?? null,
-        };
-      });
-    // Local large file: after the whole-file expansion, Code stays pressed and
-    // Render is blocked (MV20R-D03).
-    const expectCodeWithRenderDisabled = async () => {
-      expect(await previewControls()).toEqual({
-        codePressed: "true",
-        renderDisabled: true,
-      });
+    const toolbarButton = (label: string) =>
+      browser.$(
+        `//div[contains(@class, 'file-diff__controls')]//button[normalize-space()="${label}"]`,
+      );
+    const openMode = async (label: string) => {
+      const button = await toolbarButton(label);
+      await button.waitForDisplayed();
+      await button.click();
+      await expect(button).toHaveAttribute("aria-pressed", "true");
     };
-    // Stash TooLarge: the diff marks the file omitted, so no format control is
-    // offered (MV20R-D05); a control that does exist must be blocked.
-    const expectStashRenderBlocked = async () => {
-      const controls = await previewControls();
-      expect(controls.codePressed).toBeNull();
-      expect(controls.renderDisabled).not.toBe(false);
+    const render = () => browser.$(".file-diff .markdown-preview");
+    const code = () => browser.$(".file-diff .diff-line");
+    const expectSingleToolbar = async () => {
+      await expect(browser.$(".file-diff__body .segmented")).not.toExist();
+      for (const label of ["Render", "Código", "Anterior", "Guardada"]) {
+        await expect(await toolbarButton(label)).not.toExist();
+      }
     };
     const localFile = async (
       group: "Preparados" | "Sin preparar",
@@ -158,53 +143,29 @@ describe("markdown typed omissions", () => {
       ).click();
       await expectOpenFile(name);
     };
-    const localSide = async (side: "Anterior" | "Guardada") => {
-      await (
-        await browser.$(
-          `//*[@class='file-diff']//*[@aria-label='Lado de vista previa Markdown']//button[normalize-space()='${side}']`,
-        )
-      ).click();
-      await browser.waitUntil(
-        async () =>
-          browser.execute((wanted) => {
-            const group = document.querySelector(
-              '[aria-label="Lado de vista previa Markdown"]',
-            );
-            return [...(group?.querySelectorAll("button") ?? [])].some(
-              (button) =>
-                button.textContent?.trim() === wanted &&
-                button.getAttribute("aria-pressed") === "true",
-            );
-          }, side),
-        { timeout: 20_000 },
-      );
-    };
-
     await localFile("Preparados", "nul.md");
     await omitted(/binari|binary/i);
     await localFile("Preparados", "staged.md");
-    await localSide("Guardada");
-    await omitted(/binari|binary/i);
-    await localSide("Anterior");
-    await expect(browser.$(".file-diff .markdown-preview")).toBeDisplayed();
-    await localSide("Guardada");
     await omitted(/binari|binary/i);
     await localFile("Sin preparar", "unstaged.md");
-    await localSide("Guardada");
     await omitted(/binari|binary/i);
     await localFile("Preparados", "conflict.md");
     await omitted(/conflicto|conflict/i);
-    await localSide("Guardada");
-    await omitted(/conflicto|conflict/i);
     await localFile("Sin preparar", "intent.md");
-    await localSide("Anterior");
-    // The index side of an intent-to-add entry is typed IntentToAdd (worktree.rs).
-    await omitted(/intent|marcado para añadir/i);
-    await localFile("Preparados", "lados.markdown");
-    await localSide("Anterior");
-    await omitted(/binari|binary/i);
-    await localSide("Guardada");
-    await expect(browser.$(".file-diff .markdown-preview")).toBeDisplayed();
+    await expect(await render()).toHaveText("intent to add content");
+    await localFile("Preparados", "guia.md");
+    await expect(await render()).toBeDisplayed();
+    await expectSingleToolbar();
+
+    await openMode("Archivo completo");
+    await expect(await code()).toBeDisplayed();
+    await expect(await render()).not.toExist();
+    await openMode("Vista previa");
+    await expect(await render()).toBeDisplayed();
+    await expect(await code()).not.toExist();
+    await expect(
+      browser.$(".file-diff .markdown-preview .syntax-token--keyword"),
+    ).toHaveText("const");
     await browser.setWindowSize(940, 600);
     const preferences = await browser.$(".preferences-menu__toggle");
     const setAppearance = async (
@@ -226,17 +187,14 @@ describe("markdown typed omissions", () => {
       await preferences.click();
     };
     const markdownRegion = await browser.$(
-      '[role="region"][aria-label*="lados.markdown"]',
+      '[role="region"][aria-label*="guia.md"]',
     );
-    const renderButton = await browser.$(
-      '//*[@aria-label="Formato de vista previa Markdown"]//button[normalize-space()="Render"]',
-    );
-    await browser.waitUntil(
-      async () => (await renderButton.getAttribute("aria-pressed")) === "true",
-      { timeout: 20_000, timeoutMsg: "Render button lacks its pressed state" },
+    await expect(await toolbarButton("Vista previa")).toHaveAttribute(
+      "aria-pressed",
+      "true",
     );
     expect(await markdownRegion.getAttribute("aria-label")).toContain(
-      "lados.markdown",
+      "guia.md",
     );
     await browser.waitUntil(
       async () =>
@@ -264,23 +222,107 @@ describe("markdown typed omissions", () => {
       );
     }
     await setAppearance("es", "light");
-    await localFile("Sin preparar", "lados.markdown");
-    await localSide("Anterior");
-    await expect(browser.$(".file-diff .markdown-preview")).toBeDisplayed();
-    await localSide("Guardada");
+    const toolbarGeometry = () =>
+      browser.execute(() => {
+        const header = document.querySelector<HTMLElement>(".file-diff__head");
+        const title = header?.querySelector<HTMLElement>(".file-diff__path");
+        const identity = header?.querySelector(".file-diff__identity");
+        const controls = header?.querySelector(".file-diff__controls");
+        if (!header || !title || !identity || !controls)
+          throw new Error("File header missing");
+        const bounds = header.getBoundingClientRect();
+        const buttons = [...header.querySelectorAll("button")].map((button) =>
+          button.getBoundingClientRect(),
+        );
+        const originalTitle = title.textContent;
+        title.textContent =
+          "documentation/".repeat(12) + "getting-started.markdown";
+        const longTitleStaysContained =
+          title.scrollWidth > title.clientWidth &&
+          header.scrollWidth <= header.clientWidth;
+        title.textContent = originalTitle;
+        const active = [
+          ...controls.querySelectorAll(
+            '[role="group"] button[aria-pressed="true"]',
+          ),
+        ];
+        return {
+          width: document.documentElement.clientWidth,
+          viewportHeight: document.documentElement.clientHeight,
+          headerWidth: header.clientWidth,
+          buttonsStayContained: buttons.every(
+            (rect) =>
+              rect.left >= bounds.left - 1 &&
+              rect.right <= bounds.right + 1 &&
+              rect.top >= bounds.top - 1 &&
+              rect.bottom <= bounds.bottom + 1,
+          ),
+          compactTargets: buttons.every(
+            (rect) => rect.height >= 24 && rect.width >= 24,
+          ),
+          longTitleStaysContained,
+          activeCount: active.length,
+          modePositions: [
+            ...controls.querySelectorAll('[role="group"] button'),
+          ].map((button) => {
+            const rect = button.getBoundingClientRect();
+            return [Math.round(rect.left), Math.round(rect.top)];
+          }),
+          singleRow:
+            controls.getBoundingClientRect().top <
+            identity.getBoundingClientRect().bottom,
+        };
+      });
+
+    for (const [width, height] of [
+      [940, 600],
+      [1280, 800],
+      [1440, 900],
+    ] as const) {
+      await browser.setWindowSize(width, height);
+      const previewLayout = await toolbarGeometry();
+      expect(previewLayout.width).toBe(width);
+      expect(previewLayout.viewportHeight).toBeGreaterThan(height - 80);
+      expect(previewLayout.viewportHeight).toBeLessThanOrEqual(height);
+      expect(previewLayout.buttonsStayContained).toBe(true);
+      expect(previewLayout.compactTargets).toBe(true);
+      expect(previewLayout.longTitleStaysContained).toBe(true);
+      expect(previewLayout.activeCount).toBe(1);
+      expect(previewLayout.singleRow).toBe(previewLayout.headerWidth >= 900);
+
+      await openMode("Archivo completo");
+      await expect(await code()).toBeDisplayed();
+      const sourceLayout = await toolbarGeometry();
+      expect(sourceLayout.activeCount).toBe(1);
+      expect(sourceLayout.buttonsStayContained).toBe(true);
+      expect(sourceLayout.modePositions).toEqual(previewLayout.modePositions);
+      await openMode("Vista previa");
+      await expect(await render()).toBeDisplayed();
+      expect(
+        await browser.execute(() => {
+          const preview = document.querySelector(".markdown-preview");
+          return preview === null ? null : getComputedStyle(preview).fontSize;
+        }),
+      ).toBe("13px");
+      await browser.saveScreenshot(
+        path.join(os.tmpdir(), `gitcanvas-file-toolbar-${width}.png`),
+      );
+    }
+    await browser.setWindowSize(940, 600);
+    await localFile("Sin preparar", "guia.md");
     await omitted(/binari|binary/i);
     await localFile("Sin preparar", "large.md");
-    await expect(browser.$(".file-diff .diff-viewer__notice")).toBeDisplayed();
-    await (
-      await browser.$(
-        "//*[@class='file-diff']//button[normalize-space()='Ver archivo completo']",
-      )
-    ).click();
-    await browser.waitUntil(
-      async () => (await browser.$(".file-diff .diff-line")).isDisplayed(),
-      { timeout: 20_000 },
+    await expect(browser.$(".file-diff .diff-viewer__notice")).toHaveText(
+      expect.stringContaining("límite de la vista previa Markdown"),
     );
-    await expectCodeWithRenderDisabled();
+    await openMode("Archivo completo");
+    await (
+      await browser.$(".file-diff__body .diff-viewer__notice button")
+    ).click();
+    await expect(await code()).toBeDisplayed();
+    await openMode("Vista previa");
+    await expect(await code()).not.toExist();
+    await expect(await render()).not.toExist();
 
     await (await browser.$("[data-stash-row]")).click();
     const stashFile = async (name: string) => {
@@ -291,13 +333,6 @@ describe("markdown typed omissions", () => {
       ).click();
       await expectOpenFile(name);
     };
-    const stashSide = async (side: "Versión anterior" | "Versión guardada") => {
-      await (
-        await browser.$(
-          `//*[@class='file-diff']//*[@aria-label='Vista de lectura']//button[normalize-space()='${side}']`,
-        )
-      ).click();
-    };
     // The live, uncommitted text must never surface in any stash view.
     const expectNoLiveWorktreeText = async () => {
       expect(await browser.$(".file-diff").getText()).not.toContain(
@@ -305,35 +340,39 @@ describe("markdown typed omissions", () => {
       );
     };
     await stashFile("stash.md");
-    await stashSide("Versión guardada");
+    await openMode("Vista previa");
     await omitted(/binari|binary/i);
     await expectNoLiveWorktreeText();
-    await stashSide("Versión anterior");
-    await expect(browser.$(".file-diff .markdown-preview")).toBeDisplayed();
+    await openMode("Versión anterior");
+    await expect(await code()).toBeDisplayed();
+    await expect(await render()).not.toExist();
     await expectNoLiveWorktreeText();
-    await stashSide("Versión guardada");
+    await openMode("Versión guardada");
     await omitted(/binari|binary/i);
     await stashFile("stash-previous.markdown");
-    await stashSide("Versión anterior");
+    await openMode("Versión anterior");
     await omitted(/binari|binary/i);
-    await stashSide("Versión guardada");
-    await expect(browser.$(".file-diff .markdown-preview")).toBeDisplayed();
+    await openMode("Vista previa");
+    await expect(await render()).toBeDisplayed();
+    await expectSingleToolbar();
+    expect((await toolbarGeometry()).buttonsStayContained).toBe(true);
+    await openMode("Versión guardada");
+    await expect(await code()).toBeDisplayed();
+    await expect(await render()).not.toExist();
     await stashFile("stash-nul.md");
-    await stashSide("Versión guardada");
+    await openMode("Vista previa");
     await omitted(/binari|binary/i);
     await stashFile("stash-large.md");
-    await stashSide("Versión guardada");
-    await expect(browser.$(".file-diff .diff-viewer__notice")).toBeDisplayed();
-    await (
-      await browser.$(
-        "//*[@class='file-diff']//button[normalize-space()='Ver archivo completo']",
-      )
-    ).click();
-    await browser.waitUntil(
-      async () => (await browser.$(".file-diff .diff-line")).isDisplayed(),
-      { timeout: 20_000 },
+    await openMode("Vista previa");
+    await expect(browser.$(".file-diff__body")).toHaveText(
+      expect.stringContaining("límite de la vista previa Markdown"),
     );
-    await expectStashRenderBlocked();
+    await openMode("Versión guardada");
+    await (
+      await browser.$(".file-diff__body .diff-viewer__notice button")
+    ).click();
+    await expect(await code()).toBeDisplayed();
+    await expect(await render()).not.toExist();
     await expectNoLiveWorktreeText();
   });
 });

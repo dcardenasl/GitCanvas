@@ -154,4 +154,104 @@ describe("file history", () => {
       );
     }
   });
+
+  it("keeps the same control order when entering the history of a Markdown file", async () => {
+    const toolbar = ".file-diff__head";
+    const button = (label: string) =>
+      `//header[contains(@class, 'file-diff__head')]//button[normalize-space()="${label}"]`;
+    const labels = () =>
+      browser.execute((selector) => {
+        const header = document.querySelector(selector);
+        if (header === null) throw new Error("File toolbar is missing");
+        const bounds = header.getBoundingClientRect();
+        const controls = [...header.querySelectorAll("button")];
+        return {
+          names: controls.map((control) => control.textContent?.trim()),
+          fits: controls.every((control) => {
+            const rect = control.getBoundingClientRect();
+            return (
+              rect.left >= bounds.left - 1 && rect.right <= bounds.right + 1
+            );
+          }),
+        };
+      }, toolbar);
+
+    await browser.setWindowSize(940, 600);
+    await clickAndConfirm(
+      '//*[@role="row"][contains(., "main change to notes")]',
+      async () => {
+        await browser
+          .$(
+            '//*[@aria-label="Detalle del commit"]//button[contains(@class, "file-row")][contains(., "guia.md")]',
+          )
+          .waitForDisplayed();
+      },
+    );
+    await clickAndConfirm(
+      '//*[@aria-label="Detalle del commit"]//button[contains(@class, "file-row")][contains(., "guia.md")]',
+      async () =>
+        await expect(browser.$(".markdown-preview h1")).toHaveText(
+          "Guía revisada",
+        ),
+    );
+    const reading = ["Cambios", "Vista previa", "Archivo completo"];
+    expect(await labels()).toEqual({
+      names: ["Volver al gráfico", ...reading, "Historial"],
+      fits: true,
+    });
+
+    await clickAndConfirm(button("Historial"), async () => {
+      await expect(browser.$(button("Volver al archivo"))).toBeDisplayed();
+      await expect(browser.$(".markdown-preview h1")).toHaveText(
+        "Guía revisada",
+      );
+    });
+    expect(await labels()).toEqual({
+      names: ["Volver al archivo", ...reading, "Mostrar en el gráfico"],
+      fits: true,
+    });
+    expect(
+      await browser
+        .$(`${VIEW}//button[starts-with(normalize-space(), "Volver")]`)
+        .isExisting(),
+    ).toBe(false);
+
+    await clickAndConfirm(button("Archivo completo"), async () => {
+      await expect(browser.$(button("Archivo completo"))).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      );
+    });
+    await clickAndConfirm(
+      `${VIEW}//button[contains(., "base commit")]`,
+      async () => {
+        await expect(browser.$(".diff-line__text")).toHaveText(
+          "# Guía inicial",
+        );
+      },
+    );
+    for (const [width, height] of [
+      [940, 600],
+      [1440, 900],
+    ] as const) {
+      await browser.setWindowSize(width, height);
+      expect(await labels()).toEqual({
+        names: [
+          "Volver al archivo",
+          ...reading,
+          "Ajustar líneas",
+          "Mostrar en el gráfico",
+        ],
+        fits: true,
+      });
+      await browser.saveScreenshot(
+        path.join(os.tmpdir(), `gitcanvas-history-controls-${width}.png`),
+      );
+    }
+
+    await clickAndConfirm(button("Volver al archivo"), async () => {
+      await browser.$(VIEW).waitForExist({ reverse: true });
+      await expect(browser.$(".file-diff__path")).toHaveText("guia.md");
+    });
+  });
 });

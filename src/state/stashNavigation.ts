@@ -6,7 +6,8 @@ import type {
 import type { Transition } from "./navigation";
 
 /** Reading choices belong to one tab and never enter durable workspace records. */
-export type StashReading = "diff" | "previous" | "saved" | "image";
+export type StashReading =
+  "auto" | "diff" | "previous" | "saved" | "image" | "preview";
 /** One bounded saved-state overlay, independent of durable graph navigation. */
 export interface StashView {
   readonly entry: StashEntry;
@@ -36,7 +37,7 @@ export function openStash(entry: StashEntry): Transition {
             mode: "all",
             center: "graph",
             file: null,
-            reading: "diff",
+            reading: "auto",
             expanded: false,
             fileMode: "all",
             collapsedFolders: new Set(),
