@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -16,6 +16,7 @@ type AccountStatus = "loading" | "saved" | "missing" | "error";
 /** Provider-scoped keychain settings. Secrets remain in this transient form. */
 export function AccountsControl() {
   const { t } = useTranslation("shell");
+  const tokenId = useId();
   const [status, setStatus] = useState<Record<Provider, AccountStatus>>({
     github: "loading",
     gitlab: "loading",
@@ -100,9 +101,15 @@ export function AccountsControl() {
               {t(`accounts.status.${status[provider]}`)}
             </span>
           </div>
-          <label className="accounts-control__input-label">
+          <label
+            className="accounts-control__input-label"
+            htmlFor={`${tokenId}-${provider}`}
+          >
             {t("accounts.tokenLabel", { provider: t(`accounts.${provider}`) })}
+          </label>
+          <div className="accounts-control__editor">
             <input
+              id={`${tokenId}-${provider}`}
               type="password"
               autoComplete="off"
               value={tokens[provider]}
@@ -114,11 +121,9 @@ export function AccountsControl() {
                 }));
               }}
             />
-          </label>
-          <div className="accounts-control__actions">
             <button
               type="button"
-              className="button button--primary"
+              className="button"
               disabled={busy !== null || !tokens[provider].trim()}
               onClick={() => void save(provider)}
             >

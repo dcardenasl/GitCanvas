@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`PreferencesMenu`** — use compact token fields and consistent button styles for GitHub and GitLab accounts.
 - **File viewer toolbar** — keep view controls in the same order and fit the available pane width across commits, history, local changes, and stashes.
 - **Local changes** — refresh staged and unstaged diffs from backgrounded windows when Git changes externally.
 - **Typed omission notices** — binary, conflicted, intent-to-add and no-previous files show a specific notice instead of stale or unrelated text, and large files keep their expansion control.
