@@ -414,6 +414,9 @@ def check_tasks_registro(root: Path, cfg: dict, rep: Report) -> None:
     for n, linea in enumerate(lineas, 1):
         if FILA_R8.match(linea) and len(linea) > TASKS_MAX_FILA:
             sev("R8", f"{d['tasks']}:{n}: fila de {len(linea)} caracteres (límite {TASKS_MAX_FILA})")
+        # ADR 0025, enmienda 2026-12-03: la nota de cierre vive en docs/tareas/cierres-con-limite.md, nunca bajo la fila.
+        if linea.startswith("  Cierre con límite"):
+            rep.err("R8", f"{d['tasks']}:{n}: nota de cierre dentro de TASKS.md; va en docs/tareas/cierres-con-limite.md")
     if not con_registro:
         rep.warn("R8", "sin registro de estado: consistencia fila/registro pendiente de la migración (DCL-REG-5)")
         return
@@ -565,6 +568,13 @@ def release_check(root: Path, cfg: dict, tag: str, skip_git: bool = False) -> Re
     elif not m.group(1).strip():
         rep.err("RC2", f"CHANGELOG: la sección [{version}] está vacía")
     _release_check_base_version(root, version, rep)
+    # ADR 0025 (enmienda 2026-12-03): antes de publicar, TASKS.md cumple R8 (fila y registro coinciden, sin notas de
+    # cierre bajo la fila). Es la última barrera local que no depende de un commit concreto ni de CI.
+    if "doc_check" in cfg:
+        tareas = Report()
+        check_tasks_registro(root, cfg, tareas)
+        for mensaje in tareas.errors:  # solo los errores bloquean; los avisos (p. ej. registro pendiente) no
+            rep.err("RC6", mensaje)
     if not skip_git:
         try:
             r = subprocess.run(["git", "-C", str(root), "merge-base", "--is-ancestor", tag, "main"],
