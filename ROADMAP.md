@@ -41,7 +41,7 @@ alcance aquí y mantener TASKS.md como fuente de ejecución. Cada entrega debe q
 | v0.8 | Vista de imágenes | Publicada v0.8.0 | Mostrar como imagen los archivos binarios de imagen en todos los visores de archivos (commit, historial por archivo, stash y cambios locales): formatos comunes, SVG sin ejecutar scripts, comparación anterior/guardada, dimensiones y tamaño. Solo lectura, con los presupuestos existentes. Los demás binarios siguen reportándose sin renderizar. |
 | v0.9 | Contribuyentes y releases | Publicada v0.9.0 | Identidades con .mailmap, énfasis y navegación por autor; releases de GitHub en una lista compacta y su detalle central con notas y adjuntos, indicador del release estable más reciente, caché sin conexión, recuperación de acceso y descargas explícitas. Las etiquetas Git locales permanecen en Referencias. PR #24 fusionada el 2026-11-23; tag y GitHub Release v0.9.0 publicados. |
 | v0.10 | Múltiples proveedores y vista previa Markdown | Planificada | Excepción aprobada de dos capacidades (ver registro). (A) Separar Git local de capacidades del proveedor; GitLab.com como primera ampliación para repositorios ya abiertos; una cuenta GitHub y una GitLab con credenciales y cachés aislados; releases, tags y descarga de adjuntos de solo lectura donde el API lo soporte. (B) Vista previa Markdown (`.md`/`.markdown`) en commits, historial por archivo, cambios locales y stash, alternando código y render del lado elegido; sin HTML, imágenes ni recursos remotos; solo enlaces HTTPS absolutos con clic. Fuera: GitLab self-managed, varias cuentas, clonar/crear/conectar en GitLab, Bitbucket y Azure DevOps. Plan en [docs/plan](docs/plan/2026-11-29-v0.10-implementacion.md). |
-| v0.11 | Crear y conectar repositorios | Planificada | Inicializar repositorios locales; crear remotos en proveedores compatibles; elegir cuenta/organización, nombre y visibilidad; conectar proyectos existentes y ofrecer primer push explícito. |
+| v0.11 | Crear y conectar repositorios | Planificada | Inicializar repositorios locales sin commit; crear remotos solo en GitHub (cuenta u organización, nombre, privado por defecto); conectar proyectos existentes de cualquier proveedor solo si no tienen `origin`; primer push explícito de la rama actual. Plan en [docs/plan](docs/plan/2026-12-09-v0.11-implementacion.md) y ADR 0019. |
 | v0.12 | Escrituras locales seguras: stash y ramas | Planificada | Primero la base común de escrituras (exclusión por directorio Git común, recuperación, deshacer). Después, stash: guardar todos los cambios, aplicar, aplicar y quitar, descartar con deshacer. Luego crear, renombrar y eliminar ramas con protecciones; crear tags y gestionar remotos; fetch explícito y diferencias local/upstream. Ver [registro de alcance](#registro-de-cambios-de-alcance). |
 | v0.13 | Preparar archivos y crear commits | Planificada | Preparar/retirar archivos completos, título/descripción, borradores por proyecto, hooks y firma, recuperación de errores y actualización del gráfico. |
 
@@ -264,6 +264,20 @@ Sin versión ni implementación comprometida:
 - Preparación por líneas y amend: posteriores al flujo de commits por archivos.
 
 ## Registro de cambios de alcance
+
+### 2026-12-09 — v0.11: crear solo en GitHub, init sin commit, un solo token
+
+Pregunta: ¿qué entra en v0.11 y con qué límites, dado que los commits y la gestión de
+remotos pertenecen a v0.13 y v0.12?
+
+Decisión (David, entrevista del 2026-12-08 y 2026-12-09): **crear remotos solo en GitHub**,
+en la cuenta personal o en una organización, con el token classic que la app ya guarda y sin
+permisos nuevos; privado por defecto y remoto vacío. **Inicializar sin commit** y ofrecer el
+primer push solo cuando haya commits. **Conectar solo si no hay `origin`**; reemplazarlo es
+v0.12. La lista de organizaciones sale de `/user/repos` más entrada manual, porque
+`/user/orgs` exige `read:org`. La verificación real se hace a mano en la cuenta y en CITTVM.
+Plan en [docs/plan](docs/plan/2026-12-09-v0.11-implementacion.md) y
+[ADR 0019](docs/adr/0019-repository-creation-and-connection.md).
 
 ### 2026-11-29 — v0.10: GitLab.com y vista previa Markdown en una sola versión
 
