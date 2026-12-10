@@ -36,6 +36,7 @@ mod pagination;
 pub mod provider;
 pub mod refs;
 pub mod releases;
+pub mod repo_setup;
 pub mod repository;
 pub mod retry;
 pub mod stash;
