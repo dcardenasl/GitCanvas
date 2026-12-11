@@ -11,12 +11,14 @@ use std::{
     net::TcpListener,
     sync::mpsc,
     thread,
-    time::Duration,
 };
 
 use gitcanvas_core::{
     error::AppError,
-    github::{api::GitHubClient, create::RepositoryOwner},
+    github::{
+        api::GitHubClient,
+        create::{CreationOutcome, RepositoryOwner, RepositoryStatus},
+    },
 };
 
 /// A request as the server received it.
@@ -25,70 +27,106 @@ struct Request {
     body: String,
 }
 
-/// Replies to one request with a canned response and records what arrived.
-fn fake_github(status: u16, body: &'static str) -> (GitHubClient, mpsc::Receiver<Request>) {
+/// Answers requests with canned responses, in order, and records every one that
+/// arrives. Requests beyond the script get a 500, so an extra one is visible.
+fn fake_github(responses: &[(u16, &'static str)]) -> (GitHubClient, mpsc::Receiver<Request>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let base_url = format!("http://{}", listener.local_addr().unwrap());
     let (sender, requests) = mpsc::channel();
+    let responses = responses.to_vec();
 
     thread::spawn(move || {
-        let (mut stream, _) = listener.accept().unwrap();
-        let mut reader = BufReader::new(stream.try_clone().unwrap());
-        let mut head = String::new();
-        let mut length = 0;
-        loop {
-            let mut line = String::new();
-            if reader.read_line(&mut line).unwrap() == 0 || line == "\r\n" {
-                break;
-            }
-            if let Some((name, value)) = line.split_once(':') {
-                if name.eq_ignore_ascii_case("content-length") {
-                    length = value.trim().parse().unwrap();
+        let mut responses = responses.into_iter();
+        for stream in listener.incoming() {
+            let mut stream = stream.unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut head = String::new();
+            let mut length = 0;
+            loop {
+                let mut line = String::new();
+                if reader.read_line(&mut line).unwrap() == 0 || line == "\r\n" {
+                    break;
                 }
+                if let Some((name, value)) = line.split_once(':') {
+                    if name.eq_ignore_ascii_case("content-length") {
+                        length = value.trim().parse().unwrap();
+                    }
+                }
+                head.push_str(&line);
             }
-            head.push_str(&line);
-        }
-        let mut received = vec![0; length];
-        reader.read_exact(&mut received).unwrap();
-        sender
-            .send(Request {
+            let mut received = vec![0; length];
+            reader.read_exact(&mut received).unwrap();
+            // Recorded before replying: once the client returns, all are queued.
+            let recorded = sender.send(Request {
                 head,
                 body: String::from_utf8(received).unwrap(),
-            })
+            });
+            if recorded.is_err() {
+                break;
+            }
+            let (status, body) = responses.next().unwrap_or((500, ""));
+            write!(
+                stream,
+                "HTTP/1.1 {status} Canned\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",
+                body.len()
+            )
             .unwrap();
-        write!(
-            stream,
-            "HTTP/1.1 {status} Canned\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",
-            body.len()
-        )
-        .unwrap();
+        }
     });
 
     let client = GitHubClient::with_base_url("test-token".to_owned(), base_url).unwrap();
     (client, requests)
 }
 
-fn received(requests: &mpsc::Receiver<Request>) -> Request {
+/// The method and path of each request received so far.
+fn lines(requests: &[Request]) -> Vec<&str> {
     requests
-        .recv_timeout(Duration::from_secs(5))
-        .expect("the client should have made a request")
+        .iter()
+        .map(|request| {
+            let line = request.head.lines().next().unwrap();
+            line.strip_suffix(" HTTP/1.1").unwrap()
+        })
+        .collect()
 }
 
+const USER: (u16, &str) = (200, r#"{"login":"someone","name":null}"#);
+const MISSING: (u16, &str) = (404, "");
+const FOUND: (u16, &str) = (
+    200,
+    r#"{"full_name":"Someone/Demo","clone_url":"https://github.com/someone/demo.git"}"#,
+);
 const CREATED: &str = r#"{"name":"demo","full_name":"someone/demo","clone_url":"https://github.com/someone/demo.git"}"#;
+
+fn exists() -> CreationOutcome {
+    CreationOutcome::Exists {
+        clone_url: "https://github.com/someone/demo.git".to_owned(),
+    }
+}
+
+fn create(client: &GitHubClient) -> Result<CreationOutcome, AppError> {
+    client.create_repository(&RepositoryOwner::Account, "demo", true)
+}
 
 #[test]
 fn create_in_account_is_private_and_empty() {
-    let (client, requests) = fake_github(201, CREATED);
+    let (client, requests) = fake_github(&[USER, MISSING, (201, CREATED)]);
 
-    let created = client
-        .create_repository(&RepositoryOwner::Account, "demo", true)
-        .unwrap();
+    let CreationOutcome::Created {
+        repository: created,
+    } = create(&client).unwrap()
+    else {
+        panic!("the repository should have been created");
+    };
 
     assert_eq!(created.clone_url, "https://github.com/someone/demo.git");
     assert_eq!(created.full_name, "someone/demo");
     assert_eq!(created.name, "demo");
-    let request = received(&requests);
-    assert!(request.head.starts_with("POST /user/repos HTTP/1.1\r\n"));
+    let requests: Vec<_> = requests.try_iter().collect();
+    assert_eq!(
+        lines(&requests),
+        ["GET /user", "GET /repos/someone/demo", "POST /user/repos"]
+    );
+    let request = &requests[2];
     assert!(request
         .head
         .to_ascii_lowercase()
@@ -102,7 +140,7 @@ fn create_in_account_is_private_and_empty() {
 
 #[test]
 fn create_in_organization_uses_org_endpoint() {
-    let (client, requests) = fake_github(201, CREATED);
+    let (client, requests) = fake_github(&[MISSING, (201, CREATED)]);
 
     client
         .create_repository(
@@ -112,9 +150,101 @@ fn create_in_organization_uses_org_endpoint() {
         )
         .unwrap();
 
-    assert!(received(&requests)
-        .head
-        .starts_with("POST /orgs/CITTVM/repos HTTP/1.1\r\n"));
+    let requests: Vec<_> = requests.try_iter().collect();
+    assert_eq!(
+        lines(&requests),
+        ["GET /repos/CITTVM/demo", "POST /orgs/CITTVM/repos"]
+    );
+}
+
+#[test]
+fn existing_name_is_not_created_again() {
+    let (client, requests) = fake_github(&[USER, FOUND]);
+
+    assert_eq!(create(&client).unwrap(), exists());
+
+    let requests: Vec<_> = requests.try_iter().collect();
+    assert_eq!(lines(&requests), ["GET /user", "GET /repos/someone/demo"]);
+}
+
+#[test]
+fn redirected_old_name_is_free() {
+    let renamed =
+        r#"{"full_name":"someone/renamed","clone_url":"https://github.com/someone/renamed.git"}"#;
+    let (client, _requests) = fake_github(&[USER, (200, renamed)]);
+
+    let status = client
+        .repository_status(&RepositoryOwner::Account, "demo")
+        .unwrap();
+
+    assert_eq!(status, RepositoryStatus::Missing);
+}
+
+#[test]
+fn conflict_rechecks_once() {
+    let (client, requests) = fake_github(&[USER, MISSING, (422, ""), USER, FOUND]);
+
+    assert_eq!(create(&client).unwrap(), exists());
+
+    let requests: Vec<_> = requests.try_iter().collect();
+    assert_eq!(
+        lines(&requests),
+        [
+            "GET /user",
+            "GET /repos/someone/demo",
+            "POST /user/repos",
+            "GET /user",
+            "GET /repos/someone/demo",
+        ]
+    );
+
+    // Still free after the 422: the refusal is reported, with nothing resent.
+    let (client, requests) = fake_github(&[USER, MISSING, (422, ""), USER, MISSING]);
+
+    assert!(matches!(
+        create(&client).unwrap_err(),
+        AppError::InvalidInput(_)
+    ));
+    assert_eq!(requests.try_iter().count(), 5);
+}
+
+#[test]
+fn auth_errors_are_not_retried() {
+    for (status, expected) in [(401, "token is invalid"), (403, "lacks permission")] {
+        let (client, requests) = fake_github(&[USER, MISSING, (status, "")]);
+
+        let error = create(&client).unwrap_err();
+
+        assert!(
+            matches!(&error, AppError::Auth(message) if message.contains(expected)),
+            "{status}: {error:?}"
+        );
+        let requests: Vec<_> = requests.try_iter().collect();
+        assert_eq!(
+            lines(&requests),
+            ["GET /user", "GET /repos/someone/demo", "POST /user/repos"]
+        );
+    }
+
+    // Refused already at the lookup: reported the same way, with no POST.
+    let organization = RepositoryOwner::Organization("CITTVM".to_owned());
+    for (responses, expected) in [
+        ([(401, ""), (401, "")], "token is invalid"),
+        ([(403, ""), USER], "lacks permission"),
+    ] {
+        let (client, requests) = fake_github(&responses);
+
+        let error = client
+            .create_repository(&organization, "demo", true)
+            .unwrap_err();
+
+        assert!(
+            matches!(&error, AppError::Auth(message) if message.contains(expected)),
+            "{error:?}"
+        );
+        let requests: Vec<_> = requests.try_iter().collect();
+        assert_eq!(lines(&requests), ["GET /repos/CITTVM/demo", "GET /user"]);
+    }
 }
 
 #[test]
