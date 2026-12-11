@@ -17,7 +17,7 @@ use gitcanvas_core::{
     error::AppError,
     github::{
         api::GitHubClient,
-        create::{CreationOutcome, RepositoryOwner, RepositoryStatus},
+        create::{CreationOutcome, RepositoryOwner, RepositoryOwners, RepositoryStatus},
     },
 };
 
@@ -105,6 +105,40 @@ fn exists() -> CreationOutcome {
 
 fn create(client: &GitHubClient) -> Result<CreationOutcome, AppError> {
     client.create_repository(&RepositoryOwner::Account, "demo", true)
+}
+
+#[test]
+fn owners_come_from_account_and_repositories() {
+    // A full first page, so that the second one has to be asked for.
+    let full_page = vec![r#"{"owner":{"login":"zeta","type":"Organization"}}"#; 100].join(",");
+    let full_page: &'static str = format!("[{full_page}]").leak();
+    let last_page = r#"[
+        {"owner":{"login":"someone","type":"User"}},
+        {"owner":{"login":"a-colleague","type":"User"}},
+        {"owner":{"login":"CITTVM","type":"Organization"}},
+        {"owner":{"login":"zeta","type":"Organization"}}
+    ]"#;
+    let (client, requests) = fake_github(&[USER, (200, full_page), (200, last_page)]);
+
+    let owners = client.repository_owners().unwrap();
+
+    assert_eq!(
+        owners,
+        RepositoryOwners {
+            account: "someone".to_owned(),
+            organizations: vec!["CITTVM".to_owned(), "zeta".to_owned()],
+        }
+    );
+    // The exact list of requests also shows that `/user/orgs` is never asked.
+    let requests: Vec<_> = requests.try_iter().collect();
+    assert_eq!(
+        lines(&requests),
+        [
+            "GET /user",
+            "GET /user/repos?per_page=100&page=1&affiliation=owner,collaborator,organization_member",
+            "GET /user/repos?per_page=100&page=2&affiliation=owner,collaborator,organization_member",
+        ]
+    );
 }
 
 #[test]

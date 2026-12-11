@@ -7,6 +7,10 @@
 //! The name is looked up before creating and again if GitHub answers 422, so an
 //! existing repository is reported instead of duplicated. The creation request
 //! itself is never retried.
+//!
+//! The owners offered for creation are the token's account and the
+//! organizations that own a repository it can reach. `/user/orgs` is never
+//! asked, because it needs a scope the token is not required to have.
 
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -17,6 +21,12 @@ use crate::{error::AppError, github::api::GitHubClient};
 const MAX_NAME_LENGTH: usize = 100;
 /// Largest repository description read when looking a name up.
 const MAX_LOOKUP_BYTES: u64 = 1024 * 1024;
+/// Largest page of repositories read when collecting owners.
+const MAX_OWNERS_PAGE_BYTES: u64 = 8 * 1024 * 1024;
+/// Repositories per page. 100 is GitHub's maximum.
+const OWNERS_PAGE_SIZE: usize = 100;
+/// Pages of repositories read before stopping.
+const MAX_OWNERS_PAGES: u8 = 10;
 
 /// Where a new repository is created.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -26,6 +36,15 @@ pub enum RepositoryOwner {
     Account,
     /// An organization, identified by its login.
     Organization(String),
+}
+
+/// The owners that can be offered for a new repository.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct RepositoryOwners {
+    /// Login of the account the token belongs to.
+    pub account: String,
+    /// Organization logins, without duplicates and in alphabetical order.
+    pub organizations: Vec<String>,
 }
 
 /// A repository GitHub has just created, as described by its response.
@@ -69,6 +88,18 @@ pub enum CreationOutcome {
 }
 
 #[derive(Deserialize)]
+struct OwnedRepository {
+    owner: Owner,
+}
+
+#[derive(Deserialize)]
+struct Owner {
+    login: String,
+    #[serde(rename = "type")]
+    kind: String,
+}
+
+#[derive(Deserialize)]
 struct FoundRepository {
     full_name: String,
     clone_url: String,
@@ -82,6 +113,54 @@ struct NewRepository<'a> {
 }
 
 impl GitHubClient {
+    /// Lists the token's account and the organizations owning a repository it
+    /// can reach.
+    ///
+    /// Only the first 1000 repositories are read, and an organization without a
+    /// visible repository is not listed: its name can still be given to
+    /// [`GitHubClient::create_repository`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`AppError::Auth`] when the token is invalid or not allowed to
+    /// look, and another [`AppError`] when GitHub is unreachable or answers
+    /// unexpectedly.
+    pub fn repository_owners(&self) -> Result<RepositoryOwners, AppError> {
+        let account = self.verify()?.login;
+        let mut organizations = Vec::new();
+        for page in 1..=MAX_OWNERS_PAGES {
+            let path = format!(
+                "/user/repos?per_page={OWNERS_PAGE_SIZE}&page={page}&affiliation=owner,collaborator,organization_member"
+            );
+            let body = self
+                .get_release_body(&path, MAX_OWNERS_PAGE_BYTES)
+                .map_err(|error| match error {
+                    AppError::AccessRequired => missing_permission(),
+                    error => error,
+                })?;
+            let repositories: Vec<OwnedRepository> =
+                serde_json::from_slice(&body).map_err(|error| {
+                    AppError::Internal(format!("unexpected /user/repos payload: {error}"))
+                })?;
+            let count = repositories.len();
+            organizations.extend(
+                repositories
+                    .into_iter()
+                    .filter(|repository| repository.owner.kind == "Organization")
+                    .map(|repository| repository.owner.login),
+            );
+            if count < OWNERS_PAGE_SIZE {
+                break;
+            }
+        }
+        organizations.sort_by_key(|login| login.to_ascii_lowercase());
+        organizations.dedup();
+        Ok(RepositoryOwners {
+            account,
+            organizations,
+        })
+    }
+
     /// Looks up whether `name` is already taken under `owner`.
     ///
     /// # Errors

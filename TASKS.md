@@ -97,7 +97,6 @@ MV-15/MV-19 y MV-3 son historia sustituida: no ejecutarlos; MV-21b PASS está in
 [Roadmap](ROADMAP.md#registro-de-cambios-de-alcance). Plan aprobado por David el 2026-12-09. Las tareas pasan por `./dcl avanzar <ID> --cwd`. CR-1, CR-3 y CR-6 son el piloto del runner de dcl-os. Las filas de CR-7 a CR-10 se dan de alta al integrar el núcleo.
 
 - [x] **CR-0: Plan, ADR 0019, roadmap y cola.** [Plan](docs/plan/2026-12-09-v0.11-implementacion.md). Plan v0.11 aprobado, ADR 0019 aceptado, registro y fila del roadmap, esta sección. Sin código. Depende de nada. → `docs(plan): approve v0.11 implementation plan [CR-0]`
-- [ ] **CR-5: Núcleo: destinos de creación.** Carril S. Plan: [v0.11](docs/plan/2026-12-09-v0.11-implementacion.md). Archivos: `crates/gitcanvas-core/src/github/create.rs`, `crates/gitcanvas-core/tests/github_create.rs`. Aceptación: (1) los destinos son la cuenta del token y las organizaciones dueñas de repos en /user/repos, sin llamar a /user/orgs; Pruebas: `cargo test -p gitcanvas-core --test github_create -- --exact owners_come_from_account_and_repositories`. → `feat(github): list creation owners without new token scopes [CR-5]`
 
 ## Gates abiertos y seguimiento histórico
 
