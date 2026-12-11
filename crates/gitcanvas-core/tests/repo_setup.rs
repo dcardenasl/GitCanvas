@@ -1,4 +1,4 @@
-//! Repository initialization integration tests.
+//! Repository initialization and `origin` connection integration tests.
 #![allow(
     clippy::unwrap_used,
     clippy::expect_used,
@@ -10,7 +10,10 @@ use std::fs;
 
 use git2::{Config, Repository};
 use gitcanvas_core::error::AppError;
-use gitcanvas_core::repo_setup::{init_repository_with, InitOutcome};
+use gitcanvas_core::repo_setup::{
+    connect_origin, init_repository_with, ConnectOutcome, InitOutcome,
+};
+use gitcanvas_core::repository::ActiveRepo;
 
 fn empty_config(dir: &std::path::Path) -> Config {
     let mut config = Config::new().unwrap();
@@ -102,4 +105,117 @@ fn init_inside_unreadable_repository_writes_nothing() {
 
     assert!(matches!(error, AppError::Git(_)), "{error:?}");
     assert_eq!(fs::read_dir(&inner).unwrap().count(), 0);
+}
+
+fn repository_without_origin() -> (tempfile::TempDir, ActiveRepo) {
+    let target = tempfile::tempdir().unwrap();
+    Repository::init(target.path()).unwrap();
+    let active = ActiveRepo::validate(target.path()).unwrap();
+    (target, active)
+}
+
+fn local_config(dir: &std::path::Path) -> String {
+    fs::read_to_string(dir.join(".git/config")).unwrap()
+}
+
+#[test]
+fn connect_adds_origin_for_https_and_ssh() {
+    for url in [
+        "https://example.com/owner/repo.git",
+        "https://example.com:8443/group/sub/repo",
+        "git@example.com:owner/repo.git",
+        "ssh://git@example.com/owner/repo.git",
+        "ssh://example.com:2222/owner/repo.git",
+    ] {
+        let (target, active) = repository_without_origin();
+
+        let outcome = connect_origin(&active, url).unwrap();
+
+        assert_eq!(outcome, ConnectOutcome::Connected { url: url.into() });
+        let config = Config::open(&target.path().join(".git/config"))
+            .unwrap()
+            .snapshot()
+            .unwrap();
+        assert_eq!(config.get_str("remote.origin.url").unwrap(), url);
+        assert_eq!(
+            config.get_str("remote.origin.fetch").unwrap(),
+            "+refs/heads/*:refs/remotes/origin/*"
+        );
+    }
+}
+
+#[test]
+fn connect_keeps_existing_origin() {
+    for (stored, shown) in [
+        (
+            "https://example.com/owner/old.git",
+            "https://example.com/owner/old.git",
+        ),
+        // Credentials written outside the app must not travel back to callers.
+        (
+            "https://user:secret@example.com/owner/old.git",
+            "https://example.com/owner/old.git",
+        ),
+        (
+            "ssh://git:secret@example.com/owner/old.git",
+            "ssh://git@example.com/owner/old.git",
+        ),
+    ] {
+        let (target, active) = repository_without_origin();
+        Repository::open(target.path())
+            .unwrap()
+            .remote("origin", stored)
+            .unwrap();
+        let before = local_config(target.path());
+
+        let outcome = connect_origin(&active, "https://example.com/owner/new.git").unwrap();
+
+        assert_eq!(outcome, ConnectOutcome::OriginExists { url: shown.into() });
+        assert_eq!(local_config(target.path()), before);
+    }
+}
+
+#[test]
+fn connect_rejects_unsafe_urls() {
+    let (target, active) = repository_without_origin();
+    let before = local_config(target.path());
+
+    for url in [
+        "https://user:secret@example.com/owner/repo.git",
+        "https://secret@example.com/owner/repo.git",
+        "https://@example.com/owner/repo.git",
+        "https://example.com/owner/repo.git?access_token=secret",
+        "https://example.com/owner/repo.git#secret",
+        "ssh://git:secret@example.com/owner/repo.git",
+        "ssh://git%3Asecret@example.com/owner/repo.git",
+        "git:secret@example.com:owner/repo.git",
+        "http://example.com/owner/repo.git",
+        "git://example.com/owner/repo.git",
+        "file:///tmp/repo.git",
+        "ext::sh -c id",
+        "/tmp/repo.git",
+        "owner/repo",
+        "",
+        "https://",
+        "https://example.com",
+        "https://example.com/",
+        "https:///example.com/owner/repo.git",
+        "https://example.com\\@evil.test/owner/repo.git",
+        "https://example.com/owner/re po.git",
+        "https://example.com/owner/repo.git\n",
+        "ssh://-oProxyCommand=id/repo",
+        "ssh://-user@example.com/repo",
+        "git@-oProxyCommand=id:repo",
+        "git@example.com:",
+        "git@:owner/repo.git",
+        "git@example.com/owner:repo",
+    ] {
+        let error = connect_origin(&active, url).unwrap_err();
+
+        let AppError::InvalidInput(message) = error else {
+            panic!("unexpected error for {url:?}: {error:?}");
+        };
+        assert!(!message.contains("secret"), "{message}");
+        assert_eq!(local_config(target.path()), before, "{url:?}");
+    }
 }
