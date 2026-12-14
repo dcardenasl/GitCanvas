@@ -31,6 +31,7 @@ pub mod open_repos;
 
 pub mod releases;
 pub mod repo_access;
+pub mod repo_setup;
 pub mod repository;
 
 pub mod runtime;

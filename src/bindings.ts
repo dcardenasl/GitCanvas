@@ -126,6 +126,20 @@ export const commands = {
 	pullFastForward: (path: string) => typedError<PullOutcome, AppError>(__TAURI_INVOKE("pull_fast_forward", { path })),
 	/**  Pushes the current branch to its remote. */
 	pushCurrentBranch: (path: string) => typedError<PushOutcome, AppError>(__TAURI_INVOKE("push_current_branch", { path })),
+	/**  Turns a folder into a repository with no commits and authorizes it. */
+	initRepository: (path: string) => typedError<InitOutcome, AppError>(__TAURI_INVOKE("init_repository", { path })),
+	/**  Adds `origin` to a repository that has none; reports the existing one otherwise. */
+	connectOrigin: (path: string, url: string) => typedError<ConnectOutcome, AppError>(__TAURI_INVOKE("connect_origin", { path, url })),
+	/**  Lists where the stored token can create a repository. Nothing is kept. */
+	githubRepositoryOwners: () => typedError<RepositoryOwners, AppError>(__TAURI_INVOKE("github_repository_owners")),
+	/**
+	 *  Creates an empty GitHub repository and connects it as `origin`.
+	 *
+	 *  The creation request is sent at most once and never retried.
+	 */
+	createGithubRepository: (path: string, owner: RepositoryOwner, name: string, isPrivate: boolean) => typedError<CreateRepositoryOutcome, CreateRepositoryError>(__TAURI_INVOKE("create_github_repository", { path, owner, name, isPrivate })),
+	/**  Pushes the current branch to `origin` and makes it the upstream. */
+	pushFirst: (path: string) => typedError<PushOutcome, AppError>(__TAURI_INVOKE("push_first", { path })),
 	/**  Queries release metadata through the independent network-transfer gate. */
 	getReleases: (path: string) => typedError<ReleaseListIpc, AppError>(__TAURI_INVOKE("get_releases", { path })),
 	/**  Selects the release provider from repository remotes without making a network request. */
@@ -440,12 +454,63 @@ export type CommitTreeRequest = {
 	offset: number,
 };
 
+/**  The result of connecting a repository to a remote. */
+export type ConnectOutcome =
+/**  `origin` was added. */
+{ status: "Connected";
+/**  URL stored as `origin`. */
+url: string } |
+/**  `origin` was already configured; nothing was written. */
+{ status: "OriginExists";
+/**  URL of the existing `origin`, without embedded secrets. */
+url: string };
+
 /**  Which side of a local text change to read. */
 export type ContentVersion =
 /**  Read the index for unstaged changes and the index for staged changes. */
 "saved" |
 /**  Read HEAD for staged changes and the index for unstaged changes. */
 "previous";
+
+/**
+ *  A failed creation, with the address to connect when the repository exists.
+ *
+ *  `clone_url` is set when GitHub created the repository but the local step
+ *  failed. Connecting that address does not create anything, and asking to
+ *  create again finds the repository instead of making another.
+ */
+export type CreateRepositoryError = {
+	/**  Why the operation failed. */
+	error: AppError,
+	/**  Address of the repository GitHub already created, if it did. */
+	clone_url: string | null,
+};
+
+/**  What asking to create a repository ended in. */
+export type CreateRepositoryOutcome =
+/**  GitHub created the repository and it was connected as `origin`. */
+{ status: "Created";
+/**  The new repository, as GitHub described it. */
+repository: CreatedRepository;
+/**  What connecting `origin` did. */
+origin: ConnectOutcome } |
+/**
+ *  The name was taken; nothing was created and nothing was connected.
+ *  Connecting the returned address is the next step.
+ */
+{ status: "AlreadyExists";
+/**  HTTPS address of the existing repository. */
+clone_url: string };
+
+/**  A repository GitHub has just created, as described by its response. */
+export type CreatedRepository = {
+	/**  Repository name chosen by GitHub. */
+	name: string,
+	/**  Owner and repository name separated by `/`. */
+	full_name: string,
+	/**  HTTPS address to use as the remote. */
+	clone_url: string,
+};
 
 /**  Why a file has no renderable hunks. */
 export type DiffOmission =
@@ -819,6 +884,12 @@ export type IncompleteReason =
 /**  The caller cancelled between chunks. */
 "cancelled";
 
+/**  The result of initializing a repository. */
+export type InitOutcome = {
+	/**  Name of the unborn initial branch. */
+	branch: string,
+};
+
 /**  What loading produced. */
 export type LoadedWorkspace = {
 	/**  The workspace to start from: empty when there was nothing usable. */
@@ -1054,6 +1125,21 @@ export type RepositoryInfo = {
 	path: string,
 	/**  Repository directory name for display. */
 	name: string,
+};
+
+/**  Where a new repository is created. */
+export type RepositoryOwner =
+/**  The account the token belongs to. */
+{ kind: "Account" } |
+/**  An organization, identified by its login. */
+{ kind: "Organization"; login: string };
+
+/**  The owners that can be offered for a new repository. */
+export type RepositoryOwners = {
+	/**  Login of the account the token belongs to. */
+	account: string,
+	/**  Organization logins, without duplicates and in alphabetical order. */
+	organizations: string[],
 };
 
 /**  One locally observed reference generation. Stored paths still authorize nothing. */
