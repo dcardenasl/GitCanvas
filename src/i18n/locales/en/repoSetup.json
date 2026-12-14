@@ -1,0 +1,46 @@
+{
+  "connect": {
+    "busy": "Connecting…",
+    "button": "Connect remote",
+    "connected": "Remote connected as origin.",
+    "originLabel": "Remote origin",
+    "originNote": "Changing the remote arrives in a later version.",
+    "submit": "Connect",
+    "urlLabel": "Remote address (HTTPS or SSH)"
+  },
+  "create": {
+    "accountOption": "{{login}} (your account)",
+    "busy": "Creating…",
+    "connectExisting": "Connect this repository",
+    "created": "Repository created and connected as origin.",
+    "existsBody": "A repository with this name already exists on GitHub. Nothing was created; you can connect it instead.",
+    "localFailedBody": "GitHub created the repository, but connecting it here failed. Connect it instead of creating it again.",
+    "nameInvalid": "Use 1 to 100 letters, digits, dots, hyphens or underscores. Names cannot be “.” or “..” nor end in “.git”.",
+    "nameLabel": "Repository name",
+    "otherOrganization": "Another organization",
+    "otherOrganizationHint": "Type a login if the organization is not listed.",
+    "ownerLabel": "Owner",
+    "ownersLoading": "Loading where you can create it…",
+    "private": "Private repository",
+    "submit": "Create repository",
+    "summaryBody": "<strong>{{target}}</strong> will be created on GitHub as a {{visibility}} empty repository and connected as origin. Nothing is pushed.",
+    "summaryTitle": "Summary",
+    "title": "New repository",
+    "visibilityPrivate": "private",
+    "visibilityPublic": "public"
+  },
+  "library": {
+    "choosing": "Choosing…",
+    "newRepository": "New repository"
+  },
+  "push": {
+    "button": "First push",
+    "busy": "Pushing…",
+    "confirm": "Push",
+    "confirmBody": "The commits of <strong>{{branch}}</strong> will be pushed to <strong>{{url}}</strong> and the branch will track it. This is visible to anyone with access to that repository.",
+    "confirmTitle": "Push for the first time",
+    "needsCommit": "The remote is connected, but this branch has no commit yet. Make a commit before pushing.",
+    "pushed": "{{branch}} pushed to {{remote}}.",
+    "rejected": "The remote rejected the push of {{branch}}. Nothing was changed here."
+  }
+}
