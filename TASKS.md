@@ -97,7 +97,6 @@ MV-15/MV-19 y MV-3 son historia sustituida: no ejecutarlos; MV-21b PASS está in
 [Roadmap](ROADMAP.md#registro-de-cambios-de-alcance). Plan aprobado por David el 2026-12-09. Las tareas pasan por `./dcl avanzar <ID> --cwd`. CR-1, CR-3 y CR-6 son el piloto del runner de dcl-os. Las filas de CR-7 a CR-10 se dan de alta al integrar el núcleo.
 
 - [x] **CR-0: Plan, ADR 0019, roadmap y cola.** [Plan](docs/plan/2026-12-09-v0.11-implementacion.md). Plan v0.11 aprobado, ADR 0019 aceptado, registro y fila del roadmap, esta sección. Sin código. Depende de nada. → `docs(plan): approve v0.11 implementation plan [CR-0]`
-- [ ] **CR-10: Verificación y documentación de v0.11.** Carril S. Plan: [v0.11](docs/plan/2026-12-09-v0.11-implementacion.md). Depende de: CR-9. Archivos: `docs/verification/v0.11.md`, `CHANGELOG.md`, `CONTEXT.md`. Aceptación: (1) la verificación lista suites, límites y CR-G2 como pendiente sin evidencia, y doc-check pasa; Pruebas: `python3 .dcl/dcl.py doc-check`. (2) CHANGELOG y CONTEXT describen solo lo comprobado y el perfil completo sigue en verde; Pruebas: `npm test && cargo test --workspace`. → `docs(verification): add v0.11 verification [CR-10]`
 
 ## Gates abiertos y seguimiento histórico
 

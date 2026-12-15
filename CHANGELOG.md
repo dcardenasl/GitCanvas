@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **New repository** — initialize a local folder as a Git repository without a commit, create an empty private-by-default GitHub repository in your account or an organization, or connect a folder with no `origin` to an existing remote (HTTPS or SSH). A creation that already exists is offered as a connection instead of being repeated. Tested against a simulated GitHub API only; real-account creation is still unverified.
+- **First push** — after a remote is connected and the branch has a commit, push it explicitly with a confirmation and set its upstream. Nothing is pushed automatically.
 - **GitLab release details** — show release metadata and assets according to each provider's capabilities, with contextual access recovery and external asset links.
 - **Markdown preview** — render `.md` and `.markdown` files directly from the file toolbar in commits, file history, local changes, and stashes, with syntax highlighting for supported fenced code blocks.
 - **Local file comparisons** — read the previous text version of staged and unstaged changes, including typed outcomes for unavailable content.

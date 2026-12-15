@@ -87,6 +87,19 @@ releases and tags do not feed graph/history state. Only HTTPS GitHub remotes are
 for releases and tag fetching; SSH remotes and other providers remain out of scope. See
 ADR 0012, ADR 0015 and `docs/verification/v0.9.md`.
 
+## Repository creation and connection (v0.11 implementation)
+
+A folder can be initialized as a repository (no commit; initial branch from `init.defaultBranch`,
+else `main`; rejected inside an existing work tree), connected to an `origin` only when none
+exists, and its current branch pushed once with upstream, only after an explicit confirmation
+and only when it has a commit. Creating a remote is GitHub-only, uses the stored token, is
+private by default and empty (`auto_init: false`), and never retries: an existing name is
+checked first and offered as a connection, and a 422 re-checks once. Owner choices come from
+`/user/repos` plus a typed organization, with no new token scope, and are read only when the
+dialog opens. Tokens never cross IPC. Evidence is simulated GitHub REST, local repositories
+and an IPC-mocked UI flow; creation against a real account and CITTVM (CR-G2) is unverified.
+See ADR 0019 and `docs/verification/v0.11.md`.
+
 ## Workspace
 
 Canonical worktree roots identify ordered tabs. Each keeps independent navigation and
