@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted — 2026-12-09. Approved by David with the [v0.11 implementation plan](../plan/2026-12-09-v0.11-implementacion.md)
+Accepted and implemented — 2026-12-09. Published in v0.10.0 (the release absorbed the v0.11 scope on 2026-12-15; see the roadmap scope log). Approved by David with the [v0.11 implementation plan](../plan/2026-12-09-v0.11-implementacion.md)
 (decisions CR-D1–D15). Gate CR-G1 is resolved: no new token scope is requested and the
 organization list does not use `/user/orgs`.
 
@@ -47,7 +47,7 @@ opened repository.
 
 **Connecting only adds `origin` when it is absent.** HTTPS and SSH URLs are accepted, with no
 embedded credentials. Only `github.com` URLs trigger a network check. Replacing a remote is
-v0.12.
+v0.11.
 
 **The first push is explicit.** It pushes the current branch to `origin` under the same name,
 without force or tags, and sets the upstream only after success.

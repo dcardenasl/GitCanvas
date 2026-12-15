@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.0] — 2026-12-15
+
 ### Added
 
 - **New repository** — initialize a local folder as a Git repository without a commit, create an empty private-by-default GitHub repository in your account or an organization, or connect a folder with no `origin` to an existing remote (HTTPS or SSH). A creation that already exists is offered as a connection instead of being repeated. Tested against a simulated GitHub API only; real-account creation is still unverified.

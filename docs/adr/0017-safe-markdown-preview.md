@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted — 2026-11-29. Approved by David and the Architect with the [v0.10 implementation plan](../plan/2026-11-29-v0.10-implementacion.md) (decisions MV-D26–D34). MV-G1 is resolved by David: all Markdown images remain inert text.
+Accepted and implemented — 2026-11-29. Published in v0.10.0 (the release absorbed the v0.11 scope on 2026-12-15; see the roadmap scope log). Approved by David and the Architect with the [v0.10 implementation plan](../plan/2026-11-29-v0.10-implementacion.md) (decisions MV-D26–D34). MV-G1 is resolved by David: all Markdown images remain inert text.
 
 ## Context
 
