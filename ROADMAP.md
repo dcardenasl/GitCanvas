@@ -265,6 +265,19 @@ Sin versión ni implementación comprometida:
 
 ## Registro de cambios de alcance
 
+### 2026-12-15: v0.10, el visor de Markdown no ofrece selector de lado
+
+Pregunta: la verificación de v0.10 halló que la vista previa de Markdown en commits, historial
+y cambios locales no ofrece el selector Anterior/Guardada que MV-D28 exigía. ¿Se restaura?
+
+Decisión (David, 2026-12-15): **no**. La interfaz del visor se corrigió según su criterio en
+`14245ca` (2026-12-08) y no quiere los botones Anterior ni Guardada. Se enmienda MV-D28 y los
+casos 36 a 39 del [plan v0.10](docs/plan/2026-11-29-v0.10-implementacion.md): «Vista previa»
+(por defecto) y «Archivo completo» sobre el lado guardado, y «Antes del borrado» para archivos
+borrados. Stash conserva su selector de versión. El núcleo y el IPC siguen leyendo el lado
+anterior. `14245ca` cuenta como código de v0.10. Verificación en
+[docs/verification/v0.10.md](docs/verification/v0.10.md).
+
 ### 2026-12-09 — v0.11: crear solo en GitHub, init sin commit, un solo token
 
 Pregunta: ¿qué entra en v0.11 y con qué límites, dado que los commits y la gestión de
