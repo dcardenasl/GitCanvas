@@ -57,8 +57,11 @@ explícito). Contrato y matriz: [plan v0.10](docs/plan/2026-11-29-v0.10-implemen
 [ADR 0019](docs/adr/0019-repository-creation-and-connection.md). La evidencia y los límites
 están en [verificación v0.10](docs/verification/v0.10.md) y
 [verificación de crear y conectar](docs/verification/v0.11.md); los gates `V010-VERIFY-*`
-pendientes se publican aceptados con límite y siguen en `TASKS.md`. La fecha de la PR, el tag
-y el GitHub Release se anotan aquí al publicarlos.
+pendientes se publican aceptados con límite y siguen en `TASKS.md`. Se publicó el 2026-12-15:
+[PR #25](https://github.com/dcardenasl/GitCanvas/pull/25) fusionada en `main` (`c1c8ac9`),
+tag `v0.10.0` y [GitHub Release](https://github.com/dcardenasl/GitCanvas/releases/tag/v0.10.0)
+con instaladores para Windows, macOS y Linux. El E2E nativo corrió en CI en las tres
+plataformas.
 
 La siguiente entrega es v0.11, escrituras locales seguras (stash y ramas). Evidencia
 anterior: [v0.9](docs/verification/v0.9.md), [plan v0.9](docs/plan/2026-11-16-v0.9-implementacion.md)
