@@ -38,6 +38,12 @@ from the first parent; local changes gain a `version` (`previous` | `saved`) and
 `previous_path` on the worktree text read, reusing the image read's resolution; stash uses
 its existing content sides.
 
+**Amendment (2026-12-15, David).** After the file viewer was unified (`14245ca`), previews in
+commits, file history and local changes show the saved side only, and a deleted file shows its
+previous version; there is no previous/saved selector and no Render/Code toggle there. The
+worktree text read keeps `version` and `previous_path` in the core and the IPC. Stash keeps
+its content sides and its version selector. See MV-D28 in the v0.10 plan.
+
 ## Consequences
 
 - Release notes and file previews share one audited surface; a fix applies to both.

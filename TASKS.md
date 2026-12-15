@@ -5,7 +5,7 @@
 > [`ARCHIVES.md`](ARCHIVES.md). Secuencia de versiones:
 > [roadmap](ROADMAP.md).
 
-**Estado al 2026-12-03:** v0.4–v0.9.0 publicadas. Las tareas activas de v0.10 hasta MV-17 están implementadas y documentadas con QA PASS; el Validador aprobó MV-17. MV-21b está integrada en `dev` con procedencia preservada; MV-4–MV-11 están verificadas. MV-16 está integrada y tiene QA PASS. El cierre de versión/release sigue pendiente: el perfil E2E completo falla en macOS y faltan resultados Windows/Linux; no se publica ni se etiqueta en esta sesión. MV-15/MV-19 y MV-3 quedan como historia supersedida. Gates históricos de v0.9 siguen abiertos según `ARCHIVES.md`. El roadmap vigente prevalece sobre asignaciones de versiones anteriores.
+**Estado al 2026-12-15:** v0.4–v0.9.0 publicadas. v0.10 y v0.11 están integradas en `dev` y sin publicar. v0.10 tiene su [verificación](docs/verification/v0.10.md): PASS con gates abiertos (60 casos: 37 PASS y 23 con límite). El Validador la rechazó por defectos documentales, ya corregidos, y dejó dos decisiones de David (aceptar los gates abiertos y el alcance del resaltado de sintaxis de `14245ca`). v0.11 tiene verificación parcial: CR-G2 se cerró con límite. No se publica ni se etiqueta hasta esas decisiones. MV-15/MV-19 y MV-3 quedan como historia supersedida. Gates históricos de v0.9 siguen abiertos según `ARCHIVES.md`. El roadmap vigente prevalece sobre asignaciones de versiones anteriores.
 
 **Estado de trabajo:** rama `dev`. Se preservan sin seguimiento `docs/audits/evidence/`,
 `docs/media/`, `install-backups/` y `tools/demo/record-v05*`; no agregarlos a commits. No
@@ -13,7 +13,7 @@ crear tags ni publicar como parte de la implementación; los bumps son del flujo
 
 ## Siguiente paso
 
-Plan v0.10 aprobado por David y el Arquitecto ([plan](docs/plan/2026-11-29-v0.10-implementacion.md)). MV-17 está documentada y aprobada por el Validador. La implementación y QA de las tareas activas está cerrada; el cierre de versión/release espera suite E2E completa verde y matriz CI Windows/Linux, detalladas en [verificación v0.10](docs/verification/v0.10.md). No crear bump, tag ni publicación hasta resolver esos gates.
+Decisión de David sobre los 7 gates abiertos de v0.10 (`V010-VERIFY-*`, abajo) y sobre el resaltado de sintaxis de `14245ca`. Después, un release que absorba v0.10 y v0.11 con el skill `release` (el número lo decide David). No crear bump, tag ni publicación antes de esa decisión.
 
 ## Cola activa
 
@@ -25,6 +25,7 @@ Plan v0.10 aprobado por David y el Arquitecto ([plan](docs/plan/2026-11-29-v0.10
 (MV-2, recuperación MV-21 y MV-4–MV-11), cierre (MV-16, MV-17).
 MV-20 se cierra desde dev con las sucesoras MV-20-6c, MV-20-7c y MV-20-5c. MV-20-5c tiene QA PASS; MV-20-6c y MV-20-7c están integradas y con QA PASS. Las tareas históricas MV-20-5, MV-20-6, MV-20-6b, MV-20-7, MV-20-7b y MV-20-5b conservan sus cierres con límite; el worktree preservado de MV-20-6b no se toca.
 MV-15/MV-19 y MV-3 son historia sustituida: no ejecutarlos; MV-21b PASS está integrada; MV-3 y sus respaldos se preservaron. MV-4–MV-11 y MV-16 están integradas con QA PASS.
+Enmienda del 2026-12-15 (decisión de David): MV-D28 y los casos 36 a 39 del plan describen el visor unificado. Las filas MV-13 y MV-14 conservan su texto original (selector Anterior/Guardada y Render/Código) y valen solo como historia.
 
 - [x] **MV-0: Plan, ADR, roadmap y cola.** [Plan](docs/plan/2026-11-29-v0.10-implementacion.md#mv-0-plan-adr-roadmap-y-cola). Plan v0.10 aprobado, ADR 0016 y 0017 aceptados, registro y fila del roadmap, esta cola. Sin código. Depende de nada. → `docs(plan): approve v0.10 implementation plan [MV-0]`
 - [x] **MV-1: Confirmar el contrato documental de GitLab.** [Plan](docs/plan/2026-11-29-v0.10-implementacion.md#hallazgos-de-mv-1). Casos MV-G3. Depende de MV-0. QA parciales históricos por límite de Antigravity headless: `docs/verification/tasks/MV-1-qa-r2.md` y `docs/verification/tasks/MV-1-qa-r3.md`; se conserva el historial antes de la revisión con Codex. → `docs(plan): confirm the gitlab api contract for v0.10`
@@ -107,6 +108,20 @@ bloquean el desarrollo de v0.9.
 
 - [x] **V010-VERIFY-MV1-DOCS — Re-contrastar con docs.gitlab.com las URL y campos de «Hallazgos de MV-1».**
       **Completado 2026-11-30:** contraste en vivo de rutas, campos, scopes y límites oficiales; los límites locales y puntos que la documentación no especifica quedan distinguidos explícitamente. [Evidencia](docs/verification/tasks/MV-1-live-docs-2026-11-30.md).
+- [ ] **V010-VERIFY-PRUEBAS-GITLAB — Pruebas que faltan en las rutas GitLab.**
+      **Pendiente, sin evidencia:** truncado de notas GitLab, caché ante 429 y sin red, redirección a host ajeno con proveedor GitLab, límite de 8 MiB en el listado, respuesta IPC de los comandos de token GitLab y esquema v1 de una escritura GitHub de v0.10. Lista en [verificación v0.10](docs/verification/v0.10.md). No bloquea; recomendado antes de la siguiente versión.
+- [ ] **V010-VERIFY-SMOKE-GITLAB-REAL — Smoke contra gitlab.com real.**
+      **Pendiente, sin evidencia:** listado de releases de un proyecto público y de uno privado con token, 401, 403 y 404 reales, `fetch_tag`, descarga de zip y de adjunto, y 429 con caché. Casos 1, 10, 13, 16, 17, 24, 26, 27 y 33.
+- [ ] **V010-VERIFY-E2E-NATIVO — E2E nativo sobre el código actual.**
+      **Pendiente, sin evidencia:** el último PASS (2026-12-03) es anterior a `14245ca`, que reescribió el visor. Especificaciones: `gitlab-releases`, `markdown-omissions`, `file-history`, `stash` y `local-changes`.
+- [ ] **V010-VERIFY-PLATAFORMAS — Windows y Linux.**
+      **Pendiente, sin evidencia:** diálogos de descarga, rutas y WebView en Windows y Linux.
+- [ ] **V010-VERIFY-LECTOR-PANTALLA — Lector de pantalla real.**
+      **Pendiente, sin evidencia:** VoiceOver, NVDA u Orca sobre la vista previa y el detalle de release (caso 51).
+- [ ] **V010-VERIFY-VISUAL — Capturas a 940×600.**
+      **Pendiente, sin evidencia:** inglés y español, tema claro y oscuro, tras la unificación del visor (caso 51).
+- [ ] **V010-VERIFY-RENDIMIENTO — Presupuesto de Markdown en producción.**
+      **Pendiente, sin evidencia:** `npm run benchmark:markdown:ssr` en un build de producción y fallback a Código sobre el umbral (caso 59).
 - [ ] **V09-VERIFY-CR15-DOWNLOAD-PLATFORMS — Diálogo y no sobrescritura por plataforma.**
       **Pendiente, sin evidencia:** Parcial: el bundle 0.9.0 consultó GitHub real y guardó/renombró un asset de v0.8.0 en
       macOS, con SHA-256 coincidente. Falta comprobar la confirmación de sobrescritura en

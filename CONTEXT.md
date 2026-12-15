@@ -57,9 +57,11 @@ first directory entry; final decoding support depends on the platform WebView. S
 
 ## Markdown file previews (v0.10)
 
-Local changes and read-only stash comparisons offer Render and Code for Markdown files.
-The selected previous or saved side determines the bytes read; stash previews read the
-immutable stash object and never the live worktree. Binary, unresolved conflict,
+Markdown files in commits, file history, local changes and read-only stash comparisons
+offer a preview (rendered, the default) and the full file. Commits, history and local
+changes show the saved side, and a deleted file shows its previous version; stash
+comparisons keep their own version selector. Stash previews read the immutable stash
+object and never the live worktree. Binary, unresolved conflict,
 intent-to-add, missing previous version and oversized content show typed notices without
 rendering omitted content. Initial content is capped at 2 MiB; an explicit expansion may
 read up to 32 MiB, while larger requests return a resource-limit error. Markdown rendering
