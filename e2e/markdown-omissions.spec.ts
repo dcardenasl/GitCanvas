@@ -281,7 +281,10 @@ describe("markdown typed omissions", () => {
     ] as const) {
       await browser.setWindowSize(width, height);
       const previewLayout = await toolbarGeometry();
-      expect(previewLayout.width).toBe(width);
+      // Windows reserves a window frame, so the client width can be a few
+      // pixels below the requested window width.
+      expect(previewLayout.width).toBeLessThanOrEqual(width);
+      expect(previewLayout.width).toBeGreaterThanOrEqual(width - 24);
       expect(previewLayout.viewportHeight).toBeGreaterThan(height - 80);
       expect(previewLayout.viewportHeight).toBeLessThanOrEqual(height);
       expect(previewLayout.buttonsStayContained).toBe(true);
