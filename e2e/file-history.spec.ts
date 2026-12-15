@@ -200,13 +200,18 @@ describe("file history", () => {
       fits: true,
     });
 
-    // The history replaces the graph and its first page arrives over IPC, so
-    // the controls get the same 20 s the other history waits allow, not the
-    // 3 s default of an assertion.
+    // The history replaces the graph and its first page arrives over IPC. The
+    // header is first drawn for the loading state and then replaced when the
+    // diff view loads, so a reference taken early goes stale and never reads as
+    // displayed again: the button is looked up again on every attempt.
     await clickAndConfirm(button("Historial"), async () => {
-      await browser
-        .$(button("Volver al archivo"))
-        .waitForDisplayed({ timeout: 20_000 });
+      await browser.waitUntil(
+        async () => await browser.$(button("Volver al archivo")).isDisplayed(),
+        {
+          timeout: 20_000,
+          timeoutMsg: "the history header never showed its back button",
+        },
+      );
       await expect(browser.$(".markdown-preview h1")).toHaveText(
         "Guía revisada",
         { wait: 20_000 },
