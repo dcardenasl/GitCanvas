@@ -10,8 +10,12 @@ use url::Url;
 use crate::{
     error::AppError,
     github::api::GitHubClient,
+    gitlab::{api::GitLabClient, path::GitLabProjectPath},
     refs::TagInfo,
-    releases::{cache, select_source_remote, ReleaseSource},
+    releases::{
+        cache, select_source_remote, GitlabReleaseRecord, ProviderCapabilities, ProviderRelease,
+        ReleaseSource,
+    },
     repository::ActiveRepo,
 };
 
@@ -48,7 +52,7 @@ pub enum ReleaseListEntry {
     /// Release metadata joined to an exact-name local tag when one exists.
     Release {
         /// The release metadata from GitHub.
-        release: ReleaseInfo,
+        release: ProviderRelease,
         /// Matching local tag, absent if the tag is not present locally.
         local_tag: Option<TagInfo>,
     },
@@ -64,6 +68,8 @@ pub enum ReleaseListEntry {
 pub struct ReleaseList {
     /// Validated source that supplied the release metadata.
     pub source: ReleaseSource,
+    /// Declared operations and metadata flags supported by this source.
+    pub capabilities: ProviderCapabilities,
     /// Releases first in GitHub's newest-first order, then unmatched local tags.
     pub entries: Vec<ReleaseListEntry>,
     /// Whether GitHub had more releases after the 1,000-item cap.
@@ -97,8 +103,19 @@ struct RawRelease {
 ///
 /// Returns a typed API, source-selection, local-reference, or size-limit error.
 pub fn get_releases(active: &ActiveRepo, data_dir: &Path) -> Result<ReleaseList, AppError> {
-    let client = GitHubClient::from_optional_stored_token()?;
-    get_releases_with_client_and_data_dir(active, &client, data_dir)
+    let repository = active.open()?;
+    let (source, _) = select_source_remote(&repository)?;
+    match source {
+        ReleaseSource::Github { .. } => {
+            let client = GitHubClient::from_optional_stored_token()?;
+            get_releases_with_client_and_data_dir(active, &client, data_dir)
+        }
+        ReleaseSource::Gitlab { path } => {
+            let project = GitLabProjectPath::parse(&path).ok_or(AppError::UnsupportedSource)?;
+            let client = GitLabClient::from_optional_stored_token()?;
+            get_gitlab_releases_with_client(active, &client, &project, data_dir)
+        }
+    }
 }
 
 /// Returns cached release data joined with current local tags, without network access.
@@ -111,6 +128,9 @@ pub fn get_cached_releases(
 ) -> Result<Option<ReleaseList>, AppError> {
     let repository = active.open()?;
     let (source, _) = select_source_remote(&repository)?;
+    if matches!(source, ReleaseSource::Gitlab { .. }) {
+        return Ok(None);
+    }
     let Some(cached) = cache::load(data_dir, &source)? else {
         return Ok(None);
     };
@@ -121,7 +141,10 @@ pub fn get_cached_releases(
                 Vec::with_capacity(cached.releases.len().saturating_add(local_tags.len()));
             for release in cached.releases {
                 let local_tag = local_tags.remove(&release.tag_name);
-                entries.push(ReleaseListEntry::Release { release, local_tag });
+                entries.push(ReleaseListEntry::Release {
+                    release: ProviderRelease::from(&release),
+                    local_tag,
+                });
             }
             entries.extend(
                 local_tags
@@ -135,7 +158,7 @@ pub fn get_cached_releases(
                 .releases
                 .into_iter()
                 .map(|release| ReleaseListEntry::Release {
-                    release,
+                    release: ProviderRelease::from(&release),
                     local_tag: None,
                 })
                 .collect(),
@@ -143,6 +166,7 @@ pub fn get_cached_releases(
         ),
     };
     Ok(Some(ReleaseList {
+        capabilities: ProviderCapabilities::for_source(&source),
         source,
         entries,
         truncated: cached.truncated,
@@ -150,6 +174,90 @@ pub fn get_cached_releases(
         cached_at: Some(cached.captured_at),
         rate_limit_reset: None,
     }))
+}
+
+fn get_gitlab_releases_with_client(
+    active: &ActiveRepo,
+    client: &GitLabClient,
+    project: &GitLabProjectPath,
+    data_dir: &Path,
+) -> Result<ReleaseList, AppError> {
+    let repository = active.open()?;
+    let (source, _) = select_source_remote(&repository)?;
+    let ReleaseSource::Gitlab { path } = &source else {
+        return Err(AppError::UnsupportedSource);
+    };
+    if path != project.as_str() {
+        return Err(AppError::InvalidInput(
+            "GitLab project does not match the selected release source".to_owned(),
+        ));
+    }
+    let (records, truncated, cached_at, rate_limit_reset) =
+        match crate::gitlab::releases::list_releases(client, project) {
+            Ok((records, truncated)) => {
+                let _cache_write = cache::store_gitlab(data_dir, &source, &records, truncated);
+                (records, truncated, None, None)
+            }
+            Err(error @ (AppError::Offline | AppError::RateLimited { .. })) => {
+                let rate_limit_reset = match &error {
+                    AppError::RateLimited { reset } => reset.clone(),
+                    AppError::Offline => None,
+                    _ => unreachable!("matched only offline and rate-limit errors"),
+                };
+                let Some(cached) = cache::load_gitlab(data_dir, &source)? else {
+                    return Err(error);
+                };
+                (
+                    cached.releases,
+                    cached.truncated,
+                    Some(cached.captured_at),
+                    rate_limit_reset,
+                )
+            }
+            Err(error) => return Err(error),
+        };
+    let local_tags = read_local_tags(&repository)?;
+    let Some(mut local_tags) = local_tags else {
+        return Ok(ReleaseList {
+            capabilities: ProviderCapabilities::for_source(&source),
+            source,
+            entries: records
+                .into_iter()
+                .map(|record| ReleaseListEntry::Release {
+                    release: ProviderRelease::from(record),
+                    local_tag: None,
+                })
+                .collect(),
+            truncated,
+            local_tags_available: false,
+            cached_at,
+            rate_limit_reset,
+        });
+    };
+    let mut entries: Vec<_> = records
+        .into_iter()
+        .map(|record: GitlabReleaseRecord| {
+            let local_tag = local_tags.remove(&record.tag_name);
+            ReleaseListEntry::Release {
+                release: ProviderRelease::from(record),
+                local_tag,
+            }
+        })
+        .collect();
+    entries.extend(
+        local_tags
+            .into_values()
+            .map(|tag| ReleaseListEntry::LocalTag { tag }),
+    );
+    Ok(ReleaseList {
+        capabilities: ProviderCapabilities::for_source(&source),
+        source,
+        entries,
+        truncated,
+        local_tags_available: true,
+        cached_at,
+        rate_limit_reset,
+    })
 }
 
 #[cfg(test)]
@@ -174,6 +282,7 @@ fn get_releases_with_client_and_data_dir(
     let (source, _) = select_source_remote(&repository)?;
     let (owner, name) = match &source {
         ReleaseSource::Github { owner, name } => (owner, name),
+        ReleaseSource::Gitlab { .. } => return Err(AppError::UnsupportedSource),
     };
 
     let (releases, truncated, cached_at, rate_limit_reset) =
@@ -204,11 +313,12 @@ fn get_releases_with_client_and_data_dir(
     let local_tags = read_local_tags(&repository)?;
     let Some(mut local_tags) = local_tags else {
         return Ok(ReleaseList {
+            capabilities: ProviderCapabilities::for_source(&source),
             source,
             entries: releases
                 .into_iter()
                 .map(|release| ReleaseListEntry::Release {
-                    release,
+                    release: ProviderRelease::from(&release),
                     local_tag: None,
                 })
                 .collect(),
@@ -222,7 +332,10 @@ fn get_releases_with_client_and_data_dir(
     let mut entries = Vec::with_capacity(releases.len().saturating_add(local_tags.len()));
     for release in releases {
         let local_tag = local_tags.remove(&release.tag_name);
-        entries.push(ReleaseListEntry::Release { release, local_tag });
+        entries.push(ReleaseListEntry::Release {
+            release: ProviderRelease::from(&release),
+            local_tag,
+        });
     }
     entries.extend(
         local_tags
@@ -231,6 +344,7 @@ fn get_releases_with_client_and_data_dir(
     );
 
     Ok(ReleaseList {
+        capabilities: ProviderCapabilities::for_source(&source),
         source,
         entries,
         truncated,
@@ -253,6 +367,35 @@ pub fn get_releases_with_e2e_client(
     data_dir: &Path,
 ) -> Result<ReleaseList, AppError> {
     get_releases_with_client_and_data_dir(active, client, data_dir)
+}
+
+/// Lists provider releases through an explicitly configured E2E loopback server.
+///
+/// The GitLab path constructs its own loopback-only client, so a GitHub client or
+/// credential can never be forwarded to GitLab.
+///
+/// # Errors
+/// Returns source-selection, provider, pagination, or local-reference errors.
+#[cfg(feature = "e2e")]
+pub fn get_releases_with_e2e_transport(
+    active: &ActiveRepo,
+    base_url: &str,
+    data_dir: &Path,
+) -> Result<ReleaseList, AppError> {
+    let repository = active.open()?;
+    let (source, _) = select_source_remote(&repository)?;
+    match source {
+        ReleaseSource::Github { .. } => {
+            let client = GitHubClient::for_e2e_loopback(base_url)?;
+            get_releases_with_client_and_data_dir(active, &client, data_dir)
+        }
+        ReleaseSource::Gitlab { path } => {
+            let project = GitLabProjectPath::parse(&path).ok_or(AppError::UnsupportedSource)?;
+            let api_base = format!("{}/api/v4", base_url.trim_end_matches('/'));
+            let client = GitLabClient::with_e2e_base_url(api_base)?;
+            get_gitlab_releases_with_client(active, &client, &project, data_dir)
+        }
+    }
 }
 
 fn collect_releases(
@@ -370,13 +513,15 @@ mod tests {
     use crate::{
         error::AppError,
         github::api::GitHubClient,
+        gitlab::{api::GitLabClient, path::GitLabProjectPath},
         releases::{cache, ReleaseInfo, ReleaseListEntry, ReleaseSource},
         repository::ActiveRepo,
     };
 
     use super::{
-        get_cached_releases, get_releases_with_client, get_releases_with_client_and_data_dir,
-        MAX_NOTES_BYTES, MAX_PAGES, MAX_RESPONSE_BYTES, PAGE_SIZE,
+        get_cached_releases, get_gitlab_releases_with_client, get_releases_with_client,
+        get_releases_with_client_and_data_dir, MAX_NOTES_BYTES, MAX_PAGES, MAX_RESPONSE_BYTES,
+        PAGE_SIZE,
     };
 
     type FakeResponse = (u16, Vec<(String, String)>, Vec<u8>);
@@ -498,6 +643,44 @@ mod tests {
         (dir, active, repository)
     }
 
+    fn repository_reference_targets(
+        active: &ActiveRepo,
+    ) -> Vec<(Result<String, String>, Option<git2::Oid>)> {
+        active
+            .open()
+            .unwrap()
+            .references()
+            .unwrap()
+            .filter_map(Result::ok)
+            .map(|reference| {
+                (
+                    reference
+                        .name()
+                        .map(str::to_owned)
+                        .map_err(|error| error.to_string()),
+                    reference.target(),
+                )
+            })
+            .collect()
+    }
+
+    fn history_graph(active: &ActiveRepo) -> Vec<(String, Vec<String>)> {
+        crate::history::get_commits(
+            active,
+            &crate::history::HistoryRequest {
+                limit: 100,
+                cursor: None,
+                roots: None,
+                references: None,
+            },
+        )
+        .unwrap()
+        .commits
+        .into_iter()
+        .map(|commit| (commit.id, commit.parents))
+        .collect()
+    }
+
     fn release_json(id: u64, tag: &str, body: &str, draft: bool, prerelease: bool) -> Vec<u8> {
         serde_json::json!([{
             "id": id,
@@ -603,6 +786,83 @@ mod tests {
                 if release.tag_name == "v2.0"
         ));
         assert!(repo.find_reference("refs/tags/v2.0").is_err());
+    }
+
+    #[test]
+    fn gitlab_listing_projects_provider_ids_and_joins_local_tags() {
+        let (dir, active, repository) = repository();
+        repository
+            .remote_set_url("origin", "https://gitlab.com/Group/Subgroup/Project.git")
+            .unwrap();
+        drop(repository);
+        let references_before = repository_reference_targets(&active);
+        let refs_snapshot_before = crate::refs::get_repository_refs(&active).unwrap();
+        let history_before = history_graph(&active);
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let (sender, requests) = mpsc::channel();
+        let server = thread::spawn(move || {
+            let Ok((stream, _)) = listener.accept() else {
+                return;
+            };
+            serve(
+                stream,
+                200,
+                &[],
+                br#"[{"tag_name":"v1.0","name":"Release","description":"notes","released_at":"2026-11-01T00:00:00Z","upcoming_release":false},{"tag_name":"remote-only","name":null,"description":"","released_at":null,"upcoming_release":true}]"#,
+                &sender,
+            );
+        });
+        let client = GitLabClient::with_base_url_for_tests(format!("http://{address}/api/v4"));
+        let project = GitLabProjectPath::parse("Group/Subgroup/Project").unwrap();
+        let listed = get_gitlab_releases_with_client(
+            &active,
+            &client,
+            &project,
+            &dir.path().join("app-data"),
+        )
+        .unwrap();
+        let request = requests.recv_timeout(Duration::from_secs(2)).unwrap();
+        server.join().unwrap();
+
+        assert!(
+            request.contains("/projects/Group%2FSubgroup%2FProject/releases?per_page=100&page=1")
+        );
+        assert_eq!(
+            listed.source,
+            ReleaseSource::Gitlab {
+                path: "Group/Subgroup/Project".to_owned()
+            }
+        );
+        assert!(listed.capabilities.upcoming_flag);
+        assert_eq!(listed.entries.len(), 2);
+        let references_after = repository_reference_targets(&active);
+        assert_eq!(references_after, references_before);
+        assert_eq!(
+            crate::refs::get_repository_refs(&active).unwrap(),
+            refs_snapshot_before
+        );
+        assert_eq!(history_graph(&active), history_before);
+        let Some(ReleaseListEntry::Release {
+            release,
+            local_tag: Some(tag),
+        }) = listed.entries.first()
+        else {
+            panic!("the release matching the local tag should be joined");
+        };
+        assert_eq!(
+            release.key,
+            super::super::ReleaseKey::Gitlab("v1.0".to_owned())
+        );
+        assert_eq!(tag.name, "v1.0");
+        let Some(ReleaseListEntry::Release {
+            release,
+            local_tag: None,
+        }) = listed.entries.get(1)
+        else {
+            panic!("the remote-only release should not have a local tag");
+        };
+        assert!(release.upcoming);
     }
 
     #[test]

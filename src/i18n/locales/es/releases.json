@@ -12,6 +12,9 @@
   "noNotes": "Este release no incluye notas.",
   "openExternalLink": "Abrir en el navegador: {{url}}",
   "openLinkFailed": "No se pudo abrir este enlace en el navegador.",
+  "htmlNotShown": "Este Markdown contiene HTML que no se muestra; consulta el código fuente.",
+  "nestingLimited": "Este Markdown tiene demasiados niveles; el contenido más profundo se muestra como texto.",
+  "imageWithoutAlt": "Imagen",
   "availabilityTitle": "Disponibilidad de la etiqueta",
   "unavailable": "Este release ya no está en la lista actual.",
   "availableLocally": "Disponible en el repositorio local",
@@ -43,7 +46,9 @@
     "empty": "Este release no tiene archivos para descargar.",
     "size": "{{bytes}} bytes",
     "download": "Descargar",
-    "truncated": "Se muestran solo los primeros 1.000 adjuntos."
+    "truncated": "Se muestran solo los primeros 1.000 adjuntos.",
+    "sizeUnknown": "Tamaño no disponible",
+    "openInBrowser": "Abrir en el navegador"
   },
   "transfer": {
     "starting": "Abriendo el diálogo para guardar…",
@@ -57,13 +62,20 @@
   },
   "access": {
     "title": "Se requiere acceso a GitHub",
-    "required": "Guarda un token de GitHub para reanudar esta acción.",
-    "requiredNoPending": "Guarda un token de GitHub y luego reintenta la acción explícitamente.",
-    "downloadRetry": "Guarda un token de GitHub y vuelve a elegir Descargar para seleccionar dónde guardar el archivo.",
-    "tokenLabel": "Token de acceso personal",
+    "required": "Guarda un token de {{provider}} para reanudar esta acción.",
+    "requiredNoPending": "Guarda un token de {{provider}} y luego reintenta la acción explícitamente.",
+    "downloadRetry": "Guarda un token de {{provider}} y vuelve a elegir Descargar para seleccionar dónde guardar el archivo.",
+    "tokenLabel": "Token de acceso personal de {{provider}}",
     "save": "Guardar token",
     "saving": "Verificando y guardando…",
     "retryDownload": "Acceso restablecido. Elige Descargar de nuevo para seleccionar dónde guardar el archivo.",
-    "retryAction": "Acceso guardado. Reintenta la acción anterior de forma explícita."
-  }
+    "retryAction": "Acceso guardado. Reintenta la acción anterior de forma explícita.",
+    "provider": {
+      "github": "GitHub",
+      "gitlab": "GitLab"
+    }
+  },
+  "latestPublished": "Más reciente publicado",
+  "upcoming": "Próximo",
+  "sourceLabel": "Fuente del release"
 }

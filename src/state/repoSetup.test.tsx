@@ -1,0 +1,160 @@
+// @vitest-environment jsdom
+import { cleanup, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { changeLanguage } from "../i18n";
+import { renderWithQueryClient } from "../test/test-utils";
+
+const mocks = vi.hoisted(() => ({
+  connectOrigin: vi.fn(),
+  pushFirst: vi.fn(),
+}));
+
+vi.mock("../bindings", () => ({ commands: mocks }));
+
+const {
+  chooseOwner,
+  isValidRepositoryName,
+  pushOffer,
+  suggestRepositoryName,
+  summaryTarget,
+} = await import("./repoSetup");
+const { RemoteControls } = await import("../components/Toolbar/Toolbar");
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  HTMLDialogElement.prototype.showModal = function showModal(
+    this: HTMLDialogElement,
+  ) {
+    this.setAttribute("open", "");
+  };
+  HTMLDialogElement.prototype.close = vi.fn();
+  void changeLanguage("en");
+});
+afterEach(async () => {
+  cleanup();
+  await changeLanguage("es");
+});
+
+describe("repository setup rules", () => {
+  it("proposes the folder name and checks names conservatively", () => {
+    expect(suggestRepositoryName("/a/b/mi-proyecto")).toBe("mi-proyecto");
+    for (const bad of ["..", ".", "a b", "x.git", "", "a".repeat(101)]) {
+      expect(isValidRepositoryName(bad)).toBe(false);
+    }
+    expect(isValidRepositoryName("a".repeat(100))).toBe(true);
+    expect(isValidRepositoryName("my_repo-1.0")).toBe(true);
+  });
+
+  it("chooses the owner from the list or the typed organization", () => {
+    expect(chooseOwner("", "")).toEqual({ kind: "Account" });
+    expect(chooseOwner("cittvm", "")).toEqual({
+      kind: "Organization",
+      login: "cittvm",
+    });
+    expect(chooseOwner("cittvm", " other ")).toEqual({
+      kind: "Organization",
+      login: "other",
+    });
+    expect(summaryTarget({ kind: "Account" }, "ana", "x")).toBe("ana/x");
+  });
+
+  it("offers the push only with an origin and a commit", () => {
+    expect(pushOffer(null, true)).toBe("noOrigin");
+    expect(pushOffer("https://github.com/a/b.git", false)).toBe("needsCommit");
+    expect(pushOffer("https://github.com/a/b.git", true)).toBe("ready");
+  });
+});
+
+describe("RemoteControls", () => {
+  const ORIGIN = "https://github.com/ana/repo.git";
+
+  it("without commits explains the missing commit and offers no push", () => {
+    renderWithQueryClient(
+      <RemoteControls
+        path="/r"
+        originUrl={ORIGIN}
+        hasCommits={false}
+        branch="main"
+      />,
+    );
+
+    expect(screen.getByRole("status").textContent).toContain("no commit");
+    expect(screen.queryByRole("button", { name: "First push" })).toBeNull();
+  });
+
+  it("with commits asks for confirmation before pushing", async () => {
+    const user = userEvent.setup();
+    mocks.pushFirst.mockResolvedValue({
+      status: "ok",
+      data: { kind: "Pushed", branch: "main", remote: "origin" },
+    });
+    renderWithQueryClient(
+      <RemoteControls path="/r" originUrl={ORIGIN} hasCommits branch="main" />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "First push" }));
+    expect(mocks.pushFirst).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "Push" }));
+    await waitFor(() => {
+      expect(mocks.pushFirst).toHaveBeenCalledWith("/r");
+    });
+    expect((await screen.findByRole("status")).textContent).toContain(
+      "main pushed to origin",
+    );
+  });
+
+  it("cancelling the confirmation pushes nothing", async () => {
+    const user = userEvent.setup();
+    renderWithQueryClient(
+      <RemoteControls path="/r" originUrl={ORIGIN} hasCommits branch="main" />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "First push" }));
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+
+    expect(mocks.pushFirst).not.toHaveBeenCalled();
+  });
+
+  it("without origin offers to connect a remote and no push", async () => {
+    const user = userEvent.setup();
+    mocks.connectOrigin.mockResolvedValue({
+      status: "ok",
+      data: { status: "Connected", url: ORIGIN },
+    });
+    const onChanged = vi.fn();
+    renderWithQueryClient(
+      <RemoteControls
+        path="/r"
+        originUrl={null}
+        hasCommits
+        branch="main"
+        onChanged={onChanged}
+      />,
+    );
+
+    expect(screen.queryByRole("button", { name: "First push" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Connect remote" }));
+    await user.type(screen.getByLabelText(/Remote address/), ORIGIN);
+    await user.click(screen.getByRole("button", { name: "Connect" }));
+
+    await waitFor(() => {
+      expect(mocks.connectOrigin).toHaveBeenCalledWith("/r", ORIGIN);
+    });
+    await waitFor(() => {
+      expect(onChanged).toHaveBeenCalled();
+    });
+  });
+
+  it("with origin shows its URL without an editable field", () => {
+    renderWithQueryClient(
+      <RemoteControls path="/r" originUrl={ORIGIN} hasCommits branch="main" />,
+    );
+
+    expect(screen.getByText(ORIGIN)).toBeTruthy();
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Connect remote" })).toBeNull();
+  });
+});

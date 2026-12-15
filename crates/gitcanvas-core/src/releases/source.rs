@@ -1,4 +1,4 @@
-//! Identifies the GitHub repository that supplies release metadata.
+//! Identifies the provider repository that supplies release metadata.
 
 use git2::Repository;
 use serde::{Deserialize, Serialize};
@@ -7,6 +7,8 @@ use specta::Type;
 use crate::{
     error::AppError,
     github::{clone::RepositoryName, credentials::is_github_https},
+    gitlab::path::GitLabProjectPath,
+    provider::host::is_gitlab_com_https,
 };
 
 /// The provider and repository that supply release metadata.
@@ -19,6 +21,11 @@ pub enum ReleaseSource {
         owner: String,
         /// Repository name, normalized to lowercase.
         name: String,
+    },
+    /// A repository hosted by GitLab.com.
+    Gitlab {
+        /// Namespace and project path, preserving its original case.
+        path: String,
     },
 }
 
@@ -84,6 +91,12 @@ pub(crate) fn select_source_remote(
 }
 
 fn source_from_url(url: &str) -> Option<ReleaseSource> {
+    if is_gitlab_com_https(url) {
+        let path = url.strip_prefix("https://")?.split_once('/')?.1;
+        return GitLabProjectPath::parse(path).map(|path| ReleaseSource::Gitlab {
+            path: path.as_str().to_owned(),
+        });
+    }
     if !is_github_https(url) {
         return None;
     }
@@ -225,7 +238,7 @@ mod tests {
         );
 
         repository
-            .remote_set_url("origin", "https://gitlab.com/owner/repo.git")
+            .remote_set_url("origin", "https://github.com:443/owner/repo.git")
             .unwrap();
         assert_eq!(
             select_source(&repository),
@@ -254,6 +267,58 @@ mod tests {
                 name: "project".into(),
             }
         );
+    }
+
+    #[test]
+    fn recognizes_gitlab_and_prefers_gitlab_upstream_to_github_origin() {
+        let (_dir, repository) = repository();
+        repository
+            .remote("origin", "https://github.com/acme/repo.git")
+            .unwrap();
+        repository
+            .remote("upstream", "https://gitlab.com/Grupo/Sub/Proyecto.git")
+            .unwrap();
+        create_head_commit(&repository);
+        let mut config = repository.config().unwrap();
+        config.set_str("branch.main.remote", "upstream").unwrap();
+        config
+            .set_str("branch.main.merge", "refs/heads/main")
+            .unwrap();
+        assert_eq!(
+            select_source(&repository).unwrap(),
+            ReleaseSource::Gitlab {
+                path: "Grupo/Sub/Proyecto".into()
+            }
+        );
+    }
+
+    #[test]
+    fn instead_of_rewrites_to_gitlab_and_invalid_hosts_are_rejected() {
+        let (_dir, repository) = repository();
+        repository
+            .remote("origin", "gl:Grupo/Sub/Proyecto.git")
+            .unwrap();
+        repository
+            .config()
+            .unwrap()
+            .set_str("url.https://gitlab.com/.insteadOf", "gl:")
+            .unwrap();
+        assert_eq!(
+            select_source(&repository).unwrap(),
+            ReleaseSource::Gitlab {
+                path: "Grupo/Sub/Proyecto".into()
+            }
+        );
+        for invalid in [
+            "https://user@gitlab.com/a/b",
+            "https://gitlab.com:443/a/b",
+            "https://sub.gitlab.com/a/b",
+            "git@gitlab.com:a/b",
+            "https://gitlab.example/a/b",
+            "https://gitlab.com/a",
+        ] {
+            assert_eq!(super::source_from_url(invalid), None, "{invalid}");
+        }
     }
 
     #[test]

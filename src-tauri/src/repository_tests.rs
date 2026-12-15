@@ -12,12 +12,42 @@ pub(super) fn test_webview() -> tauri::WebviewWindow<MockRuntime> {
 fn test_webview_with_external_opener(
     external_opener: crate::commands::external_links::ExternalUrlOpener,
 ) -> tauri::WebviewWindow<MockRuntime> {
+    struct InertCredentials;
+    impl crate::commands::github::CredentialOperations for InertCredentials {
+        fn store(
+            &self,
+            _token: &str,
+        ) -> Result<gitcanvas_core::github::api::GitHubAccount, gitcanvas_core::error::AppError>
+        {
+            Ok(gitcanvas_core::github::api::GitHubAccount {
+                login: "test-account".into(),
+                name: None,
+            })
+        }
+        fn has(&self) -> Result<bool, gitcanvas_core::error::AppError> {
+            Ok(false)
+        }
+        fn forget(&self) -> Result<(), gitcanvas_core::error::AppError> {
+            Ok(())
+        }
+    }
+    test_webview_with_services(
+        external_opener,
+        crate::commands::github::CredentialService(std::sync::Arc::new(InertCredentials)),
+    )
+}
+
+fn test_webview_with_services(
+    external_opener: crate::commands::external_links::ExternalUrlOpener,
+    credentials: crate::commands::github::CredentialService,
+) -> tauri::WebviewWindow<MockRuntime> {
     let builder = super::specta_builder();
     let app = mock_builder()
         .manage(external_opener)
         .manage(crate::commands::github::CacheRoot(
             std::env::temp_dir().join("gitcanvas-test-cache"),
         ))
+        .manage(credentials)
         .manage(crate::commands::releases::ReleaseDataRoot(
             std::env::temp_dir().join("gitcanvas-test-data"),
         ))
@@ -100,6 +130,128 @@ pub(super) fn invoke(
 }
 
 #[test]
+fn github_credential_commands_dispatch_to_isolated_service_without_serializing_tokens() {
+    use std::sync::{Arc, Mutex};
+
+    #[derive(Default)]
+    struct Fake {
+        calls: Mutex<Vec<String>>,
+        stored: Mutex<bool>,
+    }
+    impl crate::commands::github::CredentialOperations for Fake {
+        fn store(
+            &self,
+            token: &str,
+        ) -> Result<gitcanvas_core::github::api::GitHubAccount, gitcanvas_core::error::AppError>
+        {
+            self.calls.lock().unwrap().push(format!("store:{token}"));
+            *self.stored.lock().unwrap() = true;
+            Ok(gitcanvas_core::github::api::GitHubAccount {
+                login: "synthetic-account".into(),
+                name: Some("Synthetic".into()),
+            })
+        }
+        fn has(&self) -> Result<bool, gitcanvas_core::error::AppError> {
+            self.calls.lock().unwrap().push("has".into());
+            Ok(*self.stored.lock().unwrap())
+        }
+        fn forget(&self) -> Result<(), gitcanvas_core::error::AppError> {
+            self.calls.lock().unwrap().push("forget".into());
+            *self.stored.lock().unwrap() = false;
+            Ok(())
+        }
+    }
+    let fake = Arc::new(Fake::default());
+    let webview = test_webview_with_services(
+        crate::commands::external_links::ExternalUrlOpener::new(|_| Ok(())),
+        crate::commands::github::CredentialService(fake.clone()),
+    );
+
+    let responses = [
+        invoke(
+            &webview,
+            "store_github_token",
+            json!({"token":"  synthetic-github-secret  "}),
+        )
+        .unwrap(),
+        invoke(&webview, "has_github_token", json!({})).unwrap(),
+        invoke(&webview, "forget_github_token", json!({})).unwrap(),
+        invoke(&webview, "has_github_token", json!({})).unwrap(),
+    ];
+
+    assert_eq!(
+        responses,
+        [
+            json!({"login":"synthetic-account","name":"Synthetic"}),
+            json!(true),
+            json!(null),
+            json!(false),
+        ]
+    );
+    assert_eq!(
+        *fake.calls.lock().unwrap(),
+        ["store:synthetic-github-secret", "has", "forget", "has"]
+    );
+    let serialized = serde_json::to_string(&responses).unwrap();
+    for secret in [
+        "synthetic-github-secret",
+        "synthetic-gitlab-secret",
+        "token",
+        "masked",
+    ] {
+        assert!(!serialized.contains(secret));
+    }
+}
+
+#[test]
+fn github_credential_command_errors_do_not_echo_secrets() {
+    use std::sync::Arc;
+
+    fn failure<T>() -> Result<T, gitcanvas_core::error::AppError> {
+        Err(gitcanvas_core::error::AppError::Internal(
+            "synthetic backend failure".into(),
+        ))
+    }
+    struct Failing;
+    impl crate::commands::github::CredentialOperations for Failing {
+        fn store(
+            &self,
+            _: &str,
+        ) -> Result<gitcanvas_core::github::api::GitHubAccount, gitcanvas_core::error::AppError>
+        {
+            failure()
+        }
+        fn has(&self) -> Result<bool, gitcanvas_core::error::AppError> {
+            failure()
+        }
+        fn forget(&self) -> Result<(), gitcanvas_core::error::AppError> {
+            failure()
+        }
+    }
+    let webview = test_webview_with_services(
+        crate::commands::external_links::ExternalUrlOpener::new(|_| Ok(())),
+        crate::commands::github::CredentialService(Arc::new(Failing)),
+    );
+
+    for (command, payload) in [
+        (
+            "store_github_token",
+            json!({"token":"synthetic-github-secret"}),
+        ),
+        ("has_github_token", json!({})),
+        ("forget_github_token", json!({})),
+    ] {
+        let error = invoke(&webview, command, payload).unwrap_err();
+        assert_eq!(
+            error,
+            json!({"kind":"Internal","message":"synthetic backend failure"}),
+            "{command}"
+        );
+        assert!(!error.to_string().contains("synthetic-github-secret"));
+    }
+}
+
+#[test]
 fn release_commands_reject_an_unopened_repository_before_provider_or_dialog_work() {
     use git2::Repository;
 
@@ -133,6 +285,603 @@ fn release_commands_reject_an_unopened_repository_before_provider_or_dialog_work
         let error = invoke(&webview, command, body).unwrap_err();
         assert_eq!(error["kind"], "InvalidRepository", "{command}: {error}");
     }
+}
+
+#[test]
+fn worktree_content_command_accepts_previous_and_defaults_to_saved() {
+    use git2::{Repository, Signature};
+    use std::fs;
+
+    let directory = tempfile::tempdir().unwrap();
+    let repository = Repository::init(directory.path()).unwrap();
+    let signature = Signature::now("Test", "test@example.test").unwrap();
+    let blob_id = repository.blob(b"HEAD version\n").unwrap();
+    let mut builder = repository.treebuilder(None).unwrap();
+    builder.insert("old.md", blob_id, 0o100_644).unwrap();
+    let tree_id = builder.write().unwrap();
+    let tree = repository.find_tree(tree_id).unwrap();
+    let commit = repository
+        .commit(
+            Some("refs/heads/main"),
+            &signature,
+            &signature,
+            "initial",
+            &tree,
+            &[],
+        )
+        .unwrap();
+    repository.set_head("refs/heads/main").unwrap();
+    fs::write(directory.path().join("old.md"), "INDEX version\n").unwrap();
+    fs::write(directory.path().join("new.md"), "INDEX version\n").unwrap();
+    let mut index = repository.index().unwrap();
+    index.remove_path(std::path::Path::new("old.md")).unwrap();
+    index.add_path(std::path::Path::new("new.md")).unwrap();
+    index.write().unwrap();
+    fs::write(directory.path().join("new.md"), "DISK version\n").unwrap();
+    drop(tree);
+    let path = directory.path().to_str().unwrap();
+    let webview = test_webview();
+    invoke(&webview, "open_repository", json!({"path": path})).unwrap();
+
+    let previous = invoke(
+        &webview,
+        "get_worktree_file_content",
+        json!({"path": path, "request": {"side": "staged", "path": "new.md", "version": "previous", "previous_path": "old.md", "expected_revision": null, "expand": false}}),
+    ).unwrap();
+    assert_eq!(previous["text"], "HEAD version\n");
+
+    let saved = invoke(
+        &webview,
+        "get_worktree_file_content",
+        json!({"path": path, "request": {"side": "staged", "path": "new.md", "expected_revision": null, "expand": false}}),
+    ).unwrap();
+    assert_eq!(saved["text"], "INDEX version\n");
+    assert_eq!(repository.head().unwrap().target(), Some(commit));
+}
+
+#[test]
+fn worktree_content_ipc_rejects_stale_revision_then_reads_updated_content() {
+    use git2::{Repository, Signature};
+    use std::fs;
+
+    let directory = tempfile::tempdir().unwrap();
+    let repository = Repository::init(directory.path()).unwrap();
+    let signature = Signature::now("Test", "test@example.test").unwrap();
+    let blob_id = repository.blob(b"original\n").unwrap();
+    let mut builder = repository.treebuilder(None).unwrap();
+    builder.insert("file.md", blob_id, 0o100_644).unwrap();
+    let tree_id = builder.write().unwrap();
+    let tree = repository.find_tree(tree_id).unwrap();
+    repository
+        .commit(
+            Some("refs/heads/main"),
+            &signature,
+            &signature,
+            "initial",
+            &tree,
+            &[],
+        )
+        .unwrap();
+    repository.set_head("refs/heads/main").unwrap();
+    fs::write(directory.path().join("file.md"), "original\n").unwrap();
+    drop(tree);
+    let path = directory.path().to_str().unwrap();
+    let webview = test_webview();
+    invoke(&webview, "open_repository", json!({"path": path})).unwrap();
+    let snapshot = invoke(&webview, "get_worktree_snapshot", json!({"path": path, "request": {"staged_cursor": null, "unstaged_cursor": null, "limit": null, "expected_revision": null}})).unwrap();
+    fs::write(directory.path().join("file.md"), "updated\n").unwrap();
+    let stale = invoke(&webview, "get_worktree_file_content", json!({"path": path, "request": {"side": "unstaged", "path": "file.md", "version": "saved", "expected_revision": snapshot["revision"], "expand": false}})).unwrap_err();
+    assert_eq!(stale["kind"], "WorktreeChanged");
+    let updated_snapshot = invoke(&webview, "get_worktree_snapshot", json!({"path": path, "request": {"staged_cursor": null, "unstaged_cursor": null, "limit": null, "expected_revision": null}})).unwrap();
+    let content = invoke(&webview, "get_worktree_file_content", json!({"path": path, "request": {"side": "unstaged", "path": "file.md", "version": "saved", "expected_revision": updated_snapshot["revision"], "expand": false}})).unwrap();
+    assert_eq!(content["text"], "updated\n");
+}
+
+#[test]
+fn worktree_content_ipc_returns_previous_conflict_and_too_large_statuses() {
+    use git2::{IndexEntry, IndexTime, Repository, Signature};
+    use std::fs;
+
+    let directory = tempfile::tempdir().unwrap();
+    let repository = Repository::init(directory.path()).unwrap();
+    let signature = Signature::now("Test", "test@example.test").unwrap();
+    let blob_id = repository.blob(b"HEAD\n").unwrap();
+    let mut builder = repository.treebuilder(None).unwrap();
+    builder.insert("conflict.md", blob_id, 0o100_644).unwrap();
+    builder
+        .insert(
+            "large.md",
+            repository.blob(&vec![b'x'; 3 * 1024 * 1024]).unwrap(),
+            0o100_644,
+        )
+        .unwrap();
+    let tree_id = builder.write().unwrap();
+    let tree = repository.find_tree(tree_id).unwrap();
+    repository
+        .commit(
+            Some("refs/heads/main"),
+            &signature,
+            &signature,
+            "initial",
+            &tree,
+            &[],
+        )
+        .unwrap();
+    repository.set_head("refs/heads/main").unwrap();
+    fs::write(
+        directory.path().join("large.md"),
+        vec![b'x'; 3 * 1024 * 1024],
+    )
+    .unwrap();
+    let mut index = repository.index().unwrap();
+    index.clear().unwrap();
+    let ids = [
+        repository.blob(b"base\n").unwrap(),
+        repository.blob(b"ours\n").unwrap(),
+        repository.blob(b"theirs\n").unwrap(),
+    ];
+    for (stage, id) in (1_u16..=3).zip(ids) {
+        index
+            .add(&IndexEntry {
+                ctime: IndexTime::new(0, 0),
+                mtime: IndexTime::new(0, 0),
+                dev: 0,
+                ino: 0,
+                mode: 0o100_644,
+                uid: 0,
+                gid: 0,
+                file_size: 0,
+                id,
+                flags: stage << 12,
+                flags_extended: 0,
+                path: b"conflict.md".to_vec(),
+            })
+            .unwrap();
+    }
+    index.add_path(std::path::Path::new("large.md")).unwrap();
+    index.write().unwrap();
+    fs::write(directory.path().join("conflict.md"), "worktree\n").unwrap();
+    fs::write(
+        directory.path().join("large.md"),
+        vec![b'y'; 3 * 1024 * 1024],
+    )
+    .unwrap();
+    drop(tree);
+    let path = directory.path().to_str().unwrap();
+    let webview = test_webview();
+    invoke(&webview, "open_repository", json!({"path": path})).unwrap();
+    for (file, expected) in [("conflict.md", "conflict"), ("large.md", "tooLarge")] {
+        let result = invoke(&webview, "get_worktree_file_content", json!({"path": path, "request": {"side": "staged", "path": file, "version": "previous", "previous_path": file, "expected_revision": null, "expand": false}})).unwrap();
+        assert_eq!(result["status"], expected, "{file}: {result}");
+        assert!(result["text"].is_null(), "{file}: {result}");
+    }
+}
+
+#[test]
+fn worktree_content_ipc_reads_unstaged_previous_from_index() {
+    use git2::{Repository, Signature};
+    use std::fs;
+
+    let directory = tempfile::tempdir().unwrap();
+    let repository = Repository::init(directory.path()).unwrap();
+    let signature = Signature::now("Test", "test@example.test").unwrap();
+    let blob_id = repository.blob(b"HEAD\n").unwrap();
+    let mut builder = repository.treebuilder(None).unwrap();
+    builder.insert("file.md", blob_id, 0o100_644).unwrap();
+    let tree_id = builder.write().unwrap();
+    let tree = repository.find_tree(tree_id).unwrap();
+    repository
+        .commit(
+            Some("refs/heads/main"),
+            &signature,
+            &signature,
+            "initial",
+            &tree,
+            &[],
+        )
+        .unwrap();
+    repository.set_head("refs/heads/main").unwrap();
+    fs::write(directory.path().join("file.md"), "INDEX\n").unwrap();
+    let mut index = repository.index().unwrap();
+    index.add_path(std::path::Path::new("file.md")).unwrap();
+    index.write().unwrap();
+    fs::write(directory.path().join("file.md"), "DISK\n").unwrap();
+    drop(tree);
+
+    let path = directory.path().to_str().unwrap();
+    let webview = test_webview();
+    invoke(&webview, "open_repository", json!({"path": path})).unwrap();
+    let previous = invoke(
+        &webview,
+        "get_worktree_file_content",
+        json!({"path": path, "request": {"side": "unstaged", "path": "file.md", "version": "previous", "expected_revision": null, "expand": false}}),
+    )
+    .unwrap();
+    assert_eq!(previous["text"], "INDEX\n");
+    let saved = invoke(
+        &webview,
+        "get_worktree_file_content",
+        json!({"path": path, "request": {"side": "unstaged", "path": "file.md", "version": "saved", "expected_revision": null, "expand": false}}),
+    )
+    .unwrap();
+    assert_eq!(saved["text"], "DISK\n");
+}
+
+#[test]
+fn worktree_content_ipc_returns_previous_intent_to_add_and_binary_statuses() {
+    use git2::{IndexEntry, IndexTime, Repository, Signature};
+    use std::fs;
+
+    let directory = tempfile::tempdir().unwrap();
+    let repository = Repository::init(directory.path()).unwrap();
+    let signature = Signature::now("Test", "test@example.test").unwrap();
+    let binary_id = repository.blob(b"\0binary").unwrap();
+    let mut builder = repository.treebuilder(None).unwrap();
+    builder.insert("binary.bin", binary_id, 0o100_644).unwrap();
+    let tree_id = builder.write().unwrap();
+    let tree = repository.find_tree(tree_id).unwrap();
+    repository
+        .commit(
+            Some("refs/heads/main"),
+            &signature,
+            &signature,
+            "initial",
+            &tree,
+            &[],
+        )
+        .unwrap();
+    repository.set_head("refs/heads/main").unwrap();
+    fs::write(directory.path().join("intent.txt"), "working content\n").unwrap();
+    fs::write(directory.path().join("binary.bin"), b"\0binary").unwrap();
+
+    let mut index = repository.index().unwrap();
+    index.add_path(std::path::Path::new("intent.txt")).unwrap();
+    let mut intent = index
+        .get_path(std::path::Path::new("intent.txt"), 0)
+        .unwrap();
+    intent.flags_extended = git2::IndexEntryExtendedFlag::INTENT_TO_ADD.bits();
+    index.add(&intent).unwrap();
+    index
+        .add(&IndexEntry {
+            ctime: IndexTime::new(0, 0),
+            mtime: IndexTime::new(0, 0),
+            dev: 0,
+            ino: 0,
+            mode: 0o100_644,
+            uid: 0,
+            gid: 0,
+            file_size: 7,
+            id: binary_id,
+            flags: 0,
+            flags_extended: 0,
+            path: b"binary.bin".to_vec(),
+        })
+        .unwrap();
+    index.write().unwrap();
+    drop(tree);
+
+    let path = directory.path().to_str().unwrap();
+    let webview = test_webview();
+    invoke(&webview, "open_repository", json!({"path": path})).unwrap();
+    for (file, expected) in [("intent.txt", "noPrevious"), ("binary.bin", "binary")] {
+        let result = invoke(
+            &webview,
+            "get_worktree_file_content",
+            json!({"path": path, "request": {"side": "staged", "path": file, "version": "previous", "expected_revision": null, "expand": false}}),
+        )
+        .unwrap();
+        assert_eq!(result["status"], expected, "{file}: {result}");
+        assert!(result["text"].is_null(), "{file}: {result}");
+    }
+}
+
+#[test]
+fn invoke_repite_t2_t3_serializado() {
+    let directory = tempfile::tempdir().unwrap();
+    let repository = Repository::init(directory.path()).unwrap();
+    let signature = Signature::now("Test", "test@example.test").unwrap();
+    commit_base_with_invalid_entries(&repository, &signature);
+    stage_conflicting_index(&repository);
+    let stash_id = create_stash(&repository, &signature);
+    write_worktree_files(directory.path());
+    assert_index_conflict_stages(directory.path());
+
+    let path = directory.path().to_str().unwrap();
+    let webview = test_webview();
+    invoke(&webview, "open_repository", json!({"path": path})).unwrap();
+    let snapshot = invoke(&webview, "get_worktree_snapshot", json!({"path": path, "request": {"staged_cursor": null, "unstaged_cursor": null, "limit": null, "expected_revision": null}})).unwrap();
+    assert_invalid_and_conflict_surfaces(&webview, path, &snapshot["revision"]);
+    let previous = invoke(&webview, "get_worktree_file_content", json!({"path": path, "request": {"side": "unstaged", "path": "disk.md", "version": "previous", "expected_revision": snapshot["revision"], "expand": false}})).unwrap();
+    assert_eq!(previous["text"], "index disk side\n", "{previous}");
+    let saved = invoke(&webview, "get_worktree_file_content", json!({"path": path, "request": {"side": "unstaged", "path": "disk.md", "version": "saved", "expected_revision": snapshot["revision"], "expand": false}})).unwrap();
+    assert_eq!(saved["status"], "binary", "{saved}");
+    assert_eq!(saved["omitted"], "Binary", "{saved}");
+    assert!(saved["text"].is_null(), "{saved}");
+
+    for mode in ["all", "staged", "unstaged"] {
+        let stash_page = invoke(
+            &webview,
+            "get_stash_files",
+            json!({"path": path, "request": {"stash_id": stash_id.to_string(), "mode": mode, "limit": null, "cursor": null}}),
+        )
+        .unwrap();
+        let stash_file = stash_page["files"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|file| file["file"]["path"] == "stash.md")
+            .unwrap();
+        let stash_selection =
+            json!({"stash_id": stash_id.to_string(), "mode": mode, "file_key": stash_file["key"]});
+        for side in ["previous", "saved"] {
+            let content = invoke(
+                &webview,
+                "get_stash_file_content",
+                json!({"path": path, "request": {"file": stash_selection, "side": side, "expand": false}}),
+            )
+            .unwrap();
+            assert_eq!(
+                content["outcome"]["kind"], "available",
+                "{mode}/{side}: {content}"
+            );
+            assert_eq!(
+                content["outcome"]["content"]["omitted"], "Binary",
+                "{mode}/{side}: {content}"
+            );
+            assert!(
+                content["outcome"]["content"]["text"].is_null(),
+                "{mode}/{side}: {content}"
+            );
+        }
+    }
+}
+
+use git2::{IndexEntry, IndexTime, Repository, Signature};
+use std::fs;
+
+// Preparación del repositorio de la prueba IPC: base con entradas inválidas, índice en conflicto y stash.
+fn commit_base_with_invalid_entries(repository: &Repository, signature: &Signature) {
+    let head_blob = repository.blob(b"HEAD \xff invalid\n").unwrap();
+    let mut builder = repository.treebuilder(None).unwrap();
+    builder.insert("invalid.md", head_blob, 0o100_644).unwrap();
+    builder.insert("conflict.md", head_blob, 0o100_644).unwrap();
+    let disk_blob = repository.blob(b"HEAD disk side\n").unwrap();
+    builder.insert("disk.md", disk_blob, 0o100_644).unwrap();
+    let tree_id = builder.write().unwrap();
+    let tree = repository.find_tree(tree_id).unwrap();
+    repository
+        .commit(Some("HEAD"), signature, signature, "base", &tree, &[])
+        .unwrap();
+    repository.set_head("refs/heads/master").unwrap();
+}
+
+fn stage_conflicting_index(repository: &Repository) {
+    let invalid = repository.blob(b"index \xff invalid\n").unwrap();
+    let mut index = repository.index().unwrap();
+    index
+        .add(&IndexEntry {
+            ctime: IndexTime::new(0, 0),
+            mtime: IndexTime::new(0, 0),
+            dev: 0,
+            ino: 0,
+            mode: 0o100_644,
+            uid: 0,
+            gid: 0,
+            file_size: 0,
+            id: invalid,
+            flags: 0,
+            flags_extended: 0,
+            path: b"invalid.md".to_vec(),
+        })
+        .unwrap();
+    for stage in 1_u16..=3 {
+        index
+            .add(&IndexEntry {
+                ctime: IndexTime::new(0, 0),
+                mtime: IndexTime::new(0, 0),
+                dev: 0,
+                ino: 0,
+                mode: 0o100_644,
+                uid: 0,
+                gid: 0,
+                file_size: 0,
+                id: repository
+                    .blob(format!("conflict {stage}\n").as_bytes())
+                    .unwrap(),
+                flags: stage << 12,
+                flags_extended: 0,
+                path: b"conflict.md".to_vec(),
+            })
+            .unwrap();
+    }
+    let disk_index_blob = repository.blob(b"index disk side\n").unwrap();
+    index
+        .add(&IndexEntry {
+            ctime: IndexTime::new(0, 0),
+            mtime: IndexTime::new(0, 0),
+            dev: 0,
+            ino: 0,
+            mode: 0o100_644,
+            uid: 0,
+            gid: 0,
+            file_size: 0,
+            id: disk_index_blob,
+            flags: 0,
+            flags_extended: 0,
+            path: b"disk.md".to_vec(),
+        })
+        .unwrap();
+    index.write().unwrap();
+}
+
+fn create_stash(repository: &Repository, signature: &Signature) -> git2::Oid {
+    let base_commit = repository.head().unwrap().peel_to_commit().unwrap();
+    let base_tree = base_commit.tree().unwrap();
+    let mut stash_base_builder = repository.treebuilder(Some(&base_tree)).unwrap();
+    stash_base_builder
+        .insert(
+            "stash.md",
+            repository.blob(b"previous \xff\n").unwrap(),
+            0o100_644,
+        )
+        .unwrap();
+    let stash_base_tree = repository
+        .find_tree(stash_base_builder.write().unwrap())
+        .unwrap();
+    let stash_base = repository
+        .commit(
+            Some("HEAD"),
+            signature,
+            signature,
+            "stash base",
+            &stash_base_tree,
+            &[&base_commit],
+        )
+        .unwrap();
+    let stash_base_commit = repository.find_commit(stash_base).unwrap();
+    let mut stash_index_builder = repository.treebuilder(Some(&stash_base_tree)).unwrap();
+    stash_index_builder
+        .insert(
+            "stash.md",
+            repository.blob(b"index \xff\n").unwrap(),
+            0o100_644,
+        )
+        .unwrap();
+    let stash_index_tree = repository
+        .find_tree(stash_index_builder.write().unwrap())
+        .unwrap();
+    let stash_index = repository
+        .commit(
+            Some("refs/heads/stash-index"),
+            signature,
+            signature,
+            "stash index",
+            &stash_index_tree,
+            &[&stash_base_commit],
+        )
+        .unwrap();
+    let stash_index_commit = repository.find_commit(stash_index).unwrap();
+    let mut stash_worktree_builder = repository.treebuilder(Some(&stash_index_tree)).unwrap();
+    stash_worktree_builder
+        .insert(
+            "stash.md",
+            repository.blob(b"saved \xff\n").unwrap(),
+            0o100_644,
+        )
+        .unwrap();
+    let stash_worktree_tree = repository
+        .find_tree(stash_worktree_builder.write().unwrap())
+        .unwrap();
+    let stash_id = repository
+        .commit(
+            Some("refs/heads/stash-wip"),
+            signature,
+            signature,
+            "stash worktree",
+            &stash_worktree_tree,
+            &[&stash_base_commit, &stash_index_commit],
+        )
+        .unwrap();
+    repository.reference_ensure_log("refs/stash").unwrap();
+    repository
+        .reference("refs/stash", stash_id, true, "On main: invalid markdown")
+        .unwrap();
+    stash_id
+}
+
+fn write_worktree_files(directory: &std::path::Path) {
+    fs::write(directory.join("invalid.md"), "disk legible\n").unwrap();
+    fs::write(directory.join("conflict.md"), "worktree legible\n").unwrap();
+    fs::write(directory.join("disk.md"), b"disk \xff invalid\n").unwrap();
+}
+
+fn assert_index_conflict_stages(directory: &std::path::Path) {
+    let reopened = Repository::open(directory).unwrap();
+    let reopened_index = reopened.index().unwrap();
+    let conflict_stages = reopened_index
+        .iter()
+        .filter(|entry| entry.path == b"conflict.md")
+        .map(|entry| entry.flags >> 12)
+        .collect::<Vec<_>>();
+    assert_eq!(conflict_stages, vec![1, 2, 3]);
+}
+
+fn assert_invalid_and_conflict_surfaces(
+    webview: &tauri::WebviewWindow<MockRuntime>,
+    path: &str,
+    revision: &Value,
+) {
+    for (file, expected_status, expected_omission) in [("invalid.md", "binary", "Binary")] {
+        for version in ["previous", "saved"] {
+            let response = invoke(webview, "get_worktree_file_content", json!({"path": path, "request": {"side": "staged", "path": file, "version": version, "expected_revision": revision, "expand": false}})).unwrap();
+            assert_eq!(
+                response["status"], expected_status,
+                "{file}/{version}: {response}"
+            );
+            assert_eq!(
+                response["omitted"], expected_omission,
+                "{file}/{version}: {response}"
+            );
+            assert!(response["text"].is_null(), "{file}/{version}: {response}");
+            assert!(!response.to_string().contains("\u{fffd}"));
+        }
+    }
+    for side in ["staged", "unstaged"] {
+        for version in ["previous", "saved"] {
+            let response = invoke(webview, "get_worktree_file_content", json!({"path": path, "request": {"side": side, "path": "conflict.md", "version": version, "expected_revision": revision, "expand": false}})).unwrap();
+            assert_eq!(
+                response["status"], "conflict",
+                "{side}/{version}: {response}"
+            );
+            assert_eq!(
+                response["omitted"], "Conflict",
+                "{side}/{version}: {response}"
+            );
+            assert!(response["text"].is_null(), "{side}/{version}: {response}");
+            assert!(!response.to_string().contains("\u{fffd}"));
+        }
+    }
+}
+
+#[test]
+fn preview_docs_solo_describe_lo_comprobado() {
+    let context = include_str!("../../CONTEXT.md");
+    let changelog = include_str!("../../CHANGELOG.md");
+    assert!(context.contains("Markdown file previews"));
+    assert!(context.contains("2 MiB"));
+    assert!(context.contains("32 MiB"));
+    assert!(context.contains("stash"));
+    assert!(changelog.contains("Local file comparisons"));
+    assert!(changelog.contains("Unreleased"));
+    assert!(!context.contains("stash uses SafeMarkdown"));
+}
+
+#[test]
+fn expand_sobre_32_mib_devuelve_resource_limit() {
+    use git2::{Repository, Signature};
+    use std::fs;
+
+    let directory = tempfile::tempdir().unwrap();
+    let repository = Repository::init(directory.path()).unwrap();
+    let signature = Signature::now("Test", "test@example.test").unwrap();
+    let content = vec![b'x'; 32 * 1024 * 1024 + 1];
+    let blob = repository.blob(&content).unwrap();
+    let mut builder = repository.treebuilder(None).unwrap();
+    builder.insert("large.md", blob, 0o100_644).unwrap();
+    let tree_id = builder.write().unwrap();
+    let tree = repository.find_tree(tree_id).unwrap();
+    repository
+        .commit(Some("HEAD"), &signature, &signature, "large", &tree, &[])
+        .unwrap();
+    repository.set_head("refs/heads/master").unwrap();
+    fs::write(directory.path().join("large.md"), &content).unwrap();
+    drop(tree);
+
+    let path = directory.path().to_str().unwrap();
+    let webview = test_webview();
+    invoke(&webview, "open_repository", json!({"path": path})).unwrap();
+    let error = invoke(&webview, "get_worktree_file_content", json!({"path": path, "request": {"side": "unstaged", "path": "large.md", "version": "saved", "expected_revision": null, "expand": true}})).unwrap_err();
+    assert_eq!(error["kind"], "ResourceLimitExceeded", "{error}");
 }
 
 #[test]

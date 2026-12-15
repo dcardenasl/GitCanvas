@@ -145,36 +145,43 @@ fn blob_size_limits_are_applied_before_content_is_returned() {
 }
 
 #[test]
-fn a_file_with_invalid_utf8_is_shown_rather_than_refused() {
+fn mv19_t1_secuencias_del_plan_y_utf8_valido_exacto() {
     let fixture = Fixture::new();
-    // A lone continuation byte inside otherwise valid text: not enough for
-    // libgit2 to call it binary, but not valid UTF-8 either.
-    let commit = fixture.commit_files(
-        "refs/heads/main",
-        "first",
-        &[],
-        1_000,
-        &[("odd.txt", b"valid\n\xffstill readable\n")],
-    );
+    let long_valid_prefix = [b"valid\n".as_slice(), &vec![b'x'; 8_000]].concat();
+    let invalid_after_prefix = [long_valid_prefix.as_slice(), b"\xff\n"].concat();
+    let inputs: &[(&str, &[u8])] = &[
+        ("continuation", b"valid\n\xffstill readable\n"),
+        ("truncated", b"valid\n\xe2\x82"),
+        ("overlong", b"valid\n\xc0\xaf"),
+        ("continuation_sequence", b"\xff\n"),
+        ("invalid_continuation", b"\xc3\x28"),
+        ("after_valid_prefix", &invalid_after_prefix),
+        ("valid_unicode", "á🙂\n".as_bytes()),
+    ];
+    let commit = fixture.commit_files("refs/heads/main", "first", &[], 1_000, inputs);
 
-    let content = get_file_content(
-        &open(&fixture),
-        &request(&commit.to_string(), "odd.txt", false),
-    )
-    .unwrap();
-
-    assert!(
-        content.text.is_some(),
-        "a stray byte must not hide the file"
-    );
-    assert!(content.text.as_ref().unwrap().contains("still readable"));
+    for (path, raw) in inputs {
+        for expand in [false, true] {
+            let content =
+                get_file_content(&open(&fixture), &request(&commit.to_string(), path, expand))
+                    .unwrap();
+            if *path == "valid_unicode" {
+                assert_eq!(content.omitted, None);
+                assert_eq!(content.text.as_deref(), Some("á🙂\n"));
+            } else {
+                assert_eq!(content.omitted, Some(DiffOmission::Binary));
+                assert!(content.text.is_none());
+            }
+            assert_eq!(content.bytes, raw.len().to_string());
+        }
+    }
 }
 
 #[test]
-fn decoded_utf8_replacements_cannot_bypass_initial_or_expanded_content_limits() {
+fn invalid_utf8_does_not_expand_into_replacement_text_or_bypass_byte_limits() {
     let fixture = Fixture::new();
     let initial = vec![0xff; 1024 * 1024];
-    let hard = vec![0xff; 11 * 1024 * 1024];
+    let hard = vec![0xff; 32 * 1024 * 1024 + 1];
     let commit = fixture.commit_files(
         "refs/heads/main",
         "invalid text",
@@ -185,14 +192,12 @@ fn decoded_utf8_replacements_cannot_bypass_initial_or_expanded_content_limits() 
     let active = open(&fixture);
     let omitted =
         get_file_content(&active, &request(&commit.to_string(), "initial", false)).unwrap();
-    assert_eq!(omitted.omitted, Some(DiffOmission::TooLarge));
+    assert_eq!(omitted.omitted, Some(DiffOmission::Binary));
     assert!(omitted.text.is_none());
     let expanded =
         get_file_content(&active, &request(&commit.to_string(), "initial", true)).unwrap();
-    assert_eq!(
-        expanded.text.as_ref().unwrap().len(),
-        initial.len().saturating_mul(3)
-    );
+    assert_eq!(expanded.omitted, Some(DiffOmission::Binary));
+    assert!(expanded.text.is_none());
     assert!(matches!(
         get_file_content(&active, &request(&commit.to_string(), "hard", true)),
         Err(AppError::ResourceLimitExceeded(_))

@@ -116,5 +116,5 @@ an authorized open. Serialized writing keeps the final state predictable, but a 
 disk failure can prevent saving and is reported. The schema allows validated future
 evolution, without silently adapting unknown versions. Staging and creating commits,
 drafts and mutual exclusion between worktrees were assigned to v0.4 when this was
-written and are now planned for v0.13 (see [ROADMAP.md](../../ROADMAP.md)); this delivery
+written and are now planned for v0.12 (see [ROADMAP.md](../../ROADMAP.md)); this delivery
 does not introduce them.

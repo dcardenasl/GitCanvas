@@ -17,7 +17,7 @@ use gitcanvas_core::{
     repository::ActiveRepo,
     worktree::{
         get_worktree_file_content, get_worktree_file_diff, get_worktree_fingerprint,
-        get_worktree_image, get_worktree_snapshot, WorktreeFileContentRequest,
+        get_worktree_image, get_worktree_snapshot, ContentVersion, WorktreeFileContentRequest,
         WorktreeFileDiffRequest, WorktreeImageRequest, WorktreeSide, WorktreeSnapshotRequest,
     },
 };
@@ -210,6 +210,8 @@ fn includes_new_files_but_respects_gitignore_for_reads_and_listing() {
     let untracked = get_worktree_file_content(
         &repository,
         &WorktreeFileContentRequest {
+            version: ContentVersion::Saved,
+            previous_path: None,
             side: WorktreeSide::Unstaged,
             path: "untracked.txt".into(),
             expected_revision: None,
@@ -222,6 +224,8 @@ fn includes_new_files_but_respects_gitignore_for_reads_and_listing() {
     let error = get_worktree_file_content(
         &repository,
         &WorktreeFileContentRequest {
+            version: ContentVersion::Saved,
+            previous_path: None,
             side: WorktreeSide::Unstaged,
             path: "ignored.txt".into(),
             expected_revision: None,
@@ -254,6 +258,8 @@ fn reads_the_index_or_disk_version_of_a_local_file() {
     let staged = get_worktree_file_content(
         &repository,
         &WorktreeFileContentRequest {
+            version: ContentVersion::Saved,
+            previous_path: None,
             side: WorktreeSide::Staged,
             path: "a.txt".into(),
             expected_revision: None,
@@ -264,6 +270,8 @@ fn reads_the_index_or_disk_version_of_a_local_file() {
     let unstaged = get_worktree_file_content(
         &repository,
         &WorktreeFileContentRequest {
+            version: ContentVersion::Saved,
+            previous_path: None,
             side: WorktreeSide::Unstaged,
             path: "a.txt".into(),
             expected_revision: None,
@@ -277,18 +285,177 @@ fn reads_the_index_or_disk_version_of_a_local_file() {
 }
 
 #[test]
-fn staged_blob_limits_are_checked_before_reading_the_content() {
+fn old_content_requests_default_to_saved_version() {
     let fixture = Fixture::new();
     let commit = fixture.commit_files(
         "refs/heads/main",
         "initial",
         &[],
         1_000,
-        &[("a.txt", b"base\n")],
+        &[("file.md", b"saved\n")],
     );
     clean_checkout(&fixture, commit);
+    fs::write(fixture.dir.path().join("file.md"), "disk\n").unwrap();
+    let request: WorktreeFileContentRequest = serde_json::from_value(serde_json::json!({
+        "side": "staged",
+        "path": "file.md",
+        "expected_revision": null,
+        "expand": false
+    }))
+    .unwrap();
+    assert_eq!(request.version, ContentVersion::Saved);
+    assert_eq!(request.previous_path, None);
+    let response = get_worktree_file_content(&active(&fixture), &request).unwrap();
+    assert_eq!(response.text.as_deref(), Some("saved\n"));
+}
+
+#[test]
+fn stale_revision_is_rejected_for_worktree_content() {
+    let fixture = Fixture::new();
+    let commit = fixture.commit_files(
+        "refs/heads/main",
+        "initial",
+        &[],
+        1_000,
+        &[("file.md", b"saved\n")],
+    );
+    clean_checkout(&fixture, commit);
+    let error = get_worktree_file_content(
+        &active(&fixture),
+        &WorktreeFileContentRequest {
+            side: WorktreeSide::Unstaged,
+            path: "file.md".into(),
+            version: ContentVersion::Saved,
+            previous_path: None,
+            expected_revision: Some("stale".into()),
+            expand: false,
+        },
+    )
+    .unwrap_err();
+    assert!(matches!(error, AppError::WorktreeChanged(_)));
+}
+
+#[test]
+fn stale_content_revision_can_be_retried_with_the_updated_revision() {
+    let fixture = Fixture::new();
+    let commit = fixture.commit_files(
+        "refs/heads/main",
+        "initial",
+        &[],
+        1_000,
+        &[("file.md", b"saved\n")],
+    );
+    clean_checkout(&fixture, commit);
+    let active = active(&fixture);
+    let initial = get_worktree_snapshot(
+        &active,
+        &WorktreeSnapshotRequest {
+            staged_cursor: None,
+            unstaged_cursor: None,
+            limit: None,
+            expected_revision: None,
+        },
+    )
+    .unwrap();
+    fs::write(fixture.dir.path().join("file.md"), "updated\n").unwrap();
+    let stale = get_worktree_file_content(
+        &active,
+        &WorktreeFileContentRequest {
+            side: WorktreeSide::Unstaged,
+            path: "file.md".into(),
+            version: ContentVersion::Saved,
+            previous_path: None,
+            expected_revision: Some(initial.revision),
+            expand: false,
+        },
+    )
+    .unwrap_err();
+    assert!(matches!(stale, AppError::WorktreeChanged(_)));
+    let updated = get_worktree_snapshot(
+        &active,
+        &WorktreeSnapshotRequest {
+            staged_cursor: None,
+            unstaged_cursor: None,
+            limit: None,
+            expected_revision: None,
+        },
+    )
+    .unwrap();
+    let content = get_worktree_file_content(
+        &active,
+        &WorktreeFileContentRequest {
+            side: WorktreeSide::Unstaged,
+            path: "file.md".into(),
+            version: ContentVersion::Saved,
+            previous_path: None,
+            expected_revision: Some(updated.revision),
+            expand: false,
+        },
+    )
+    .unwrap();
+    assert_eq!(content.text.as_deref(), Some("updated\n"));
+}
+
+#[test]
+fn reads_previous_and_saved_text_versions_for_staged_and_unstaged_changes() {
+    let fixture = Fixture::new();
+    let commit = fixture.commit_files(
+        "refs/heads/main",
+        "initial",
+        &[],
+        1_000,
+        &[("old.md", b"head\n")],
+    );
+    clean_checkout(&fixture, commit);
+    fs::write(fixture.dir.path().join("old.md"), "index\n").unwrap();
+    fs::write(fixture.dir.path().join("new.md"), "index\n").unwrap();
+    let mut index = fixture.repo.index().unwrap();
+    index.add_path(Path::new("old.md")).unwrap();
+    index.remove_path(Path::new("old.md")).unwrap();
+    index.add_path(Path::new("new.md")).unwrap();
+    index.write().unwrap();
+    fs::write(fixture.dir.path().join("new.md"), "disk\n").unwrap();
+
+    let active = active(&fixture);
+    for (side, version, expected) in [
+        (WorktreeSide::Staged, ContentVersion::Previous, "head\n"),
+        (WorktreeSide::Staged, ContentVersion::Saved, "index\n"),
+        (WorktreeSide::Unstaged, ContentVersion::Previous, "index\n"),
+        (WorktreeSide::Unstaged, ContentVersion::Saved, "disk\n"),
+    ] {
+        let response = get_worktree_file_content(
+            &active,
+            &WorktreeFileContentRequest {
+                side,
+                path: "new.md".into(),
+                version,
+                previous_path: Some("old.md".into()),
+                expected_revision: None,
+                expand: false,
+            },
+        )
+        .unwrap();
+        assert_eq!(response.text.as_deref(), Some(expected));
+    }
+}
+
+#[test]
+fn staged_blob_limits_are_checked_before_reading_the_content() {
+    let fixture = Fixture::new();
     let contents = vec![b'x'; 32 * 1024 * 1024 + 1];
-    fs::write(fixture.dir.path().join("huge.txt"), &contents).unwrap();
+    let commit = fixture.commit_files(
+        "refs/heads/main",
+        "initial",
+        &[],
+        1_000,
+        &[("a.txt", b"base\n"), ("huge.txt", &contents)],
+    );
+    clean_checkout(&fixture, commit);
+    fs::write(
+        fixture.dir.path().join("huge.txt"),
+        [&contents[..], b"changed"].concat(),
+    )
+    .unwrap();
     let mut index = fixture.repo.index().unwrap();
     index.add_path(Path::new("huge.txt")).unwrap();
     index.write().unwrap();
@@ -297,6 +464,8 @@ fn staged_blob_limits_are_checked_before_reading_the_content() {
     let withheld = get_worktree_file_content(
         &repository,
         &WorktreeFileContentRequest {
+            version: ContentVersion::Saved,
+            previous_path: None,
             side: WorktreeSide::Staged,
             path: "huge.txt".into(),
             expected_revision: None,
@@ -304,16 +473,42 @@ fn staged_blob_limits_are_checked_before_reading_the_content() {
         },
     )
     .unwrap();
-    assert_eq!(withheld.bytes, contents.len().to_string());
+    assert_eq!(
+        withheld.bytes,
+        (contents.len() + b"changed".len()).to_string()
+    );
     assert_eq!(
         withheld.omitted,
         Some(gitcanvas_core::diff::DiffOmission::TooLarge)
     );
+    assert_eq!(
+        withheld.status,
+        gitcanvas_core::worktree::WorktreeContentStatus::TooLarge
+    );
     assert!(withheld.text.is_none());
+
+    let previous = get_worktree_file_content(
+        &repository,
+        &WorktreeFileContentRequest {
+            side: WorktreeSide::Staged,
+            path: "huge.txt".into(),
+            version: ContentVersion::Previous,
+            previous_path: None,
+            expected_revision: None,
+            expand: false,
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        previous.status,
+        gitcanvas_core::worktree::WorktreeContentStatus::TooLarge
+    );
 
     let error = get_worktree_file_content(
         &repository,
         &WorktreeFileContentRequest {
+            version: ContentVersion::Saved,
+            previous_path: None,
             side: WorktreeSide::Staged,
             path: "huge.txt".into(),
             expected_revision: None,
@@ -512,6 +707,8 @@ fn rejects_traversal_absolute_paths_and_external_symlinks() {
         let error = get_worktree_file_content(
             &repository,
             &WorktreeFileContentRequest {
+                version: ContentVersion::Saved,
+                previous_path: None,
                 side: WorktreeSide::Unstaged,
                 path: path.into(),
                 expected_revision: None,
@@ -526,6 +723,8 @@ fn rejects_traversal_absolute_paths_and_external_symlinks() {
     let error = get_worktree_file_content(
         &repository,
         &WorktreeFileContentRequest {
+            version: ContentVersion::Saved,
+            previous_path: None,
             side: WorktreeSide::Unstaged,
             path: "outside.txt".into(),
             expected_revision: None,
@@ -540,6 +739,8 @@ fn rejects_traversal_absolute_paths_and_external_symlinks() {
     let error = get_worktree_file_content(
         &repository,
         &WorktreeFileContentRequest {
+            version: ContentVersion::Saved,
+            previous_path: None,
             side: WorktreeSide::Unstaged,
             path: "internal-link.txt".into(),
             expected_revision: None,
@@ -569,77 +770,84 @@ fn reports_binary_invalid_utf8_and_resource_limits_consistently() {
     fs::write(fixture.dir.path().join("late-nul.txt"), late_nul).unwrap();
 
     let repository = active(&fixture);
-    let binary = get_worktree_file_content(
-        &repository,
-        &WorktreeFileContentRequest {
-            side: WorktreeSide::Unstaged,
-            path: "binary.bin".into(),
-            expected_revision: None,
-            expand: false,
-        },
-    )
-    .unwrap();
-    assert_eq!(
-        binary.omitted,
-        Some(gitcanvas_core::diff::DiffOmission::Binary)
-    );
+    assert_binary_omitted(&repository, "binary.bin");
+    assert_previous_binary_status(&repository);
+    assert_binary_omitted(&repository, "invalid.txt");
 
-    let invalid = get_worktree_file_content(
-        &repository,
-        &WorktreeFileContentRequest {
-            side: WorktreeSide::Unstaged,
-            path: "invalid.txt".into(),
-            expected_revision: None,
-            expand: false,
-        },
-    )
-    .unwrap();
-    assert_eq!(invalid.text.as_deref(), Some("�\n"));
-
-    let late_nul = get_worktree_file_content(
-        &repository,
-        &WorktreeFileContentRequest {
-            side: WorktreeSide::Unstaged,
-            path: "late-nul.txt".into(),
-            expected_revision: None,
-            expand: false,
-        },
-    )
-    .unwrap();
+    let late_nul = unstaged_saved(&repository, "late-nul.txt", false);
     assert!(late_nul.text.is_some());
 
-    let huge = vec![b'x'; 2 * 1024 * 1024 + 1];
-    fs::write(fixture.dir.path().join("huge.txt"), huge).unwrap();
-    let response = get_worktree_file_content(
-        &repository,
+    assert_resource_limits(&fixture, &repository);
+
+    let fingerprint = get_worktree_fingerprint(&repository).unwrap();
+    assert!(!fingerprint.revision.is_empty());
+}
+
+/// Lectura del lado no preparado, versión guardada: la forma que usa la vista de diff local.
+fn unstaged_saved(
+    repository: &ActiveRepo,
+    path: &str,
+    expand: bool,
+) -> gitcanvas_core::worktree::WorktreeFileContent {
+    get_worktree_file_content(
+        repository,
         &WorktreeFileContentRequest {
+            version: ContentVersion::Saved,
+            previous_path: None,
             side: WorktreeSide::Unstaged,
-            path: "huge.txt".into(),
+            path: path.into(),
             expected_revision: None,
-            expand: false,
+            expand,
         },
     )
-    .unwrap();
+    .unwrap()
+}
+
+fn assert_binary_omitted(repository: &ActiveRepo, path: &str) {
+    let content = unstaged_saved(repository, path, false);
+    assert_eq!(
+        content.status,
+        gitcanvas_core::worktree::WorktreeContentStatus::Binary
+    );
+    assert_eq!(
+        content.omitted,
+        Some(gitcanvas_core::diff::DiffOmission::Binary)
+    );
+    assert!(content.text.is_none());
+}
+
+/// Un archivo de más de 2 MiB queda como `TooLarge` sin texto, y se expande solo bajo petición.
+fn assert_resource_limits(fixture: &Fixture, repository: &ActiveRepo) {
+    let huge = vec![b'x'; 2 * 1024 * 1024 + 1];
+    fs::write(fixture.dir.path().join("huge.txt"), huge).unwrap();
+    let response = unstaged_saved(repository, "huge.txt", false);
     assert_eq!(
         response.omitted,
         Some(gitcanvas_core::diff::DiffOmission::TooLarge)
     );
     assert!(response.text.is_none());
 
-    let expanded = get_worktree_file_content(
-        &repository,
+    let expanded = unstaged_saved(repository, "huge.txt", true);
+    assert!(expanded.text.is_some());
+}
+
+fn assert_previous_binary_status(repository: &gitcanvas_core::repository::ActiveRepo) {
+    let previous_binary = get_worktree_file_content(
+        repository,
         &WorktreeFileContentRequest {
             side: WorktreeSide::Unstaged,
-            path: "huge.txt".into(),
+            path: "binary.bin".into(),
+            version: ContentVersion::Previous,
+            previous_path: None,
             expected_revision: None,
-            expand: true,
+            expand: false,
         },
     )
     .unwrap();
-    assert!(expanded.text.is_some());
-
-    let fingerprint = get_worktree_fingerprint(&repository).unwrap();
-    assert!(!fingerprint.revision.is_empty());
+    assert_eq!(
+        previous_binary.status,
+        gitcanvas_core::worktree::WorktreeContentStatus::Binary
+    );
 }
 
 #[test]
@@ -678,17 +886,449 @@ fn rejects_unresolved_index_conflicts() {
     }
     index.write().unwrap();
 
-    let error = get_worktree_file_content(
+    let content = get_worktree_file_content(
         &active(&fixture),
         &WorktreeFileContentRequest {
+            version: ContentVersion::Saved,
+            previous_path: None,
             side: WorktreeSide::Staged,
             path: "a.txt".into(),
             expected_revision: None,
             expand: false,
         },
     )
-    .unwrap_err();
-    assert!(matches!(error, AppError::WorktreeFileUnavailable(_)));
+    .unwrap();
+    assert_eq!(
+        content.status,
+        gitcanvas_core::worktree::WorktreeContentStatus::Conflict
+    );
+    assert_eq!(
+        content.omitted,
+        Some(gitcanvas_core::diff::DiffOmission::Conflict)
+    );
+    assert!(content.text.is_none());
+    let previous = get_worktree_file_content(
+        &active(&fixture),
+        &WorktreeFileContentRequest {
+            side: WorktreeSide::Staged,
+            path: "a.txt".into(),
+            version: ContentVersion::Previous,
+            previous_path: None,
+            expected_revision: None,
+            expand: false,
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        previous.status,
+        gitcanvas_core::worktree::WorktreeContentStatus::Conflict
+    );
+    assert_eq!(
+        previous.omitted,
+        Some(gitcanvas_core::diff::DiffOmission::Conflict)
+    );
+    assert!(previous.text.is_none());
+
+    for version in [ContentVersion::Saved, ContentVersion::Previous] {
+        let unstaged = get_worktree_file_content(
+            &active(&fixture),
+            &WorktreeFileContentRequest {
+                side: WorktreeSide::Unstaged,
+                path: "a.txt".into(),
+                version,
+                previous_path: None,
+                expected_revision: None,
+                expand: false,
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            unstaged.status,
+            gitcanvas_core::worktree::WorktreeContentStatus::Conflict
+        );
+        assert!(unstaged.text.is_none());
+        assert_eq!(
+            unstaged.omitted,
+            Some(gitcanvas_core::diff::DiffOmission::Conflict)
+        );
+    }
+}
+
+#[test]
+fn mv19_t2_cada_origen_local_invalido_solo_omite_ese_lado() {
+    let fixture = Fixture::new();
+    let commit = fixture.commit_files(
+        "refs/heads/main",
+        "four content origins",
+        &[],
+        1_000,
+        &[
+            ("head.md", b"HEAD \xff\n"),
+            ("index.md", b"HEAD valid\n"),
+            ("previous.md", b"HEAD valid\n"),
+            ("disk.md", b"HEAD valid\n"),
+        ],
+    );
+    clean_checkout(&fixture, commit);
+    fs::write(fixture.dir.path().join("head.md"), "disk valid\n").unwrap();
+    fs::write(fixture.dir.path().join("index.md"), "disk valid\n").unwrap();
+    fs::write(fixture.dir.path().join("previous.md"), "index valid\n").unwrap();
+    fs::write(fixture.dir.path().join("disk.md"), [0xff, b'\n']).unwrap();
+    let mut index = fixture.repo.index().unwrap();
+    index.add_path(Path::new("head.md")).unwrap();
+    index
+        .add_frombuffer(
+            &git2::IndexEntry {
+                ctime: git2::IndexTime::new(0, 0),
+                mtime: git2::IndexTime::new(0, 0),
+                dev: 0,
+                ino: 0,
+                mode: 0o100_644,
+                uid: 0,
+                gid: 0,
+                file_size: 0,
+                id: git2::Oid::ZERO_SHA1,
+                flags: 0,
+                flags_extended: 0,
+                path: b"index.md".to_vec(),
+            },
+            b"index \xff\n",
+        )
+        .unwrap();
+    index
+        .add_frombuffer(
+            &git2::IndexEntry {
+                ctime: git2::IndexTime::new(0, 0),
+                mtime: git2::IndexTime::new(0, 0),
+                dev: 0,
+                ino: 0,
+                mode: 0o100_644,
+                uid: 0,
+                gid: 0,
+                file_size: 0,
+                id: git2::Oid::ZERO_SHA1,
+                flags: 0,
+                flags_extended: 0,
+                path: b"previous.md".to_vec(),
+            },
+            b"index \xff\n",
+        )
+        .unwrap();
+    index.write().unwrap();
+
+    let repository = active(&fixture);
+    for (path, side, version) in [
+        ("head.md", WorktreeSide::Staged, ContentVersion::Previous),
+        ("index.md", WorktreeSide::Staged, ContentVersion::Saved),
+        (
+            "previous.md",
+            WorktreeSide::Unstaged,
+            ContentVersion::Previous,
+        ),
+        ("disk.md", WorktreeSide::Unstaged, ContentVersion::Saved),
+    ] {
+        let expected_bytes = match path {
+            "head.md" => "7",
+            "index.md" | "previous.md" => "8",
+            "disk.md" => "2",
+            _ => unreachable!("only the four origin fixtures are iterated"),
+        };
+        assert_binary_origin(&repository, path, side, version, expected_bytes);
+    }
+    for (path, side, version) in [
+        ("head.md", WorktreeSide::Staged, ContentVersion::Saved),
+        ("index.md", WorktreeSide::Staged, ContentVersion::Previous),
+        ("previous.md", WorktreeSide::Unstaged, ContentVersion::Saved),
+        ("disk.md", WorktreeSide::Unstaged, ContentVersion::Previous),
+    ] {
+        assert_readable_origin(&repository, path, side, version);
+    }
+}
+
+#[test]
+fn mv19_t3_indice_reabierto_conserva_etapas_sin_etapa_cero() {
+    let fixture = Fixture::new();
+    let commit = fixture.commit_files(
+        "refs/heads/main",
+        "conflict base",
+        &[],
+        1_000,
+        &[("renamed.md", b"base\n")],
+    );
+    clean_checkout(&fixture, commit);
+    let mut index = fixture.repo.index().unwrap();
+    index.clear().unwrap();
+    for (stage, bytes) in [
+        (1_u16, b"ancestor\n".as_slice()),
+        (2_u16, b"ours\n".as_slice()),
+        (3_u16, b"theirs\n".as_slice()),
+    ] {
+        let id = fixture.repo.blob(bytes).unwrap();
+        index
+            .add(&git2::IndexEntry {
+                ctime: git2::IndexTime::new(0, 0),
+                mtime: git2::IndexTime::new(0, 0),
+                dev: 0,
+                ino: 0,
+                mode: 0o100_644,
+                uid: 0,
+                gid: 0,
+                file_size: u32::try_from(bytes.len()).expect("fixture size fits in u32"),
+                id,
+                flags: stage << 12,
+                flags_extended: 0,
+                path: b"renamed.md".to_vec(),
+            })
+            .unwrap();
+    }
+    index.write().unwrap();
+    drop(index);
+    let reopened = git2::Repository::open(fixture.dir.path()).unwrap();
+    let entries: Vec<_> = reopened.index().unwrap().iter().collect();
+    assert_eq!(entries.len(), 3);
+    assert!(entries.iter().all(|entry| entry.flags >> 12 != 0));
+    assert_ne!(entries[0].id, entries[1].id);
+    assert_ne!(entries[1].id, entries[2].id);
+
+    let repository = active(&fixture);
+    for side in [WorktreeSide::Staged, WorktreeSide::Unstaged] {
+        for version in [ContentVersion::Previous, ContentVersion::Saved] {
+            let response = get_worktree_file_content(
+                &repository,
+                &WorktreeFileContentRequest {
+                    side,
+                    path: "renamed.md".into(),
+                    version,
+                    previous_path: Some("old-name.md".into()),
+                    expected_revision: None,
+                    expand: false,
+                },
+            )
+            .unwrap();
+            assert_eq!(
+                response.status,
+                gitcanvas_core::worktree::WorktreeContentStatus::Conflict
+            );
+            assert_eq!(
+                response.omitted,
+                Some(gitcanvas_core::diff::DiffOmission::Conflict)
+            );
+            assert!(response.text.is_none());
+        }
+    }
+}
+
+fn assert_binary_origin(
+    repository: &ActiveRepo,
+    path: &str,
+    side: WorktreeSide,
+    version: ContentVersion,
+    bytes: &str,
+) {
+    let response = get_worktree_file_content(
+        repository,
+        &WorktreeFileContentRequest {
+            side,
+            path: path.into(),
+            version,
+            previous_path: None,
+            expected_revision: None,
+            expand: true,
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        response.status,
+        gitcanvas_core::worktree::WorktreeContentStatus::Binary
+    );
+    assert_eq!(
+        response.omitted,
+        Some(gitcanvas_core::diff::DiffOmission::Binary)
+    );
+    assert!(response.text.is_none());
+    assert_eq!(response.bytes, bytes);
+}
+
+fn assert_readable_origin(
+    repository: &ActiveRepo,
+    path: &str,
+    side: WorktreeSide,
+    version: ContentVersion,
+) {
+    let response = get_worktree_file_content(
+        repository,
+        &WorktreeFileContentRequest {
+            side,
+            path: path.into(),
+            version,
+            previous_path: None,
+            expected_revision: None,
+            expand: false,
+        },
+    )
+    .unwrap();
+    assert!(response.text.is_some(), "{path}/{side:?}/{version:?}");
+}
+
+#[test]
+fn returns_typed_intent_to_add_without_reading_its_placeholder_blob() {
+    let fixture = Fixture::new();
+    let commit = fixture.commit_files(
+        "refs/heads/main",
+        "initial",
+        &[],
+        1_000,
+        &[("base.txt", b"base\n")],
+    );
+    clean_checkout(&fixture, commit);
+    fs::write(fixture.dir.path().join("intent.txt"), "working content\n").unwrap();
+    let mut index = fixture.repo.index().unwrap();
+    index.add_path(Path::new("intent.txt")).unwrap();
+    let mut entry = index.get_path(Path::new("intent.txt"), 0).unwrap();
+    entry.flags_extended = git2::IndexEntryExtendedFlag::INTENT_TO_ADD.bits();
+    index.add(&entry).unwrap();
+    index.write().unwrap();
+
+    let result = get_worktree_file_content(
+        &active(&fixture),
+        &WorktreeFileContentRequest {
+            side: WorktreeSide::Staged,
+            path: "intent.txt".into(),
+            version: ContentVersion::Saved,
+            previous_path: None,
+            expected_revision: None,
+            expand: false,
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        result.status,
+        gitcanvas_core::worktree::WorktreeContentStatus::IntentToAdd
+    );
+    assert!(result.text.is_none());
+
+    let previous = get_worktree_file_content(
+        &active(&fixture),
+        &WorktreeFileContentRequest {
+            side: WorktreeSide::Staged,
+            path: "intent.txt".into(),
+            version: ContentVersion::Previous,
+            previous_path: None,
+            expected_revision: None,
+            expand: false,
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        previous.status,
+        gitcanvas_core::worktree::WorktreeContentStatus::NoPrevious
+    );
+    assert!(previous.text.is_none());
+}
+
+#[test]
+fn staged_new_file_previous_version_is_no_previous() {
+    let fixture = Fixture::new();
+    let commit = fixture.commit_files(
+        "refs/heads/main",
+        "initial",
+        &[],
+        1_000,
+        &[("base.txt", b"base\n")],
+    );
+    clean_checkout(&fixture, commit);
+    fs::write(fixture.dir.path().join("new.txt"), "new\n").unwrap();
+    let mut index = fixture.repo.index().unwrap();
+    index.add_path(Path::new("new.txt")).unwrap();
+    index.write().unwrap();
+    let result = get_worktree_file_content(
+        &active(&fixture),
+        &WorktreeFileContentRequest {
+            side: WorktreeSide::Staged,
+            path: "new.txt".into(),
+            version: ContentVersion::Previous,
+            previous_path: None,
+            expected_revision: None,
+            expand: false,
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        result.status,
+        gitcanvas_core::worktree::WorktreeContentStatus::NoPrevious
+    );
+    assert!(result.text.is_none());
+}
+
+#[test]
+fn previous_rename_reports_conflict_on_previous_path_before_reading_head() {
+    let fixture = Fixture::new();
+    let commit = fixture.commit_files(
+        "refs/heads/main",
+        "initial",
+        &[],
+        1_000,
+        &[("old.txt", b"HEAD text\n")],
+    );
+    clean_checkout(&fixture, commit);
+    let mut index = fixture.repo.index().unwrap();
+    index.clear().unwrap();
+    let base = fixture.repo.blob(b"base\n").unwrap();
+    let ours = fixture.repo.blob(b"ours\n").unwrap();
+    let theirs = fixture.repo.blob(b"theirs\n").unwrap();
+    for (stage, id) in [(1, base), (2, ours), (3, theirs)] {
+        index
+            .add(&git2::IndexEntry {
+                ctime: git2::IndexTime::new(0, 0),
+                mtime: git2::IndexTime::new(0, 0),
+                dev: 0,
+                ino: 0,
+                mode: 0o100_644,
+                uid: 0,
+                gid: 0,
+                file_size: 0,
+                id,
+                flags: stage << 12,
+                flags_extended: 0,
+                path: b"old.txt".to_vec(),
+            })
+            .unwrap();
+    }
+    let new_blob = fixture.repo.blob(b"INDEX text\n").unwrap();
+    index
+        .add(&git2::IndexEntry {
+            ctime: git2::IndexTime::new(0, 0),
+            mtime: git2::IndexTime::new(0, 0),
+            dev: 0,
+            ino: 0,
+            mode: 0o100_644,
+            uid: 0,
+            gid: 0,
+            file_size: 0,
+            id: new_blob,
+            flags: 0,
+            flags_extended: 0,
+            path: b"new.txt".to_vec(),
+        })
+        .unwrap();
+    index.write().unwrap();
+    let result = get_worktree_file_content(
+        &active(&fixture),
+        &WorktreeFileContentRequest {
+            side: WorktreeSide::Staged,
+            path: "new.txt".into(),
+            version: ContentVersion::Previous,
+            previous_path: Some("old.txt".into()),
+            expected_revision: None,
+            expand: false,
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        result.status,
+        gitcanvas_core::worktree::WorktreeContentStatus::Conflict
+    );
+    assert!(result.text.is_none());
 }
 
 #[test]

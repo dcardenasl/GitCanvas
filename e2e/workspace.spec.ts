@@ -27,6 +27,17 @@ async function openHome() {
   await $('[role="tab"][data-home]').click();
 }
 
+async function scrollLibraryItemIntoView(selector: string) {
+  await browser.execute((itemSelector) => {
+    const pane = document.querySelector<HTMLElement>(".app-shell__empty");
+    const item = document.querySelector<HTMLElement>(itemSelector);
+    if (pane === null || item === null)
+      throw new Error("The selected project-library item is missing");
+    pane.scrollTop +=
+      item.getBoundingClientRect().top - pane.getBoundingClientRect().top;
+  }, selector);
+}
+
 async function expectProject(
   summary: string,
   localFile: string,
@@ -165,7 +176,8 @@ describe("workspace projects", () => {
     );
   });
 
-  it("reopening reuses a tab, and a favorite survives closing and opens through the start screen", async () => {
+  it("reopening reuses a tab, and a favorite survives closing and opens through the start screen", async function () {
+    this.timeout(45_000);
     await openHome();
     await $(`.project-library__open[title$="${alpha}"]`).click();
     await expectProject(
@@ -226,7 +238,9 @@ describe("workspace projects", () => {
     const last = await $(
       '[aria-label="Favoritos"] li:last-child .project-library__open',
     );
-    await last.scrollIntoView();
+    await scrollLibraryItemIntoView(
+      '[aria-label="Favoritos"] li:last-child .project-library__open',
+    );
     await expect(last).toBeDisplayed();
     const scrollable = await browser.execute(() => {
       const pane = document.querySelector(".app-shell__empty");
@@ -240,35 +254,47 @@ describe("workspace projects", () => {
     await browser.saveScreenshot(
       path.join(os.tmpdir(), "gitcanvas-workspace-library.png"),
     );
-    await $(`.project-library__open[title$="${alpha}"]`).scrollIntoView();
-    await browser.waitUntil(
-      () => {
-        const stored: unknown = JSON.parse(
-          fs.readFileSync(path.join(e2eDataDir, "workspace.json"), "utf8"),
-        );
-        if (
-          typeof stored !== "object" ||
-          stored === null ||
-          !("workspace" in stored)
-        )
-          return false;
-        const workspace = stored.workspace;
-        return (
-          typeof workspace === "object" &&
-          workspace !== null &&
-          "tabs" in workspace &&
-          Array.isArray(workspace.tabs) &&
-          workspace.tabs.length === 0 &&
-          "favorites" in workspace &&
-          Array.isArray(workspace.favorites) &&
-          workspace.favorites.includes(e2eRepositoryRoot)
-        );
-      },
-      {
-        timeoutMsg:
-          "expected the Rust store to persist closed tabs and the surviving favorite",
-      },
+    await scrollLibraryItemIntoView(
+      `.project-library__open[title$="${alpha}"]`,
     );
+    let lastStored: unknown;
+    try {
+      await browser.waitUntil(
+        () => {
+          lastStored = JSON.parse(
+            fs.readFileSync(path.join(e2eDataDir, "workspace.json"), "utf8"),
+          );
+          const stored = lastStored;
+          if (
+            typeof stored !== "object" ||
+            stored === null ||
+            !("workspace" in stored)
+          )
+            return false;
+          const workspace = stored.workspace;
+          return (
+            typeof workspace === "object" &&
+            workspace !== null &&
+            "tabs" in workspace &&
+            Array.isArray(workspace.tabs) &&
+            workspace.tabs.length === 0 &&
+            "favorites" in workspace &&
+            Array.isArray(workspace.favorites) &&
+            workspace.favorites.includes(e2eRepositoryRoot)
+          );
+        },
+        {
+          timeout: 10_000,
+          timeoutMsg:
+            "expected the Rust store to persist closed tabs and the surviving favorite",
+        },
+      );
+    } catch (error) {
+      throw new Error(
+        `${String(error)}; persisted workspace: ${JSON.stringify(lastStored)}`,
+        { cause: error },
+      );
+    }
     await $(`.project-library__open[title$="${alpha}"]`).click();
     await expectProject(
       "workspace alpha commit",

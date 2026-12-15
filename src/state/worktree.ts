@@ -245,6 +245,9 @@ export function useWorktreeFingerprint(
           ? 0
           : (lastPollDuration.get(repositoryPath) ?? 0),
       ),
-    refetchIntervalInBackground: false,
+    // Native watchers can miss atomic index replacements on some platforms.
+    // Keep the lightweight fingerprint fallback active while a Tauri window is
+    // backgrounded too; its adaptive interval limits the cost on large repos.
+    refetchIntervalInBackground: true,
   });
 }

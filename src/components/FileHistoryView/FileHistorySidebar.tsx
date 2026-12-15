@@ -17,7 +17,6 @@ import {
   useNavigation,
   useNavigationActions,
 } from "../../state/workspace";
-import { useWorktreeSnapshot } from "../../state/worktree";
 import { ChangeMark } from "../ChangeMark";
 import {
   authorInitials,
@@ -73,7 +72,6 @@ export function FileHistorySidebar() {
   const view = useNavigation((navigation) => navigation.fileHistory);
   const actions = useNavigationActions();
   const head = useRepositoryRefs(root).data?.head ?? null;
-  const localFiles = useWorktreeSnapshot(root).data;
   const file = useFileHistory(root, view);
   const scrollRef = useRef<HTMLDivElement>(null);
   // The virtualizer keeps mutable internal state that the React Compiler
@@ -137,7 +135,7 @@ export function FileHistorySidebar() {
     if (complete) actions.retainFileHistorySelection(listed);
   }, [actions, complete, listed]);
 
-  // Escape returns to the graph. An open menu closes first, because it also listens.
+  // Escape dismisses history unless a menu still owns the shortcut.
   const open = view !== null;
   useEffect(() => {
     if (!open) return;
@@ -156,14 +154,6 @@ export function FileHistorySidebar() {
 
   // The centre shows the picked commit, or the newest one when nothing is picked.
   const shownId = view.selectedCommitId ?? file.rows[0]?.commit.id ?? null;
-  const localSide =
-    localFiles === undefined
-      ? null
-      : localFiles.unstaged.files.some((entry) => entry.path === view.path)
-        ? "unstaged"
-        : localFiles.staged.files.some((entry) => entry.path === view.path)
-          ? "staged"
-          : null;
 
   /** What a row says beyond its summary: a rename, a merge, or a lineage that stopped. */
   const rowNotes = (row: FileHistoryRow): string[] => {
@@ -188,30 +178,6 @@ export function FileHistorySidebar() {
       aria-label={t("title", { path: view.path })}
     >
       <header className="file-history__header">
-        <div className="file-history__nav">
-          <button
-            type="button"
-            className="file-history__back"
-            title={t("backHint")}
-            onClick={() => {
-              actions.closeFileHistory();
-            }}
-          >
-            {t("back")}
-          </button>
-          {localSide !== null && (
-            <button
-              type="button"
-              className="file-history__local"
-              onClick={() => {
-                actions.closeFileHistory();
-                actions.selectFile(view.path, localSide);
-              }}
-            >
-              {t("localChanges")}
-            </button>
-          )}
-        </div>
         <p className="file-history__path" title={view.path}>
           {view.path}
         </p>

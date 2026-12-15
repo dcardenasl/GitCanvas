@@ -114,6 +114,13 @@ export const storeGithubToken = (token: string) =>
 export const hasGithubToken = () => result(commands.hasGithubToken());
 /** Removes the stored token. */
 export const forgetGithubToken = () => result(commands.forgetGithubToken());
+/** Stores a GitLab personal access token without returning it over IPC. */
+export const storeGitlabToken = (token: string) =>
+  result(commands.storeGitlabToken(token));
+/** Reports whether a GitLab token is stored. */
+export const hasGitlabToken = () => result(commands.hasGitlabToken());
+/** Removes the GitLab token without affecting GitHub credentials. */
+export const forgetGitlabToken = () => result(commands.forgetGitlabToken());
 /** Lists the repositories the stored token can reach. */
 export const listGithubRepositories = () =>
   result(commands.listGithubRepositories());

@@ -1,7 +1,7 @@
 {
   "name": "gitcanvas",
   "private": true,
-  "version": "0.9.0",
+  "version": "0.10.0",
   "license": "MIT",
   "packageManager": "npm@10.9.8",
   "type": "module",
@@ -24,6 +24,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
+    "benchmark:markdown:ssr": "node scripts/benchmark-markdown-ssr.mjs",
     "test:e2e": "npm run build && npm run test:e2e:run",
     "test:e2e:run": "cargo build --release --features e2e,tauri/custom-protocol && bash scripts/run-e2e.sh",
     "record:demo": "node tools/demo/record-demo.mjs",

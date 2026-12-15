@@ -48,7 +48,7 @@ export function StashDetailPanel({
             ...current,
             file: null,
             center: "choose_file",
-            reading: "diff",
+            reading: "auto",
             expanded: false,
           }
         : { ...current, file: replacement, fileMode: current.mode };
@@ -133,7 +133,7 @@ export function StashDetailPanel({
               updateStash(id, (current) =>
                 current.mode === mode
                   ? current
-                  : { ...current, mode, reading: "diff", expanded: false },
+                  : { ...current, mode, reading: "auto", expanded: false },
               );
             }}
           >
@@ -214,7 +214,7 @@ export function StashDetailPanel({
               file,
               fileMode: current.mode,
               center: "file",
-              reading: "diff",
+              reading: "auto",
               expanded: false,
             }));
             focusStashControl("[data-stash-back]");

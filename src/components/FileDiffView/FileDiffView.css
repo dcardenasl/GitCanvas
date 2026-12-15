@@ -1,80 +1,97 @@
 .file-diff {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
-  height: 100%;
+  block-size: 100%;
+  min-inline-size: 0;
+  container-type: inline-size;
 }
 
 .file-diff__head {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-3) var(--space-6);
+  display: grid;
+  gap: var(--space-2) var(--space-6);
   align-items: center;
-  padding: 8px 14px;
-  border-bottom: 1px solid var(--border);
+  min-inline-size: 0;
+  padding: var(--space-3) var(--space-6);
+  border-block-end: 1px solid var(--border);
   background: var(--surface-toolbar);
 }
 
-.file-diff__back {
-  flex-shrink: 0;
-  padding: 5px 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-control);
-  background: var(--control);
-  color: var(--ink-muted);
-  font: inherit;
-  font-size: var(--font-size-body);
-  cursor: default;
+/* The viewer can be narrow even in a wide window when its side panels are open. */
+@container (min-width: 900px) {
+  .file-diff__head {
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  }
 }
 
-.file-diff__back:hover {
-  border-color: var(--accent);
-  color: var(--ink);
-}
-
-.file-diff__back:focus-visible {
-  outline: var(--focus-ring);
-  outline-offset: 2px;
-}
-
-/* View settings and actions wrap as one block at the end of the header,
-   instead of stacking into the title's column when the centre is narrow. */
-.file-diff__controls {
+.file-diff__identity,
+.file-diff__controls,
+.file-diff__actions {
   display: flex;
-  flex-wrap: wrap;
+  min-inline-size: 0;
   align-items: center;
   gap: var(--space-2);
-  margin-inline-start: auto;
+}
+
+.file-diff__identity,
+.file-diff__controls {
+  column-gap: var(--space-4);
+}
+
+.file-diff__controls,
+.file-diff__actions {
+  flex-wrap: wrap;
+}
+
+.file-diff__identity > .button {
+  flex-shrink: 0;
+}
+
+.file-diff__head .button,
+.file-diff__head .segmented__option {
+  min-block-size: 26px;
+  padding-block: var(--space-1);
+  padding-inline: var(--space-3);
+  font-size: var(--font-size-small-wide);
+  line-height: 1.3;
+}
+
+.file-diff__head .button[aria-pressed="true"] {
+  background: var(--surface-selected);
+  color: var(--ink);
 }
 
 .file-diff__title {
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
   gap: 1px;
-  min-width: 0;
+  min-inline-size: 0;
+}
+
+.file-diff__path,
+.file-diff__commit {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .file-diff__path {
-  overflow: hidden;
   color: var(--ink);
   font-family: var(--font-mono);
   font-size: var(--font-size-body-wide);
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .file-diff__commit {
-  overflow: hidden;
   color: var(--ink-faint);
   font-size: var(--font-size-small);
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .file-diff__stat {
   flex-shrink: 0;
-  margin-left: auto;
+  color: var(--ink-muted);
   font-family: var(--font-mono);
   font-size: var(--font-size-small-wide);
+  white-space: nowrap;
 }
 
 .file-diff__body {
@@ -87,51 +104,238 @@
   font-size: var(--font-size-ui);
 }
 
-/* Both view settings share one pressed style: a neutral surface, never the
-   accent, which the interface reserves for actions that change Git state. */
-.segmented {
-  display: inline-flex;
+.file-diff__head .segmented {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  max-inline-size: 100%;
+  min-inline-size: 0;
+  padding: 2px;
   border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  overflow: hidden;
+  border-radius: var(--radius-control);
+  background: var(--surface);
 }
 
-.segmented__option {
-  padding-block: var(--space-1);
-  padding-inline: var(--space-3);
+.file-diff__head .segmented__option {
   border: 0;
-  border-inline-start: 1px solid var(--border);
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--ink-muted);
-  font: inherit;
-  font-size: var(--font-size-small);
+  font-family: inherit;
+  font-weight: 550;
   cursor: pointer;
 }
 
-.segmented__option:first-child {
-  border-inline-start: 0;
-}
-
-.segmented__option[aria-pressed="true"] {
-  background: var(--surface-selected);
+.file-diff__head .segmented__option:hover:not(:disabled) {
+  background: var(--surface-hover);
   color: var(--ink);
-  font-weight: 600;
 }
 
-/* A setting, not an action: no border, no weight; a pressed setting only tints. */
-.file-diff__toggle {
-  border-color: transparent;
-  background: transparent;
-  color: var(--ink-muted);
-}
-
-.file-diff__toggle[aria-pressed="true"] {
+.file-diff__head .segmented__option[aria-pressed="true"] {
   background: var(--surface-selected);
+  box-shadow: inset 0 -1px var(--accent);
   color: var(--ink);
+}
+
+.file-diff__head .segmented__option:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.file-diff__head .segmented__option:disabled {
+  opacity: 0.55;
+  cursor: default;
 }
 
 /* Full width means the diff no longer needs its own scroller for ordinary
    code; only genuinely long lines reach for one. */
 .file-diff__body .diff-viewer {
   font-size: var(--font-size-body);
+}
+
+.markdown-preview {
+  max-inline-size: min(100%, 68ch);
+  color: var(--ink);
+  font-size: var(--font-size-ui);
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+  text-align: start;
+  user-select: text;
+}
+
+.markdown-preview :where(h1, h2, h3, h4, h5, h6) {
+  margin-block: var(--space-9) var(--space-3);
+  font-weight: 650;
+  line-height: 1.25;
+}
+
+.markdown-preview h1 {
+  padding-block-end: var(--space-3);
+  border-block-end: 1px solid var(--border);
+  font-size: 1.6em;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+}
+
+.markdown-preview h2 {
+  font-size: 1.25em;
+  letter-spacing: -0.015em;
+}
+
+.markdown-preview h3 {
+  font-size: var(--font-size-subheading);
+}
+
+.markdown-preview :where(h4, h5, h6) {
+  font-size: inherit;
+}
+
+.markdown-preview :where(p, ul, ol, blockquote, pre, .markdown-table, hr) {
+  margin-block: var(--space-5);
+}
+
+.markdown-preview :where(ul, ol) {
+  padding-inline-start: min(1.55em, 10%);
+}
+
+.markdown-preview li :where(ul, ol) {
+  margin-block: var(--space-1) 0;
+}
+
+.markdown-preview li + li {
+  margin-block-start: var(--space-1);
+}
+
+.markdown-preview li::marker {
+  color: var(--ink-faint);
+}
+
+.markdown-preview .task-list-item {
+  list-style: none;
+}
+
+.markdown-preview .task-list-item input {
+  margin: 0;
+  margin-inline-end: var(--space-1);
+  vertical-align: middle;
+}
+
+.markdown-preview blockquote {
+  margin-inline: 0;
+  padding-block: var(--space-3);
+  padding-inline: min(var(--space-5), 5%);
+  border-inline-start: 1px solid var(--accent);
+  border-radius: var(--radius-sm);
+  background: var(--surface-selected);
+  color: var(--ink-muted);
+}
+
+.markdown-preview blockquote blockquote {
+  padding-block: 0;
+  background: transparent;
+}
+
+.markdown-preview hr {
+  margin-block: var(--space-7);
+  border: 0;
+  border-block-start: 1px solid var(--divider);
+}
+
+.markdown-preview :where(pre, code) {
+  font-family: var(--font-mono);
+}
+
+.markdown-preview code {
+  font-size: var(--font-size-small-wide);
+}
+
+.markdown-preview :where(:not(pre) > code) {
+  padding: 0.1em 0.3em;
+  border-radius: var(--radius-sm);
+  background: var(--control);
+}
+
+.markdown-preview :where(pre, .markdown-table) {
+  max-inline-size: 100%;
+  overflow: auto;
+  border: 1px solid var(--divider);
+  border-radius: var(--radius-lg);
+}
+
+.markdown-preview pre {
+  padding: var(--space-4) var(--space-5);
+  border-color: var(--border);
+  background: var(--control);
+  font-size: var(--font-size-body);
+  line-height: 1.5;
+  white-space: pre-wrap;
+}
+
+.markdown-preview pre code {
+  font-size: inherit;
+}
+
+.markdown-preview .markdown-table:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.markdown-preview table {
+  inline-size: 100%;
+  border-collapse: collapse;
+}
+
+.markdown-preview :where(th, td) {
+  min-inline-size: 12ch;
+  padding: var(--space-2) var(--space-3);
+  border-block-end: 1px solid var(--divider);
+  vertical-align: top;
+}
+
+.markdown-preview :where(th, td) + :where(th, td) {
+  border-inline-start: 1px solid var(--divider);
+}
+
+.markdown-preview tbody tr:last-child td {
+  border-block-end: 0;
+}
+
+.markdown-preview th {
+  background: var(--control);
+  font-weight: 650;
+  text-align: start;
+}
+
+.markdown-preview tbody tr:nth-child(even) {
+  background: var(--surface-toolbar);
+}
+
+.markdown-preview :where(.markdown-image, .release-detail__link-destination) {
+  color: var(--ink-muted);
+}
+
+.markdown-preview .release-detail__link-text {
+  color: inherit;
+}
+
+.markdown-preview .release-detail__link {
+  max-inline-size: 100%;
+  color: var(--accent);
+  overflow-wrap: anywhere;
+}
+
+.markdown-preview .release-detail__link-destination {
+  padding: 0;
+  background: transparent;
+  font-size: var(--font-size-small);
+}
+
+.markdown-preview > :first-child,
+.markdown-preview blockquote > :first-child {
+  margin-block-start: 0;
+}
+
+.markdown-preview > :last-child,
+.markdown-preview blockquote > :last-child {
+  margin-block-end: 0;
 }

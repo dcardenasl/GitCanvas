@@ -47,7 +47,7 @@ use gitcanvas_core::{
     },
     worktree::{
         get_worktree_file_content, get_worktree_file_diff, get_worktree_fingerprint,
-        get_worktree_image, get_worktree_snapshot, WorktreeFileContentRequest,
+        get_worktree_image, get_worktree_snapshot, ContentVersion, WorktreeFileContentRequest,
         WorktreeFileDiffRequest, WorktreeImageRequest, WorktreeSide, WorktreeSnapshotRequest,
     },
     worktrees::get_repository_worktrees,
@@ -373,6 +373,8 @@ fn inspect_worktree(active: &ActiveRepo) {
     get_worktree_file_content(
         active,
         &WorktreeFileContentRequest {
+            version: ContentVersion::Saved,
+            previous_path: None,
             side: WorktreeSide::Unstaged,
             path: "readme.txt".into(),
             expected_revision: Some(worktree.revision.clone()),
@@ -455,12 +457,12 @@ fn inspect_releases(active: &ActiveRepo, client: &GitHubClient, data_dir: &Path)
     let listed = get_releases_with_e2e_client(active, client, data_dir).unwrap();
     assert!(listed.cached_at.is_none());
     assert!(get_cached_releases(active, data_dir).unwrap().is_some());
-    let assets = get_release_assets_with_e2e_client(active, 1, client).unwrap();
+    let assets = get_release_assets_with_e2e_client(active, "1", client).unwrap();
     assert_eq!(assets.assets.len(), 1);
     let (resolved_asset, _download_request) =
-        gitcanvas_core::releases::resolve_release_asset_with_e2e_client(active, 1, 2, client)
+        gitcanvas_core::releases::resolve_release_asset_with_e2e_client(active, "1", "2", client)
             .unwrap();
-    assert_eq!(resolved_asset.id, 2);
+    assert_eq!(resolved_asset.id, "2");
 }
 
 fn inspect_rejected_reads(active: &ActiveRepo, head: &str) {
@@ -496,6 +498,8 @@ fn inspect_rejected_reads(active: &ActiveRepo, head: &str) {
     assert!(get_worktree_file_content(
         active,
         &WorktreeFileContentRequest {
+            version: ContentVersion::Saved,
+            previous_path: None,
             side: WorktreeSide::Unstaged,
             path: "readme.txt".into(),
             expected_revision: Some("deliberately-stale".into()),

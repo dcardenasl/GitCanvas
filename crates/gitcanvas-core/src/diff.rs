@@ -75,6 +75,12 @@ pub enum DiffOmission {
     Binary,
     /// The change is larger than `LARGE_DIFF_LINE_LIMIT` and was not requested.
     TooLarge,
+    /// The selected index path has unresolved conflict stages.
+    Conflict,
+    /// The index entry is marked intent-to-add and has no saved blob.
+    IntentToAdd,
+    /// The requested previous version does not exist.
+    NoPrevious,
 }
 
 /// One file in a commit's diff.

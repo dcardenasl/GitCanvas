@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 
 import type { FileDiff } from "../../lib/ipc";
 import { parseHunks, type DiffLine } from "./parse";
-import type { HighlightedRow } from "./tokens";
+import { HighlightedText } from "./HighlightedText";
 import { useSyntaxHighlight, type HighlightTarget } from "./useSyntaxHighlight";
 
 import "./DiffViewer.css";
@@ -91,24 +91,6 @@ const LINE_CLASS: Record<DiffLine["kind"], string> = {
   context: "diff-line",
   meta: "diff-line diff-line--meta",
 };
-
-/** A row's text, split into the colored runs the highlighter found. */
-function HighlightedText({ row }: { readonly row: HighlightedRow }) {
-  return row.map((segment, index) =>
-    segment.categories.length === 0 ? (
-      segment.text
-    ) : (
-      <span
-        key={index}
-        className={segment.categories
-          .map((category) => `syntax-token--${category}`)
-          .join(" ")}
-      >
-        {segment.text}
-      </span>
-    ),
-  );
-}
 
 /**
  * The numbered line grid, shared by the patch and whole-file views.

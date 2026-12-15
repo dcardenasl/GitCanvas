@@ -17,6 +17,9 @@ const releaseQuery = vi.hoisted(() => ({
 }));
 
 vi.mock("../../state/releases", () => ({
+  useReleaseSource: () => ({
+    data: { github: { owner: "example", name: "repo" } },
+  }),
   useReleases: () => ({
     data: releaseQuery.data,
     isLoading: false,
@@ -178,6 +181,15 @@ describe("Sidebar", () => {
   it("keeps release entries out of Git reference and navigation state", async () => {
     releaseQuery.data = {
       source: { github: { owner: "example", name: "repo" } },
+      capabilities: {
+        releases: true,
+        remote_tag_detail: true,
+        asset_download: true,
+        asset_size: true,
+        asset_digest: true,
+        prerelease_flag: true,
+        upcoming_flag: true,
+      },
       entries: [
         {
           kind: "release",
@@ -190,6 +202,7 @@ describe("Sidebar", () => {
               "https://github.com/example/repo/releases/tag/release-only",
             prerelease: false,
             published_at: null,
+            upcoming: false,
           },
           local_tag: null,
         },

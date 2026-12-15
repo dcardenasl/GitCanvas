@@ -1,4 +1,5 @@
 import { WholeFilePreview } from "./WholeFilePreview";
+import { FileViewerHeader, FileViewerWrap } from "./FileViewerHeader";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -27,19 +28,17 @@ import { DiffViewer } from "../DiffViewer";
 import { DiffStat } from "../DiffStat/DiffStat";
 import { ErrorMessage } from "../ErrorMessage";
 import { ImageCompare } from "../ImageCompare";
-
-import "./FileDiffView.css";
+import { isMarkdownPath } from "../Markdown/isMarkdownPath";
 
 interface SharedProps {
   readonly repositoryPath: string;
   readonly path: string;
-  /**
-   * Rendered inside another view that owns navigation, such as a file's history:
-   * this view then has no back action and leaves Escape to its owner.
-   */
-  readonly embedded?: boolean | undefined;
-  /** Extra actions shown with the view controls, supplied by the owning view. */
-  readonly actions?: ReactNode | undefined;
+  /** History owns the return action and keeps the choice while changing revisions. */
+  readonly historyControls?: {
+    readonly path: string;
+    readonly back: ReactNode;
+    readonly actions: ReactNode;
+  };
 }
 
 /** Source-specific inputs for a commit or local worktree file view. */
@@ -55,13 +54,13 @@ export type FileDiffViewProps =
       readonly snapshot?: never;
     });
 
-type Mode = "diff" | "file" | "image";
+type Mode = "diff" | "file" | "image" | "preview";
 
 /** One commit or one local file, with an impossible-to-confuse source. */
 export function FileDiffView(props: FileDiffViewProps) {
   const { t } = useTranslation(["files", "common", "fileHistory"]);
-  const { repositoryPath, path } = props;
-  const embedded = props.embedded === true;
+  const { repositoryPath, path, historyControls } = props;
+  const embedded = historyControls !== undefined;
 
   const { selectFile, expandFile, openFileHistory } = useNavigationActions();
   const expandPath = useNavigation((navigation) => navigation.expandedFilePath);
@@ -80,7 +79,10 @@ export function FileDiffView(props: FileDiffViewProps) {
   const sourceKey = isWorktree
     ? props.worktree.side
     : `commit-${props.commit.id}`;
-  const key = `${sourceKey}/${path}`;
+  const key =
+    historyControls !== undefined
+      ? `history/${historyControls.path}`
+      : `${sourceKey}/${path}`;
   const selectedMode = choice.key === key ? choice.mode : null;
   const expanded = expandPath === path;
 
@@ -200,18 +202,31 @@ export function FileDiffView(props: FileDiffViewProps) {
     (worktreePreviousImageRequest !== null &&
       worktreePreviousImage.isPending) ||
     (worktreeSavedImageRequest !== null && worktreeSavedImage.isPending);
+  const markdown = isMarkdownPath(path);
+  const compatibleMode =
+    (selectedMode === "preview" && !markdown) ||
+    (selectedMode === "image" && !imageAvailable && !imageProbePending)
+      ? null
+      : selectedMode;
   const mode: Mode =
-    selectedMode ??
-    (isSnapshot
-      ? probeImage
-        ? "image"
-        : "file"
-      : file?.omitted === "Binary" && (imageAvailable || imageProbePending)
-        ? "image"
-        : "diff");
+    compatibleMode ??
+    (markdown && (isSnapshot || file !== undefined)
+      ? "preview"
+      : isSnapshot
+        ? probeImage
+          ? "image"
+          : "file"
+        : file?.omitted === "Binary" && (imageAvailable || imageProbePending)
+          ? "image"
+          : "diff");
   // A commit that deleted a file has no content of its own. Its previous version
   // is the file at the first parent, which the whole-file view shows instead.
   const previousCommitId = deleted ? (props.commit?.parents[0] ?? null) : null;
+  const canReadWhole = isWorktree || !deleted || previousCommitId !== null;
+  const contentCommitId = deleted
+    ? previousCommitId
+    : (props.commit?.id ?? null);
+  const contentPath = deleted ? (previousPath ?? path) : path;
 
   useEffect(() => {
     if (
@@ -225,31 +240,38 @@ export function FileDiffView(props: FileDiffViewProps) {
   }, [commitDiff.data, isSnapshot, path, selectFile]);
 
   const whole = useQuery<FileContent | WorktreeFileContent>({
-    queryKey: queryKeys.file(
-      repositoryPath,
-      isWorktree
-        ? { kind: "worktree", side: props.worktree.side }
-        : { kind: "commit", commitId: props.commit.id },
-      path,
-      expanded,
-      localRevision,
-    ),
+    queryKey: [
+      ...queryKeys.file(
+        repositoryPath,
+        isWorktree
+          ? { kind: "worktree", side: props.worktree.side }
+          : { kind: "commit", commitId: contentCommitId ?? "none" },
+        contentPath,
+        expanded,
+        localRevision,
+      ),
+      isWorktree && deleted ? "previous" : null,
+    ],
     enabled:
-      mode === "file" &&
-      (!deleted || previousCommitId !== null) &&
+      (mode === "file" || mode === "preview") &&
+      canReadWhole &&
+      (!embedded || !diff.isPending) &&
       (!isWorktree || localRevision !== undefined),
     queryFn: () => {
       if (isWorktree) {
         return getWorktreeFileContent(repositoryPath, {
           side: props.worktree.side,
-          path,
+          path: contentPath,
+          ...(deleted
+            ? { version: "previous" as const, previous_path: previousPath }
+            : {}),
           expected_revision: localRevision ?? null,
           expand: expanded,
         });
       }
       return getFileContent(repositoryPath, {
-        commit_id: previousCommitId ?? props.commit.id,
-        path,
+        commit_id: contentCommitId ?? props.commit.id,
+        path: contentPath,
         expand: expanded,
       });
     },
@@ -257,6 +279,15 @@ export function FileDiffView(props: FileDiffViewProps) {
   });
 
   const refetchLocalSnapshot = localSnapshot.refetch;
+  const worktreeRevisionStale =
+    isWorktree &&
+    localRevision !== undefined &&
+    [
+      diff.error,
+      whole.error,
+      worktreePreviousImage.error,
+      worktreeSavedImage.error,
+    ].some((failure) => errorKind(failure) === "WorktreeChanged");
   useEffect(() => {
     if (!isWorktree) return;
     const failure =
@@ -281,6 +312,7 @@ export function FileDiffView(props: FileDiffViewProps) {
     worktreeSavedImage.error,
     isWorktree,
     refetchLocalSnapshot,
+    localRevision,
   ]);
 
   useEffect(() => {
@@ -297,47 +329,76 @@ export function FileDiffView(props: FileDiffViewProps) {
   const setMode = (next: Mode) => {
     setChoice({ key, mode: next });
   };
+  const showWrap = mode === "diff" || mode === "file";
+  const historyAction =
+    historyControls?.actions ??
+    (!isSnapshot && !embedded && (
+      <button
+        type="button"
+        className="button"
+        disabled={historyUnavailable !== null}
+        title={
+          historyUnavailable === null
+            ? t("fileHistory:open")
+            : t(`fileHistory:unavailable.${historyUnavailable}`)
+        }
+        onClick={() => {
+          if (historyStart !== null)
+            openFileHistory(path, historyStart, isWorktree);
+        }}
+      >
+        {t("fileHistory:open")}
+      </button>
+    ));
+  const changes = mode === "diff" && file !== undefined ? file : null;
+  const lines = mode === "file" ? whole.data?.lines : undefined;
 
   return (
     <section
       className="file-diff"
       aria-label={t(isSnapshot ? "diff.fileAt" : "diff.changes", { path })}
     >
-      <header className="file-diff__head">
-        {!embedded && (
-          <button
-            type="button"
-            className="file-diff__back"
-            title={t("diff.backHint")}
-            onClick={() => {
-              selectFile(null);
-            }}
-          >
-            {t("diff.back")}
-          </button>
-        )}
-
-        <div className="file-diff__title">
-          <span className="file-diff__path" title={path}>
-            {path}
-          </span>
-          <span className="file-diff__commit">
-            {isWorktree
-              ? t(
-                  props.worktree.side === "staged"
-                    ? "diff.localStaged"
-                    : "diff.localUnstaged",
-                )
-              : t("diff.inCommit", {
-                  id: shortId(props.commit.id),
-                  summary: props.commit.summary,
-                })}
-          </span>
-        </div>
-
-        <div className="file-diff__controls">
-          {((!isSnapshot && (deleted ? previousCommitId !== null : true)) ||
-            (isSnapshot && probeImage)) && (
+      <FileViewerHeader
+        path={path}
+        summary={
+          isWorktree
+            ? t(
+                props.worktree.side === "staged"
+                  ? "diff.localStaged"
+                  : "diff.localUnstaged",
+              )
+            : t("diff.inCommit", {
+                id: shortId(props.commit.id),
+                summary: props.commit.summary,
+              })
+        }
+        back={
+          historyControls?.back ?? (
+            <button
+              type="button"
+              className="button"
+              title={t("diff.backHint")}
+              onClick={() => {
+                selectFile(null);
+              }}
+            >
+              {t("diff.back")}
+            </button>
+          )
+        }
+        status={
+          changes !== null ? (
+            <DiffStat
+              insertions={changes.insertions}
+              deletions={changes.deletions}
+            />
+          ) : lines !== undefined ? (
+            t("diff.lines", { count: lines })
+          ) : null
+        }
+        views={
+          ((!isSnapshot && canReadWhole) ||
+            (isSnapshot && (markdown || probeImage))) && (
             <div
               className="segmented"
               role="group"
@@ -353,6 +414,19 @@ export function FileDiffView(props: FileDiffViewProps) {
                   }}
                 >
                   {t("diff.modeChanges")}
+                </button>
+              )}
+              {markdown && (
+                <button
+                  type="button"
+                  className="segmented__option"
+                  aria-pressed={mode === "preview"}
+                  disabled={!isSnapshot && file === undefined}
+                  onClick={() => {
+                    setMode("preview");
+                  }}
+                >
+                  {t("diff.modePreview")}
                 </button>
               )}
               <button
@@ -378,59 +452,24 @@ export function FileDiffView(props: FileDiffViewProps) {
                 </button>
               )}
             </div>
-          )}
-
-          {mode !== "image" && (
-            <button
-              type="button"
-              className="button file-diff__toggle"
-              aria-pressed={wrap}
-              title={t("diff.wrapHint")}
-              onClick={() => {
-                setWrap((on) => !on);
-              }}
-            >
-              {t("diff.wrap")}
-            </button>
-          )}
-
-          {!isSnapshot && !embedded && (
-            <button
-              type="button"
-              className="button file-diff__history"
-              disabled={historyUnavailable !== null}
-              title={
-                historyUnavailable === null
-                  ? t("fileHistory:open")
-                  : t(`fileHistory:unavailable.${historyUnavailable}`)
-              }
-              onClick={() => {
-                if (historyStart !== null) {
-                  openFileHistory(path, historyStart, isWorktree);
-                }
-              }}
-            >
-              {t("fileHistory:open")}
-            </button>
-          )}
-
-          {props.actions}
-
-          {file !== undefined && mode === "diff" && (
-            <span className="file-diff__stat">
-              <DiffStat
-                insertions={file.insertions}
-                deletions={file.deletions}
-              />
-            </span>
-          )}
-          {mode === "file" && whole.data !== undefined && (
-            <span className="file-diff__stat">
-              {t("diff.lines", { count: whole.data.lines })}
-            </span>
-          )}
-        </div>
-      </header>
+          )
+        }
+        actions={
+          (showWrap || historyAction) && (
+            <>
+              {showWrap && (
+                <FileViewerWrap
+                  pressed={wrap}
+                  onToggle={() => {
+                    setWrap((on) => !on);
+                  }}
+                />
+              )}
+              {historyAction}
+            </>
+          )
+        }
+      />
 
       <div className="file-diff__body">
         {isWorktree && localSnapshot.error !== null && (
@@ -438,7 +477,11 @@ export function FileDiffView(props: FileDiffViewProps) {
             <ErrorMessage error={localSnapshot.error} />
           </div>
         )}
-        {mode === "diff" ? (
+        {worktreeRevisionStale ? (
+          <p className="state file-diff__state" role="status">
+            {t("diff.readingFile")}
+          </p>
+        ) : mode === "diff" ? (
           <>
             {diff.isPending && (
               <p className="state file-diff__state">{t("diff.readingDiff")}</p>
@@ -511,8 +554,13 @@ export function FileDiffView(props: FileDiffViewProps) {
             {whole.data !== undefined && (
               <WholeFilePreview
                 content={whole.data}
-                path={path}
+                path={contentPath}
                 wrap={wrap}
+                markdownLabel={
+                  mode === "preview"
+                    ? t("diff.previewRegion", { path: contentPath })
+                    : undefined
+                }
                 fetching={whole.isFetching}
                 expanded={expanded}
                 onExpand={() => {

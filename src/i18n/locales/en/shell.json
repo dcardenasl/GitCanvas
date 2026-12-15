@@ -113,5 +113,21 @@
     "unfavorite": "Remove {{name}} from favorites",
     "unreachable": "This project could not be opened",
     "verifying": "Checking the project…"
+  },
+  "accounts": {
+    "title": "Accounts",
+    "github": "GitHub",
+    "gitlab": "GitLab",
+    "tokenLabel": "{{provider}} personal access token",
+    "save": "Save token",
+    "saving": "Saving…",
+    "forget": "Forget",
+    "error": "Could not update this credential.",
+    "status": {
+      "loading": "Checking saved credential…",
+      "saved": "Credential saved",
+      "missing": "No credential saved",
+      "error": "Could not read credential status."
+    }
   }
 }

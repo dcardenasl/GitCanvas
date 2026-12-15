@@ -5,11 +5,7 @@
 > [`ARCHIVES.md`](ARCHIVES.md). Secuencia de versiones:
 > [roadmap](ROADMAP.md).
 
-**Estado al 2026-11-23:** v0.4–v0.8 publicadas; v0.9.0 preparada documentalmente en la PR #24, aún abierta y sin tag remoto ni GitHub Release. El Validador rechazó el cierre documental por desviación de secuencia y registros ADR/CR-17; los hallazgos y la aceptación de David de conservar la secuencia actual están en `docs/verification/v0.9.md`. La cola CR-0–CR-17 está archivada; la verificación y los límites restantes están
-en `ARCHIVES.md`. Siguen abiertos los gates de lector, diálogos/plataformas y las pruebas
-complementarias de CR-17. Próximo trabajo: planificar v0.10, múltiples proveedores,
-conservando el orden aprobado. Crear commits permanece al final de la secuencia (objetivo
-v0.13). El roadmap vigente prevalece sobre asignaciones de versiones de planes anteriores.
+**Estado al 2026-12-15:** v0.4–v0.9.0 publicadas. v0.10 (múltiples proveedores, vista previa Markdown y crear/conectar repositorios, que antes se llamaba v0.11) está integrada en `dev`, verificada y con el cierre documental hecho; falta publicarla como v0.10.0. Su [verificación](docs/verification/v0.10.md) y la de [crear y conectar](docs/verification/v0.11.md) están escritas; el E2E nativo pasó 14 de 14 dos veces. Los gates `V010-VERIFY-*` que quedan abiertos dependen de otras máquinas o servicios y David los aceptó con límite. Colas archivadas en `ARCHIVES.md`. El roadmap vigente prevalece sobre asignaciones de versiones anteriores.
 
 **Estado de trabajo:** rama `dev`. Se preservan sin seguimiento `docs/audits/evidence/`,
 `docs/media/`, `install-backups/` y `tools/demo/record-v05*`; no agregarlos a commits. No
@@ -17,7 +13,7 @@ crear tags ni publicar como parte de la implementación; los bumps son del flujo
 
 ## Siguiente paso
 
-Planificar v0.10, múltiples proveedores, manteniendo el orden aprobado del roadmap. La PR #24 de v0.9.0 permanece abierta; detenerse antes del merge para la aprobación de David. No hay tag remoto ni GitHub Release. Los gates abiertos permanecen aquí y en Known limitations.
+Publicar v0.10.0 con el skill `release`: push de `dev`, PR a `main`, CI (la matriz da evidencia parcial de Windows y Linux), merge, tag y GitHub Release, cada paso con la aprobación de David. Después, planificar v0.11 (escrituras locales seguras: stash y ramas).
 
 ## Gates abiertos y seguimiento histórico
 
@@ -26,6 +22,22 @@ Planificar v0.10, múltiples proveedores, manteniendo el orden aprobado del road
 Verificaciones que no se pudieron ejecutar o documentar; conservan su plan de origen y no
 bloquean el desarrollo de v0.9.
 
+- [x] **V010-VERIFY-MV1-DOCS — Re-contrastar con docs.gitlab.com las URL y campos de «Hallazgos de MV-1».**
+      **Completado 2026-11-30:** contraste en vivo de rutas, campos, scopes y límites oficiales; los límites locales y puntos que la documentación no especifica quedan distinguidos explícitamente. [Evidencia](docs/verification/tasks/MV-1-live-docs-2026-11-30.md).
+- [ ] **V010-VERIFY-PRUEBAS-GITLAB — Pruebas que faltan en las rutas GitLab.**
+      **Pendiente, sin evidencia:** truncado de notas GitLab, caché ante 429 y sin red, redirección a host ajeno con proveedor GitLab, límite de 8 MiB en el listado, respuesta IPC de los comandos de token GitLab y esquema v1 de una escritura GitHub de v0.10. Lista en [verificación v0.10](docs/verification/v0.10.md). No bloquea; recomendado antes de la siguiente versión.
+- [ ] **V010-VERIFY-SMOKE-GITLAB-REAL — Smoke contra gitlab.com real.**
+      **Pendiente, sin evidencia:** listado de releases de un proyecto público y de uno privado con token, 401, 403 y 404 reales, `fetch_tag`, descarga de zip y de adjunto, y 429 con caché. Casos 1, 10, 13, 16, 17, 24, 26, 27 y 33.
+- [x] **V010-VERIFY-E2E-NATIVO — E2E nativo sobre el código actual.**
+      **Completado 2026-12-15:** el perfil E2E nativo pasó 14 de 14 en dos corridas completas seguidas sobre `d127dbf` con la corrección del arnés `66b6484`. Los dos fallos previos (`file-history` y `graph.spec.ts`) eran de la prueba y del arnés, no del producto; la causa de `graph.spec.ts` ya existía en `95aa63f`. Detalle en [verificación v0.10](docs/verification/v0.10.md).
+- [ ] **V010-VERIFY-PLATAFORMAS — Windows y Linux.**
+      **Pendiente, sin evidencia:** diálogos de descarga, rutas y WebView en Windows y Linux.
+- [ ] **V010-VERIFY-LECTOR-PANTALLA — Lector de pantalla real.**
+      **Pendiente, sin evidencia:** VoiceOver, NVDA u Orca sobre la vista previa y el detalle de release (caso 51).
+- [ ] **V010-VERIFY-VISUAL — Capturas a 940×600.**
+      **Pendiente, sin evidencia:** inglés y español, tema claro y oscuro, tras la unificación del visor (caso 51).
+- [ ] **V010-VERIFY-RENDIMIENTO — Presupuesto de Markdown en producción.**
+      **Pendiente, sin evidencia:** `npm run benchmark:markdown:ssr` en un build de producción y fallback a Código sobre el umbral (caso 59).
 - [ ] **V09-VERIFY-CR15-DOWNLOAD-PLATFORMS — Diálogo y no sobrescritura por plataforma.**
       **Pendiente, sin evidencia:** Parcial: el bundle 0.9.0 consultó GitHub real y guardó/renombró un asset de v0.8.0 en
       macOS, con SHA-256 coincidente. Falta comprobar la confirmación de sobrescritura en
@@ -34,10 +46,9 @@ bloquean el desarrollo de v0.9.
       Evidencia macOS: [`seguimiento ARM64`](docs/verification/v0.9-macos-arm64-followup.md).
 - [ ] **V09-VERIFY-CR17-LIVE-GITHUB — Smoke de la release publicada.**
       **Pendiente, sin evidencia:** La app 0.9.0 ya consultó GitHub real y abrió notas/Full Changelog de v0.8.0; también
-      descargó un asset y comprobó su SHA-256. Falta repetir la consulta desde la app contra
-      la release v0.9.0 publicada, comprobar el chip estable, sus notas/adjuntos y verificar
-      el SHA-256 de un asset. La release aún no está publicada, así que este gate no puede
-      cerrarse antes del workflow posterior al merge.
+      descargó un asset y comprobó su SHA-256. Tras publicar v0.9.0, falta repetir la consulta
+      desde la app contra esa release, comprobar el chip estable, sus notas/adjuntos y verificar
+      el SHA-256 de un asset. El gate sigue abierto hasta contar con ese smoke test.
 - [ ] **V09-VERIFY-CR17-UIR05-RESTART — Persistencia tras reinicio de la app.**
       **Pendiente, sin evidencia:** Cerrar y reabrir la app instalada después de plegar Autores y Releases en una raíz;
       confirmar que cada preferencia se restaure solo para esa raíz y que la selección del
@@ -81,9 +92,9 @@ bloquean el desarrollo de v0.9.
 
 ### Entregas posteriores
 
-v0.9 contribuyentes/releases → v0.10 proveedores →
-v0.11 crear/conectar repositorios → v0.12 escrituras locales seguras (base de escrituras,
-stash aplicar/descartar/guardar, ramas) → v0.13 preparar/crear commits. Objetivos de
+v0.9 contribuyentes/releases → v0.10 proveedores, Markdown y crear/conectar repositorios →
+v0.11 escrituras locales seguras (base de escrituras,
+stash aplicar/descartar/guardar, ramas) → v0.12 preparar/crear commits. Objetivos de
 planificación, sin fechas ni bumps. Desglosar cada entrega al prepararla siguiendo el
 roadmap y los acuerdos existentes. Crear o retirar worktrees sigue reservado sin versión.
 

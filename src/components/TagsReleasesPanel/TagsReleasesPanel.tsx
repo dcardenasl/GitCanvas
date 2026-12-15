@@ -6,11 +6,19 @@ import {
   useNavigationActions,
   useActiveRepository,
 } from "../../state/workspace";
-import { usePendingReleaseAction, useReleases } from "../../state/releases";
+import {
+  usePendingReleaseAction,
+  useReleaseSource,
+  useReleases,
+} from "../../state/releases";
 import { errorKind } from "../../lib/errors";
 import { ErrorMessage } from "../ErrorMessage";
 import { ReleaseAccessForm } from "./ReleaseAccessForm";
-import { latestStableReleaseId } from "./releasePresentation";
+import {
+  formatReleaseDate,
+  latestStableReleaseId,
+  releaseSourceLabel,
+} from "./releasePresentation";
 
 import "./TagsReleasesPanel.css";
 
@@ -30,18 +38,30 @@ export function TagsReleasesPanel({
   const repository = useActiveRepository();
   const root = repository?.path ?? null;
   const query = useReleases(root);
+  const sourceQuery = useReleaseSource(root);
   const releaseView = useNavigation((navigation) => navigation.releaseView);
   const { openRelease } = useNavigationActions();
   const [manualRetryReady, setManualRetryReady] = useState(false);
   const expanded = !collapsed;
   const active = panelOpen && expanded && releaseView === null;
   const pendingAction = usePendingReleaseAction(root, active);
-  const isAccessRequired = errorKind(query.error) === "AccessRequired";
+  const provider =
+    sourceQuery.data !== undefined && "gitlab" in sourceQuery.data
+      ? "gitlab"
+      : "github";
+  const isAccessRequired =
+    errorKind(query.error) === "AccessRequired" ||
+    (provider === "gitlab" &&
+      ["Auth", "NotFound"].includes(errorKind(query.error) ?? ""));
   const accessChallenge =
     isAccessRequired && !manualRetryReady && query.error !== null;
   const releases =
     query.data?.entries.filter((entry) => entry.kind === "release") ?? [];
   const latestReleaseId = latestStableReleaseId(query.data?.entries ?? []);
+  const source = query.data?.source ?? sourceQuery.data;
+  const latestLabel = query.data?.capabilities.prerelease_flag
+    ? t("latest")
+    : t("latestPublished");
 
   return (
     <section className="tags-releases-panel" aria-label={t("title")}>
@@ -70,6 +90,14 @@ export function TagsReleasesPanel({
             {t("loading")}
           </p>
         )}
+        {source !== undefined && (
+          <p
+            className="tags-releases-panel__notice"
+            aria-label={t("sourceLabel")}
+          >
+            {releaseSourceLabel(source)}
+          </p>
+        )}
         {query.isError && (
           <div role="alert">
             <ErrorMessage error={query.error} />
@@ -92,10 +120,10 @@ export function TagsReleasesPanel({
           query.data?.cached_at !== undefined && (
             <p className="tags-releases-panel__notice" role="status">
               {t("cached", {
-                date: new Intl.DateTimeFormat(
+                date: formatReleaseDate(
+                  query.data.cached_at,
                   i18n.resolvedLanguage ?? i18n.language,
-                  { dateStyle: "medium", timeStyle: "short" },
-                ).format(new Date(query.data.cached_at)),
+                ),
               })}
             </p>
           )}
@@ -103,10 +131,10 @@ export function TagsReleasesPanel({
           query.data?.rate_limit_reset !== undefined && (
             <p className="tags-releases-panel__notice" role="status">
               {t("rateLimit", {
-                date: new Intl.DateTimeFormat(
+                date: formatReleaseDate(
+                  query.data.rate_limit_reset,
                   i18n.resolvedLanguage ?? i18n.language,
-                  { dateStyle: "medium", timeStyle: "short" },
-                ).format(new Date(query.data.rate_limit_reset)),
+                ),
               })}
             </p>
           )}
@@ -139,14 +167,21 @@ export function TagsReleasesPanel({
                     <span className="tags-releases-panel__badges">
                       {release.id === latestReleaseId && (
                         <span className="tags-releases-panel__badge">
-                          {t("latest")}
+                          {latestLabel}
                         </span>
                       )}
-                      {release.prerelease && (
-                        <span className="tags-releases-panel__badge tags-releases-panel__badge--muted">
-                          {t("prerelease")}
-                        </span>
-                      )}
+                      {query.data?.capabilities.upcoming_flag &&
+                        release.upcoming && (
+                          <span className="tags-releases-panel__badge tags-releases-panel__badge--muted">
+                            {t("upcoming")}
+                          </span>
+                        )}
+                      {query.data?.capabilities.prerelease_flag &&
+                        release.prerelease && (
+                          <span className="tags-releases-panel__badge tags-releases-panel__badge--muted">
+                            {t("prerelease")}
+                          </span>
+                        )}
                     </span>
                   </button>
                 </li>
@@ -162,6 +197,7 @@ export function TagsReleasesPanel({
         {accessChallenge && pendingAction !== null && (
           <ReleaseAccessForm
             repositoryPath={root ?? ""}
+            provider={provider}
             action={pendingAction}
             scope="list"
             onSaved={(action) => {

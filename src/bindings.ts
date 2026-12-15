@@ -5,6 +5,12 @@ import * as __TAURI_EVENT from "@tauri-apps/api/event";
 
 /** Commands */
 export const commands = {
+	/**  Stores a GitLab token in the GitLab keychain entry. */
+	storeGitlabToken: (token: string) => typedError<null, AppError>(__TAURI_INVOKE("store_gitlab_token", { token })),
+	/**  Reports whether a GitLab token exists without revealing it. */
+	hasGitlabToken: () => typedError<boolean, AppError>(__TAURI_INVOKE("has_gitlab_token")),
+	/**  Removes the GitLab token without affecting the GitHub keychain entry. */
+	forgetGitlabToken: () => typedError<null, AppError>(__TAURI_INVOKE("forget_gitlab_token")),
 	/**  Validates and opens a local repository, returning its canonical identity. */
 	openRepository: (path: string) => typedError<RepositoryInfo, AppError>(__TAURI_INVOKE("open_repository", { path })),
 	/**  Reports which repositories the interface has open. */
@@ -120,11 +126,28 @@ export const commands = {
 	pullFastForward: (path: string) => typedError<PullOutcome, AppError>(__TAURI_INVOKE("pull_fast_forward", { path })),
 	/**  Pushes the current branch to its remote. */
 	pushCurrentBranch: (path: string) => typedError<PushOutcome, AppError>(__TAURI_INVOKE("push_current_branch", { path })),
+	/**  Turns a folder into a repository with no commits and authorizes it. */
+	initRepository: (path: string) => typedError<InitOutcome, AppError>(__TAURI_INVOKE("init_repository", { path })),
+	/**  Adds `origin` to a repository that has none; reports the existing one otherwise. */
+	connectOrigin: (path: string, url: string) => typedError<ConnectOutcome, AppError>(__TAURI_INVOKE("connect_origin", { path, url })),
+	/**  Lists where the stored token can create a repository. Nothing is kept. */
+	githubRepositoryOwners: () => typedError<RepositoryOwners, AppError>(__TAURI_INVOKE("github_repository_owners")),
+	/**
+	 *  Creates an empty GitHub repository and connects it as `origin`.
+	 *
+	 *  The creation request is sent at most once and never retried.
+	 */
+	createGithubRepository: (path: string, owner: RepositoryOwner, name: string, isPrivate: boolean) => typedError<CreateRepositoryOutcome, CreateRepositoryError>(__TAURI_INVOKE("create_github_repository", { path, owner, name, isPrivate })),
+	/**  Pushes the current branch to `origin` and makes it the upstream. */
+	pushFirst: (path: string) => typedError<PushOutcome, AppError>(__TAURI_INVOKE("push_first", { path })),
 	/**  Queries release metadata through the independent network-transfer gate. */
 	getReleases: (path: string) => typedError<ReleaseListIpc, AppError>(__TAURI_INVOKE("get_releases", { path })),
+	/**  Selects the release provider from repository remotes without making a network request. */
+	getReleaseSource: (path: string) => typedError<ReleaseSource, AppError>(__TAURI_INVOKE("get_release_source", { path })),
 	/**  Reads the release cache on the normal, retryable read gate without network access. */
 	getCachedReleases: (path: string) => typedError<{
 	source: ReleaseSource,
+	capabilities: ProviderCapabilities,
 	entries: ReleaseListEntryIpc[],
 	truncated: boolean,
 	local_tags_available: boolean,
@@ -431,12 +454,76 @@ export type CommitTreeRequest = {
 	offset: number,
 };
 
+/**  The result of connecting a repository to a remote. */
+export type ConnectOutcome =
+/**  `origin` was added. */
+{ status: "Connected";
+/**  URL stored as `origin`. */
+url: string } |
+/**  `origin` was already configured; nothing was written. */
+{ status: "OriginExists";
+/**  URL of the existing `origin`, without embedded secrets. */
+url: string };
+
+/**  Which side of a local text change to read. */
+export type ContentVersion =
+/**  Read the index for unstaged changes and the index for staged changes. */
+"saved" |
+/**  Read HEAD for staged changes and the index for unstaged changes. */
+"previous";
+
+/**
+ *  A failed creation, with the address to connect when the repository exists.
+ *
+ *  `clone_url` is set when GitHub created the repository but the local step
+ *  failed. Connecting that address does not create anything, and asking to
+ *  create again finds the repository instead of making another.
+ */
+export type CreateRepositoryError = {
+	/**  Why the operation failed. */
+	error: AppError,
+	/**  Address of the repository GitHub already created, if it did. */
+	clone_url: string | null,
+};
+
+/**  What asking to create a repository ended in. */
+export type CreateRepositoryOutcome =
+/**  GitHub created the repository and it was connected as `origin`. */
+{ status: "Created";
+/**  The new repository, as GitHub described it. */
+repository: CreatedRepository;
+/**  What connecting `origin` did. */
+origin: ConnectOutcome } |
+/**
+ *  The name was taken; nothing was created and nothing was connected.
+ *  Connecting the returned address is the next step.
+ */
+{ status: "AlreadyExists";
+/**  HTTPS address of the existing repository. */
+clone_url: string };
+
+/**  A repository GitHub has just created, as described by its response. */
+export type CreatedRepository = {
+	/**  Repository name chosen by GitHub. */
+	name: string,
+	/**  Owner and repository name separated by `/`. */
+	full_name: string,
+	/**  HTTPS address to use as the remote. */
+	clone_url: string,
+};
+
 /**  Why a file has no renderable hunks. */
 export type DiffOmission =
 /**  libgit2 reports the content as binary; there is no line diff to show. */
 "Binary" |
 /**  The change is larger than `LARGE_DIFF_LINE_LIMIT` and was not requested. */
-"TooLarge";
+"TooLarge" |
+/**  The selected index path has unresolved conflict stages. */
+"Conflict" |
+/**  The index entry is marked intent-to-add and has no saved blob. */
+"IntentToAdd" |
+/**  The requested previous version does not exist. */
+"NoPrevious";
 
 /**  Bounds and selects the patch returned with commit change summaries. */
 export type DiffRequest = {
@@ -797,6 +884,12 @@ export type IncompleteReason =
 /**  The caller cancelled between chunks. */
 "cancelled";
 
+/**  The result of initializing a repository. */
+export type InitOutcome = {
+	/**  Name of the unborn initial branch. */
+	branch: string,
+};
+
 /**  What loading produced. */
 export type LoadedWorkspace = {
 	/**  The workspace to start from: empty when there was nothing usable. */
@@ -861,6 +954,24 @@ export type PathChange =
 "modified" |
 /**  The path existed in the first parent and is absent here. */
 "deleted";
+
+/**  Operations supported by a release provider. */
+export type ProviderCapabilities = {
+	/**  Whether release metadata can be listed. */
+	releases: boolean,
+	/**  Whether a remote tag can be queried independently. */
+	remote_tag_detail: boolean,
+	/**  Whether release assets can be downloaded in-app. */
+	asset_download: boolean,
+	/**  Whether asset size is available from provider metadata. */
+	asset_size: boolean,
+	/**  Whether assets have a provider-supplied digest. */
+	asset_digest: boolean,
+	/**  Whether prerelease state is represented. */
+	prerelease_flag: boolean,
+	/**  Whether upcoming-release state is represented. */
+	upcoming_flag: boolean,
+};
 
 /**  The outcome of a pull attempt. */
 export type PullOutcome =
@@ -935,8 +1046,10 @@ export type ReferenceTreePreferences = {
 export type ReleaseAssetInfoIpc = {
 	id: string,
 	name: string,
-	size: string,
+	size: string | null,
 	sha256: string | null,
+	download_available: boolean,
+	open_url: string | null,
 };
 
 /**  Bounded asset descriptors for one published release. */
@@ -963,6 +1076,7 @@ export type ReleaseInfoIpc = {
 	html_url: string | null,
 	prerelease: boolean,
 	published_at: string | null,
+	upcoming: boolean,
 };
 
 /**  One release or unmatched local tag in the IPC response. */
@@ -971,6 +1085,7 @@ export type ReleaseListEntryIpc = { kind: "release"; release: ReleaseInfoIpc; lo
 /**  Typed Tauri payload for release metadata, separate from the persisted cache model. */
 export type ReleaseListIpc = {
 	source: ReleaseSource,
+	capabilities: ProviderCapabilities,
 	entries: ReleaseListEntryIpc[],
 	truncated: boolean,
 	local_tags_available: boolean,
@@ -981,12 +1096,17 @@ export type ReleaseListIpc = {
 /**  The provider and repository that supply release metadata. */
 export type ReleaseSource =
 /**  A repository hosted by GitHub. */
-{ github: {
+({ github: {
 	/**  Repository owner, normalized to lowercase. */
 	owner: string,
 	/**  Repository name, normalized to lowercase. */
 	name: string,
-} };
+} }) & { gitlab?: never } |
+/**  A repository hosted by GitLab.com. */
+({ gitlab: {
+	/**  Namespace and project path, preserving its original case. */
+	path: string,
+} }) & { github?: never };
 
 export type RepositoryChangedEvent = {
 	path: string,
@@ -1005,6 +1125,21 @@ export type RepositoryInfo = {
 	path: string,
 	/**  Repository directory name for display. */
 	name: string,
+};
+
+/**  Where a new repository is created. */
+export type RepositoryOwner =
+/**  The account the token belongs to. */
+{ kind: "Account" } |
+/**  An organization, identified by its login. */
+{ kind: "Organization"; login: string };
+
+/**  The owners that can be offered for a new repository. */
+export type RepositoryOwners = {
+	/**  Login of the account the token belongs to. */
+	account: string,
+	/**  Organization logins, without duplicates and in alphabetical order. */
+	organizations: string[],
 };
 
 /**  One locally observed reference generation. Stored paths still authorize nothing. */
@@ -1557,6 +1692,21 @@ export type WorktreeAvailability =
 /**  The location exists but cannot be inspected as a working directory. */
 "unavailable";
 
+/**  Status of a bounded worktree content read. */
+export type WorktreeContentStatus =
+/**  Text was read or intentionally omitted by the standard content policy. */
+"available" |
+/**  The selected path has unresolved index stages. */
+"conflict" |
+/**  The selected index entry is marked intent-to-add. */
+"intentToAdd" |
+/**  The content is binary and is not returned as text. */
+"binary" |
+/**  The content exceeds the ordinary read budget. */
+"tooLarge" |
+/**  The requested previous version does not exist in the selected comparison. */
+"noPrevious";
+
 /**
  *  A bounded page of local file summaries.
  *
@@ -1586,6 +1736,8 @@ export type WorktreeFileContent = {
 	side: WorktreeSide,
 	/**  Revision from which the file was read. */
 	revision: string,
+	/**  Typed reason why no text could be returned, when applicable. */
+	status: WorktreeContentStatus,
 } & FileContentFields;
 
 /**  Reads a local file from the index or disk. */
@@ -1594,6 +1746,10 @@ export type WorktreeFileContentRequest = {
 	side: WorktreeSide,
 	/**  Repository-relative file path. */
 	path: string,
+	/**  Which saved version to read. Defaults to the current side for older callers. */
+	version?: ContentVersion,
+	/**  Previous repository path for detected renames. */
+	previous_path?: string | null,
 	/**  Revision token from the snapshot used to select the file. */
 	expected_revision: string | null,
 	/**  Whether to bypass the ordinary content-size limit. */

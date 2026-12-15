@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 
 import { LanguageSelector } from "../LanguageSelector";
 import { ThemeSelector } from "../ThemeSelector/ThemeSelector";
+import { AccountsControl } from "./AccountsControl";
 import { UpdateControl } from "./UpdateControl";
 
 import "./PreferencesMenu.css";
@@ -87,6 +88,7 @@ export function PreferencesMenu() {
       >
         <ThemeSelector />
         <LanguageSelector />
+        {open && <AccountsControl />}
         <UpdateControl />
       </div>
     </div>

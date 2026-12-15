@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.0] — 2026-12-15
+
+### Added
+
+- **New repository** — initialize a local folder as a Git repository without a commit, create an empty private-by-default GitHub repository in your account or an organization, or connect a folder with no `origin` to an existing remote (HTTPS or SSH). A creation that already exists is offered as a connection instead of being repeated. Tested against a simulated GitHub API only; real-account creation is still unverified.
+- **First push** — after a remote is connected and the branch has a commit, push it explicitly with a confirmation and set its upstream. Nothing is pushed automatically.
+- **GitLab release details** — show release metadata and assets according to each provider's capabilities, with contextual access recovery and external asset links.
+- **Markdown preview** — render `.md` and `.markdown` files directly from the file toolbar in commits, file history, local changes, and stashes, with syntax highlighting for supported fenced code blocks.
+- **Local file comparisons** — read the previous text version of staged and unstaged changes, including typed outcomes for unavailable content.
+
+### Fixed
+
+- **`PreferencesMenu`** — use compact token fields and consistent button styles for GitHub and GitLab accounts.
+- **File viewer toolbar** — keep view controls in the same order and fit the available pane width across commits, history, local changes, and stashes.
+- **Local changes** — refresh staged and unstaged diffs from backgrounded windows when Git changes externally.
+- **Typed omission notices** — binary, conflicted, intent-to-add and no-previous files show a specific notice instead of stale or unrelated text, and large files keep their expansion control.
+- **Release detail focus** — restore keyboard focus after closing a release detail even when WebKit suspends animation frames.
+- **Release panel** — show the cache and rate-limit times of release data as readable dates instead of raw Unix timestamps.
+
 ## [0.9.0] — 2026-11-23
 
 ### Added

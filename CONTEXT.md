@@ -55,6 +55,19 @@ Image queries are per version and expire after 15 seconds. ICO dimensions come f
 first directory entry; final decoding support depends on the platform WebView. See ADR
 0010 and `docs/verification/v0.8.md`.
 
+## Markdown file previews (v0.10)
+
+Markdown files in commits, file history, local changes and read-only stash comparisons
+offer a preview (rendered, the default) and the full file. Commits, history and local
+changes show the saved side, and a deleted file shows its previous version; stash
+comparisons keep their own version selector. Stash previews read the immutable stash
+object and never the live worktree. Binary, unresolved conflict,
+intent-to-add, missing previous version and oversized content show typed notices without
+rendering omitted content. Initial content is capped at 2 MiB; an explicit expansion may
+read up to 32 MiB, while larger requests return a resource-limit error. Markdown rendering
+keeps raw HTML and remote images inactive. These contracts are covered by the native
+`mv19` omission fixture and Rust blob, worktree, stash and IPC integration tests.
+
 ## Authors and GitHub releases (v0.9 implementation)
 
 Author identity is `(name, email)` after the repository's bounded `.mailmap`; authors
@@ -75,6 +88,19 @@ release reads/downloads use the transfer gate, while cancellation bypasses it. G
 releases and tags do not feed graph/history state. Only HTTPS GitHub remotes are supported
 for releases and tag fetching; SSH remotes and other providers remain out of scope. See
 ADR 0012, ADR 0015 and `docs/verification/v0.9.md`.
+
+## Repository creation and connection (v0.11 implementation)
+
+A folder can be initialized as a repository (no commit; initial branch from `init.defaultBranch`,
+else `main`; rejected inside an existing work tree), connected to an `origin` only when none
+exists, and its current branch pushed once with upstream, only after an explicit confirmation
+and only when it has a commit. Creating a remote is GitHub-only, uses the stored token, is
+private by default and empty (`auto_init: false`), and never retries: an existing name is
+checked first and offered as a connection, and a 422 re-checks once. Owner choices come from
+`/user/repos` plus a typed organization, with no new token scope, and are read only when the
+dialog opens. Tokens never cross IPC. Evidence is simulated GitHub REST, local repositories
+and an IPC-mocked UI flow; creation against a real account and CITTVM (CR-G2) is unverified.
+See ADR 0019 and `docs/verification/v0.11.md`.
 
 ## Workspace
 

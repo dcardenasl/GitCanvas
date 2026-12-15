@@ -31,7 +31,17 @@
     "completo": "npm test && cargo test --workspace",
     "build": "npm run tauri build"
   },
+  "verificacion_fuera_sandbox": [
+    "npm test && cargo test --workspace",
+    "npm test",
+    "cargo test --workspace"
+  ],
   "changelog": "CHANGELOG.md",
   "readme_latest": true,
-  "kit_version": "0.2"
+  "kit_version": "0.3",
+  "regenerables": [
+    "node_modules",
+    "target",
+    "src-tauri/gen"
+  ]
 }

@@ -53,9 +53,20 @@ pub struct DownloadRequest {
     /// Suggested filename returned by GitHub.
     pub file_name: String,
     /// API-reported size, checked before making a request.
-    pub size: u64,
+    pub size: Option<u64>,
     /// Optional GitHub `sha256:<hex>` digest from the asset API.
     pub sha256: Option<String>,
+    /// Provider owning the selected asset and its REST credential.
+    pub provider: DownloadProvider,
+}
+
+/// Provider policy for a resolved release asset download.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DownloadProvider {
+    /// GitHub asset API and fixed GitHub host allowlist.
+    Github,
+    /// GitLab asset endpoint and GitLab-scoped token.
+    Gitlab,
 }
 
 /// Transfer progress in bytes. The API size remains the stable total.
@@ -199,10 +210,12 @@ pub fn download_asset_from_stored_token(
     cancelled: &AtomicBool,
     progress: impl FnMut(DownloadProgress),
 ) -> Result<DownloadOutcome, AppError> {
-    let token = if credentials::has_token()? {
-        Some(credentials::read_token()?)
-    } else {
-        None
+    let token = match request.provider {
+        DownloadProvider::Github if credentials::has_token()? => Some(credentials::read_token()?),
+        DownloadProvider::Gitlab if crate::provider::credentials::has_gitlab_token()? => {
+            Some(crate::provider::credentials::read_gitlab_token()?)
+        }
+        _ => None,
     };
     download_asset(
         request,
@@ -222,7 +235,13 @@ fn download_asset_with(
     progress: &mut impl FnMut(DownloadProgress),
     environment: &DownloadEnvironment<'_>,
 ) -> Result<DownloadOutcome, AppError> {
-    if request.size > environment.max_bytes {
+    if request.provider == DownloadProvider::Github && request.size.is_none() {
+        return Err(AppError::InvalidInput(
+            "GitHub release asset size is unavailable".to_owned(),
+        ));
+    }
+    let expected_size = request.size.unwrap_or_default();
+    if expected_size > environment.max_bytes {
         return Err(AppError::ResourceLimitExceeded(
             "release asset exceeds the 1 GiB download limit".to_owned(),
         ));
@@ -231,20 +250,20 @@ fn download_asset_with(
         return Ok(DownloadOutcome::Cancelled);
     }
 
-    let url = validate_download_url(&request.url, environment.e2e_origin)?;
+    let url = validate_download_url(&request.url, environment.e2e_origin, request.provider)?;
     let expected_sha256 = request.sha256.as_deref().map(parse_sha256).transpose()?;
     let parent = prepare_destination(destination, overwrite_confirmed)?;
     let available = (environment.space_available)(parent)?;
-    if available < request.size {
+    let required_space = request.size.unwrap_or(environment.max_bytes);
+    if available < required_space {
         return Err(AppError::ResourceLimitExceeded(format!(
-            "insufficient free space: need {} bytes, have {available}",
-            request.size
+            "insufficient free space: need {required_space} bytes, have {available}"
         )));
     }
 
     progress(DownloadProgress {
         downloaded_bytes: 0,
-        total_bytes: request.size,
+        total_bytes: expected_size,
     });
     if cancelled.load(Ordering::Acquire) {
         return Ok(DownloadOutcome::Cancelled);
@@ -255,6 +274,7 @@ fn download_asset_with(
         url,
         environment.token,
         environment.e2e_origin,
+        request.provider,
     )?;
     let content_length = response
         .headers()
@@ -266,6 +286,13 @@ fn download_asset_with(
             "release asset Content-Length exceeds the 1 GiB download limit".to_owned(),
         ));
     }
+    if let (Some(expected), Some(actual)) = (request.size, content_length) {
+        if expected != actual {
+            return Err(AppError::Network(format!(
+                "release asset size changed: expected {expected} bytes, Content-Length is {actual}"
+            )));
+        }
+    }
 
     let mut temporary = NamedTempFile::new_in(parent).map_err(|error| {
         AppError::Io(format!(
@@ -276,7 +303,7 @@ fn download_asset_with(
     let Some(copied_body) = copy_body(
         &mut reader,
         &mut temporary,
-        request.size,
+        request.size.or(content_length).unwrap_or_default(),
         environment.max_bytes,
         cancelled,
         progress,
@@ -284,10 +311,14 @@ fn download_asset_with(
     else {
         return Ok(DownloadOutcome::Cancelled);
     };
-    if copied_body.downloaded_bytes != request.size {
+    if request
+        .size
+        .is_some_and(|size| copied_body.downloaded_bytes != size)
+    {
         return Err(AppError::Network(format!(
             "release asset size changed: expected {} bytes, received {}",
-            request.size, copied_body.downloaded_bytes
+            request.size.unwrap_or_default(),
+            copied_body.downloaded_bytes
         )));
     }
     if expected_sha256.is_some_and(|expected| expected != copied_body.sha256) {
@@ -478,22 +509,34 @@ fn inspect_destination(path: &Path) -> Result<Option<fs::Metadata>, AppError> {
     }
 }
 
-fn validate_download_url(raw: &str, e2e_origin: Option<&Url>) -> Result<Url, AppError> {
+fn validate_download_url(
+    raw: &str,
+    e2e_origin: Option<&Url>,
+    provider: DownloadProvider,
+) -> Result<Url, AppError> {
     let url = Url::parse(raw)
         .map_err(|error| AppError::InvalidInput(format!("invalid asset URL: {error}")))?;
-    validate_download_target(&url, e2e_origin)?;
+    validate_download_target(&url, e2e_origin, provider)?;
     Ok(url)
 }
 
-fn validate_download_target(url: &Url, e2e_origin: Option<&Url>) -> Result<(), AppError> {
+fn validate_download_target(
+    url: &Url,
+    e2e_origin: Option<&Url>,
+    provider: DownloadProvider,
+) -> Result<(), AppError> {
     let loopback_test_url = e2e_origin.is_some_and(|origin| url.origin() == origin.origin());
     let allowed_host = url.host_str().is_some_and(|host| {
         ALLOWED_DOWNLOAD_HOSTS
             .iter()
             .any(|allowed| host.eq_ignore_ascii_case(allowed))
     });
-    let allowed_https =
-        url.scheme() == "https" && url.port_or_known_default() == Some(443) && allowed_host;
+    let allowed_https = url.scheme() == "https"
+        && url.port_or_known_default() == Some(443)
+        && match provider {
+            DownloadProvider::Github => allowed_host,
+            DownloadProvider::Gitlab => url.host_str() == Some("gitlab.com"),
+        };
     if (!loopback_test_url && !allowed_https)
         || !url.username().is_empty()
         || url.password().is_some()
@@ -511,6 +554,7 @@ fn open_asset_response(
     initial_url: Url,
     token: Option<&str>,
     e2e_origin: Option<&Url>,
+    provider: DownloadProvider,
 ) -> Result<ureq::http::Response<ureq::Body>, AppError> {
     let mut current_url = initial_url;
     let mut redirects = 0_usize;
@@ -525,9 +569,19 @@ fn open_asset_response(
             .is_some_and(|host| host.eq_ignore_ascii_case("api.github.com"));
         let is_loopback_test =
             e2e_origin.is_some_and(|origin| current_url.origin() == origin.origin());
-        if is_first_request && (is_github_api || is_loopback_test) {
+        let is_gitlab_host = current_url.host_str() == Some("gitlab.com");
+        if is_first_request
+            && (is_loopback_test
+                || (provider == DownloadProvider::Github && is_github_api)
+                || (provider == DownloadProvider::Gitlab && is_gitlab_host))
+        {
             if let Some(token) = token {
-                request = request.header("Authorization", &format!("Bearer {token}"));
+                request = match provider {
+                    DownloadProvider::Github => {
+                        request.header("Authorization", &format!("Bearer {token}"))
+                    }
+                    DownloadProvider::Gitlab => request.header("PRIVATE-TOKEN", token),
+                };
             }
         }
 
@@ -554,7 +608,7 @@ fn open_asset_response(
         let next_url = current_url.join(location).map_err(|error| {
             AppError::InvalidInput(format!("invalid release asset redirect URL: {error}"))
         })?;
-        validate_download_target(&next_url, e2e_origin)?;
+        validate_download_target(&next_url, e2e_origin, provider)?;
         current_url = next_url;
         redirects = redirects.checked_add(1).ok_or_else(|| {
             AppError::Internal("release asset redirect counter overflowed".to_owned())
@@ -647,7 +701,7 @@ mod tests {
 
     use super::{
         download_agent, download_asset_with, sanitize_suggested_filename, DownloadEnvironment,
-        DownloadOutcome, DownloadProgress, DownloadRequest, MAX_DOWNLOAD_BYTES,
+        DownloadOutcome, DownloadProgress, DownloadProvider, DownloadRequest, MAX_DOWNLOAD_BYTES,
     };
     use crate::error::AppError;
     use sha2::{Digest, Sha256};
@@ -658,8 +712,9 @@ mod tests {
         DownloadRequest {
             url,
             file_name: "release.zip".to_owned(),
-            size: body_size as u64,
+            size: Some(body_size as u64),
             sha256: None,
+            provider: DownloadProvider::Github,
         }
     }
 
@@ -838,8 +893,9 @@ mod tests {
         let oversized = DownloadRequest {
             url: "https://api.github.com/asset".to_owned(),
             file_name: "release.zip".to_owned(),
-            size: 5,
+            size: Some(5),
             sha256: None,
+            provider: DownloadProvider::Github,
         };
         let error = run_test_download(
             &oversized,
@@ -1062,6 +1118,184 @@ mod tests {
     }
 
     #[test]
+    fn gitlab_download_accepts_unknown_size_and_strips_pat_on_same_host_redirect() {
+        let directory = tempfile::tempdir().unwrap();
+        let body = b"gitlab archive";
+        let (url, server_thread) = serve_sequence(vec![
+            (
+                "302 Found",
+                vec![("Location", "/resolved-asset".to_owned())],
+                vec![],
+            ),
+            ("200 OK", vec![], body.to_vec()),
+        ]);
+        let request = DownloadRequest {
+            url,
+            file_name: "archive.zip".to_owned(),
+            size: None,
+            sha256: None,
+            provider: DownloadProvider::Gitlab,
+        };
+        let destination = directory.path().join("archive.zip");
+        let mut progress = Vec::new();
+        run_test_download_with_token(
+            &request,
+            &destination,
+            false,
+            Some("gitlab-test-token"),
+            &AtomicBool::new(false),
+            &mut |update| progress.push(update),
+            MAX_DOWNLOAD_BYTES,
+            MAX_DOWNLOAD_BYTES,
+        )
+        .unwrap();
+        let captured = server_thread.join().unwrap();
+        assert!(captured[0]
+            .to_ascii_lowercase()
+            .contains("private-token: gitlab-test-token"));
+        assert!(!captured[1].to_ascii_lowercase().contains("private-token:"));
+        assert!(!captured[1].to_ascii_lowercase().contains("authorization:"));
+        assert!(progress
+            .iter()
+            .any(|update| update.total_bytes == body.len() as u64));
+        assert_eq!(std::fs::read(destination).unwrap(), body);
+    }
+
+    #[test]
+    fn gitlab_download_handles_missing_content_length_as_indeterminate() {
+        let directory = tempfile::tempdir().unwrap();
+        let body = b"unbounded-length archive";
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = Vec::new();
+            let mut byte = [0_u8; 1];
+            while stream.read_exact(&mut byte).is_ok() {
+                request.push(byte[0]);
+                if request.ends_with(b"\r\n\r\n") {
+                    break;
+                }
+            }
+            stream
+                .write_all(b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n")
+                .unwrap();
+            stream.write_all(body).unwrap();
+            String::from_utf8(request).unwrap()
+        });
+        let request = DownloadRequest {
+            url: format!("http://{address}/archive.zip"),
+            file_name: "archive.zip".to_owned(),
+            size: None,
+            sha256: None,
+            provider: DownloadProvider::Gitlab,
+        };
+        let destination = directory.path().join("archive.zip");
+        let mut progress = Vec::new();
+        let outcome = run_test_download(
+            &request,
+            &destination,
+            false,
+            &AtomicBool::new(false),
+            &mut |update| progress.push(update),
+            MAX_DOWNLOAD_BYTES,
+            MAX_DOWNLOAD_BYTES,
+        )
+        .unwrap();
+
+        assert_eq!(
+            outcome,
+            DownloadOutcome::Completed {
+                downloaded_bytes: 24
+            }
+        );
+        assert_eq!(std::fs::read(destination).unwrap(), body);
+        assert_eq!(progress.first().unwrap().total_bytes, 0);
+        assert_eq!(progress.last().unwrap().total_bytes, 0);
+        assert!(server
+            .join()
+            .unwrap()
+            .to_ascii_lowercase()
+            .contains("get /archive.zip"));
+    }
+
+    #[test]
+    fn oversized_gitlab_stream_removes_partial_and_preserves_confirmed_destination() {
+        let directory = tempfile::tempdir().unwrap();
+        let (url, server_thread) = serve("200 OK", &[], b"12345");
+        let destination = directory.path().join("archive.zip");
+        std::fs::write(&destination, b"old contents").unwrap();
+        let request = DownloadRequest {
+            url,
+            file_name: "archive.zip".to_owned(),
+            size: None,
+            sha256: None,
+            provider: DownloadProvider::Gitlab,
+        };
+        let error = run_test_download(
+            &request,
+            &destination,
+            true,
+            &AtomicBool::new(false),
+            &mut |_| {},
+            4,
+            4,
+        )
+        .unwrap_err();
+
+        assert!(matches!(error, AppError::ResourceLimitExceeded(_)));
+        assert_eq!(std::fs::read(&destination).unwrap(), b"old contents");
+        assert!(temporary_files(directory.path()).is_empty());
+        server_thread.join().unwrap();
+    }
+
+    #[test]
+    fn unknown_size_requires_space_for_the_full_transfer_cap() {
+        let directory = tempfile::tempdir().unwrap();
+        let request = DownloadRequest {
+            url: "http://127.0.0.1:1/archive.zip".to_owned(),
+            file_name: "archive.zip".to_owned(),
+            size: None,
+            sha256: None,
+            provider: DownloadProvider::Gitlab,
+        };
+        let error = run_test_download(
+            &request,
+            &directory.path().join("archive.zip"),
+            false,
+            &AtomicBool::new(false),
+            &mut |_| {},
+            MAX_DOWNLOAD_BYTES,
+            MAX_DOWNLOAD_BYTES - 1,
+        )
+        .unwrap_err();
+        assert!(matches!(error, AppError::ResourceLimitExceeded(_)));
+    }
+
+    #[test]
+    fn github_download_rejects_unknown_size_before_requesting() {
+        let directory = tempfile::tempdir().unwrap();
+        let request = DownloadRequest {
+            url: "http://127.0.0.1:1/archive.zip".to_owned(),
+            file_name: "archive.zip".to_owned(),
+            size: None,
+            sha256: None,
+            provider: DownloadProvider::Github,
+        };
+        let error = run_test_download(
+            &request,
+            &directory.path().join("archive.zip"),
+            false,
+            &AtomicBool::new(false),
+            &mut |_| {},
+            MAX_DOWNLOAD_BYTES,
+            MAX_DOWNLOAD_BYTES,
+        )
+        .unwrap_err();
+        assert!(matches!(error, AppError::InvalidInput(_)));
+    }
+
+    #[test]
     fn disallowed_redirect_hosts_schemes_and_ports_are_rejected_before_following() {
         for location in [
             "https://evil.example/asset",
@@ -1094,6 +1328,32 @@ mod tests {
                 .next()
                 .is_none());
         }
+
+        let directory = tempfile::tempdir().unwrap();
+        let (url, server_thread) = serve_sequence(vec![(
+            "302 Found",
+            vec![("Location", "https://evil.example/archive.zip".to_owned())],
+            vec![],
+        )]);
+        let request = DownloadRequest {
+            url,
+            file_name: "archive.zip".to_owned(),
+            size: None,
+            sha256: None,
+            provider: DownloadProvider::Gitlab,
+        };
+        let error = run_test_download(
+            &request,
+            &directory.path().join("archive.zip"),
+            false,
+            &AtomicBool::new(false),
+            &mut |_| {},
+            MAX_DOWNLOAD_BYTES,
+            MAX_DOWNLOAD_BYTES,
+        )
+        .unwrap_err();
+        assert!(matches!(error, AppError::InvalidInput(_)));
+        assert_eq!(server_thread.join().unwrap().len(), 1);
     }
 
     #[cfg(feature = "e2e")]
@@ -1208,10 +1468,37 @@ mod tests {
             "objects.githubusercontent.com",
             "release-assets.githubusercontent.com",
         ] {
-            assert!(validate_download_url(&format!("https://{host}/asset"), None).is_ok());
+            assert!(validate_download_url(
+                &format!("https://{host}/asset"),
+                None,
+                DownloadProvider::Github
+            )
+            .is_ok());
         }
-        assert!(validate_download_url("https://github.com.evil.example/asset", None).is_err());
-        assert!(validate_download_url("https://github.com:444/asset", None).is_err());
+        assert!(validate_download_url(
+            "https://github.com.evil.example/asset",
+            None,
+            DownloadProvider::Github
+        )
+        .is_err());
+        assert!(validate_download_url(
+            "https://github.com:444/asset",
+            None,
+            DownloadProvider::Github
+        )
+        .is_err());
+        assert!(validate_download_url(
+            "https://gitlab.com/api/v4/projects/1/archive.zip",
+            None,
+            DownloadProvider::Gitlab
+        )
+        .is_ok());
+        assert!(validate_download_url(
+            "https://gitlab.com:444/api/v4/projects/1/archive.zip",
+            None,
+            DownloadProvider::Gitlab
+        )
+        .is_err());
         assert!(parse_sha256("sha256:00").is_err());
     }
 }

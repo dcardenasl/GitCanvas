@@ -12,6 +12,9 @@
   "noNotes": "No release notes were provided.",
   "openExternalLink": "Open in browser: {{url}}",
   "openLinkFailed": "Could not open this link in your browser.",
+  "htmlNotShown": "This Markdown contains HTML that is not shown; view the source instead.",
+  "nestingLimited": "This Markdown is nested too deeply; deeper content is shown as text.",
+  "imageWithoutAlt": "Image",
   "availabilityTitle": "Tag availability",
   "unavailable": "This release is no longer in the current list.",
   "availableLocally": "Available locally",
@@ -42,7 +45,9 @@
     "retrying": "Retrying…",
     "empty": "This release has no downloadable assets.",
     "size": "{{bytes}} bytes",
+    "sizeUnknown": "Size unavailable",
     "download": "Download",
+    "openInBrowser": "Open in browser",
     "truncated": "Only the first 1,000 assets are shown."
   },
   "transfer": {
@@ -57,13 +62,20 @@
   },
   "access": {
     "title": "GitHub access required",
-    "required": "Save a GitHub token to resume this action.",
-    "requiredNoPending": "Save a GitHub token, then retry the action explicitly.",
-    "downloadRetry": "Save a GitHub token, then choose Download again to select a save location.",
-    "tokenLabel": "Personal access token",
+    "required": "Save a {{provider}} token to resume this action.",
+    "requiredNoPending": "Save a {{provider}} token, then retry the action explicitly.",
+    "downloadRetry": "Save a {{provider}} token and choose Download again to select where to save the file.",
+    "tokenLabel": "{{provider}} personal access token",
     "save": "Save token",
     "saving": "Verifying and saving…",
     "retryDownload": "Access restored. Choose Download again to select a save location.",
-    "retryAction": "Access restored. Retry the previous request explicitly."
-  }
+    "retryAction": "Access restored. Retry the previous request explicitly.",
+    "provider": {
+      "github": "GitHub",
+      "gitlab": "GitLab"
+    }
+  },
+  "latestPublished": "Latest published",
+  "upcoming": "Upcoming",
+  "sourceLabel": "Release source"
 }

@@ -171,6 +171,20 @@ export function useReleases(repositoryPath: string | null) {
   });
 }
 
+/** Reads the configured provider locally so access recovery can ask for the right token. */
+export function useReleaseSource(repositoryPath: string | null) {
+  return useQuery({
+    queryKey: ["release-source", repositoryPath],
+    enabled: repositoryPath !== null,
+    staleTime: 30_000,
+    retry: false,
+    queryFn: () => {
+      if (repositoryPath === null) throw new Error("No repository is open");
+      return releaseQuery(commands.getReleaseSource(repositoryPath));
+    },
+  });
+}
+
 /** Reads cached releases without putting release data into persistent workspace state. */
 export function useCachedReleases(repositoryPath: string | null) {
   return useQuery({

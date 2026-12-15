@@ -113,5 +113,21 @@
     "unfavorite": "Quitar {{name}} de favoritos",
     "unreachable": "No se pudo abrir este proyecto",
     "verifying": "Comprobando el proyecto…"
+  },
+  "accounts": {
+    "title": "Cuentas",
+    "github": "GitHub",
+    "gitlab": "GitLab",
+    "tokenLabel": "Token de acceso personal de {{provider}}",
+    "save": "Guardar token",
+    "saving": "Guardando…",
+    "forget": "Olvidar",
+    "error": "No se pudo actualizar esta credencial.",
+    "status": {
+      "loading": "Comprobando credencial guardada…",
+      "saved": "Credencial guardada",
+      "missing": "No hay credencial guardada",
+      "error": "No se pudo leer el estado de la credencial."
+    }
   }
 }

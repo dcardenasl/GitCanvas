@@ -1,7 +1,8 @@
 //! The GitHub REST client.
 //!
-//! Used for confirming a token, listing repositories to clone, and reading
-//! bounded GitHub release metadata. Release data is provider metadata; commits,
+//! Used for confirming a token, listing repositories to clone, creating an
+//! empty repository ([`crate::github::create`]), and reading bounded GitHub
+//! release metadata. Release data is provider metadata; commits,
 //! branches and tags shown by the graph continue to come from the local clone
 //! through libgit2. [`crate::releases`] joins release metadata to local tags but
 //! never uses API data as Git history or fetches tags or assets while listing.
@@ -234,6 +235,55 @@ impl GitHubClient {
                 "could not reach GitHub: {error}"
             ))),
         }
+    }
+
+    /// Sends one JSON `POST` and returns the status with the body of a success.
+    ///
+    /// Never retries and never follows a redirect: a creation request must reach
+    /// GitHub at most once. A rejected status is returned beside its error, so a
+    /// caller can react to a particular one without reading the message.
+    pub(crate) fn post_json(
+        &self,
+        path: &str,
+        payload: &str,
+    ) -> Result<(u16, Result<String, AppError>), AppError> {
+        let url = format!("{}{path}", self.base_url);
+        let mut request = self
+            .agent
+            .post(&url)
+            .header("Accept", "application/vnd.github+json")
+            .header("Content-Type", "application/json")
+            .header("X-GitHub-Api-Version", "2022-11-28")
+            .header("User-Agent", USER_AGENT);
+        if let Some(token) = &self.token {
+            request = request.header("Authorization", &format!("Bearer {token}"));
+        }
+
+        let mut response = request
+            .config()
+            .max_redirects(0)
+            .build()
+            .send(payload)
+            .map_err(|error| AppError::Network(format!("could not reach GitHub: {error}")))?;
+        let status = response.status().as_u16();
+        let body = if response.status().is_success() {
+            response.body_mut().read_to_string().map_err(|error| {
+                AppError::Network(format!("could not read the GitHub response: {error}"))
+            })
+        } else {
+            Err(status_error(
+                status,
+                response
+                    .headers()
+                    .get("x-ratelimit-remaining")
+                    .and_then(|value| value.to_str().ok()),
+                response
+                    .headers()
+                    .get("retry-after")
+                    .and_then(|value| value.to_str().ok()),
+            ))
+        };
+        Ok((status, body))
     }
 
     /// Fetches a bounded release API response and maps release-specific errors.

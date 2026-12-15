@@ -9,6 +9,7 @@ import type {
   ReleaseAssetListIpc,
   ReleaseDownloadProgressEvent,
   ReleaseListIpc,
+  ReleaseSource,
 } from "../bindings";
 import {
   createTestQueryClient,
@@ -27,6 +28,7 @@ import {
   useReleaseDownloadProgress,
   useReleaseTransfers,
   useReleases,
+  useReleaseSource,
 } from "./releases";
 
 type IpcResult<T> =
@@ -37,6 +39,8 @@ const mocks = vi.hoisted(() => ({
   getReleases: vi.fn<(path: string) => Promise<IpcResult<ReleaseListIpc>>>(),
   getCachedReleases:
     vi.fn<(path: string) => Promise<IpcResult<ReleaseListIpc | null>>>(),
+  getReleaseSource:
+    vi.fn<(path: string) => Promise<IpcResult<ReleaseSource>>>(),
   getReleaseAssets:
     vi.fn<
       (
@@ -86,6 +90,15 @@ function accessRequired(): IpcResult<never> {
 
 const RELEASES: ReleaseListIpc = {
   source: { github: { owner: "example", name: "repo" } },
+  capabilities: {
+    releases: true,
+    remote_tag_detail: true,
+    asset_download: true,
+    asset_size: true,
+    asset_digest: true,
+    prerelease_flag: true,
+    upcoming_flag: true,
+  },
   entries: [],
   truncated: false,
   local_tags_available: true,
@@ -110,6 +123,21 @@ describe("release queries", () => {
     });
     expect(mocks.getReleases).toHaveBeenCalledWith("/repo/a");
     expect(client.getQueryData(["releases", "/repo/a"])).toEqual(RELEASES);
+  });
+
+  it("reads the configured provider source without requesting release metadata", async () => {
+    const source: ReleaseSource = { gitlab: { path: "Group/Project" } };
+    mocks.getReleaseSource.mockResolvedValueOnce(ok(source));
+    const client = createTestQueryClient();
+    const { result } = renderHook(() => useReleaseSource("/repo/a"), {
+      wrapper: createQueryClientWrapper(client),
+    });
+    await waitFor(() => {
+      expect(result.current.isSuccess).toBe(true);
+    });
+    expect(mocks.getReleaseSource).toHaveBeenCalledWith("/repo/a");
+    expect(client.getQueryData(["release-source", "/repo/a"])).toEqual(source);
+    expect(mocks.getReleases).not.toHaveBeenCalled();
   });
 
   it("queries assets with the exact decimal release ID", async () => {

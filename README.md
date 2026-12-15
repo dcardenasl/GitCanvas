@@ -60,6 +60,13 @@ GitCanvas is the opposite trade: focused on reading history well.
   slider views; non-image binaries keep their existing notice.
 - **File history.** Follow a single file across commits and renames, with the diff of each
   commit and the version before a deletion.
+- **Providers.** One GitHub and one GitLab.com account with isolated credentials and
+  caches; releases, tags and asset downloads follow what each provider's API supports.
+- **Markdown preview.** Render `.md` and `.markdown` files in commits, file history, local
+  changes and stashes, with syntax highlighting; images, HTML and remote resources are not
+  loaded and only absolute HTTPS links open.
+- **New repository.** Initialize a folder without a commit, create an empty private GitHub
+  repository, connect a folder with no `origin`, and push the current branch explicitly.
 - **Stash inspection.** Browse, search and read stashes (all, staged, unstaged and untracked
   changes) in read-only form, with markers on their base commits in the graph.
 - **Author navigation.** Search repository authors, emphasize one author without moving
@@ -85,16 +92,22 @@ GitCanvas is the opposite trade: focused on reading history well.
 > The interface is available in English and Spanish. It follows the system language by
 > default and can be switched from the toolbar.
 
-## Latest: 0.9 — release inspection
+## Latest: 0.10 — providers, Markdown preview and new repositories
 
 <p align="center">
   <img src="docs/assets/demo-releases.gif" alt="GitCanvas showing a compact release list, its Markdown notes and downloadable assets" width="800">
 </p>
 
-Browse GitHub releases in the sidebar, read their Markdown notes in the central view and
-download assets with explicit progress and cancellation. External note links open in the
-system browser only after HTTPS validation. Earlier releases and the full list of changes
-are in the [changelog](CHANGELOG.md).
+The release list and its Markdown notes, shown above, now work for GitLab.com too.
+
+GitLab.com joins GitHub for releases, tags and asset downloads on repositories you already
+opened, with one account per provider and separate credentials and caches. Markdown files
+(`.md`, `.markdown`) can be previewed in commits, file history, local changes and stashes,
+with syntax highlighting in code blocks; images, HTML and remote resources stay inert and
+only absolute HTTPS links open. You can also start a repository from the app: initialize a
+folder, create an empty private GitHub repository in your account or an organization, or
+connect a folder with no `origin` to an existing remote, then push explicitly. Earlier
+releases and the full list of changes are in the [changelog](CHANGELOG.md).
 
 ## Install
 
@@ -184,8 +197,12 @@ Documented on purpose rather than discovered later:
 - Stashes are **read-only**: you can inspect them, but not create, apply or discard them
   from GitCanvas yet. Stashes do not appear as nodes in the graph, only as markers on
   their base commits.
-- GitHub releases and explicit tag fetching require an HTTPS GitHub remote. SSH remotes
-  and other providers are not supported in v0.9.
+- GitHub and GitLab.com releases and explicit tag fetching require an HTTPS remote on
+  that provider. SSH remotes, GitLab self-managed, other providers and several accounts per
+  provider are not supported in v0.10. Creating a remote repository works only on GitHub.
+- The v0.10 GitLab flow has not been smoke-tested against the real gitlab.com, the Markdown
+  preview has not been measured for performance in a production build, and the Windows and
+  Linux behavior of v0.10 is unverified. These gates stay open in `TASKS.md`.
 - The v0.9 authors/releases flow has macOS/WebKit E2E coverage against a local synthetic
   GitHub API and reviewed English/Spanish, light/dark screenshots. The installed macOS
   0.9.0 candidate was also tested with the live v0.8.0 GitHub release, including its

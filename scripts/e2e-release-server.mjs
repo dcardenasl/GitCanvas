@@ -3,6 +3,7 @@ import http from "node:http";
 
 const owner = "e2e-owner";
 const repository = "e2e-repo";
+const gitlabProjectPath = "e2e%2Fgroup%2Fe2e-repo";
 const releaseId = 91001;
 const alternateReleaseId = 91003;
 const assetId = 91002;
@@ -21,6 +22,35 @@ const server = http.createServer((request, response) => {
   if (url.pathname === "/_e2e/requests") {
     response.writeHead(200, { "content-type": "application/json" });
     response.end(JSON.stringify(requests));
+    return;
+  }
+
+  if (url.pathname === `/api/v4/projects/${gitlabProjectPath}/releases`) {
+    response.writeHead(200, { "content-type": "application/json" });
+    response.end(
+      JSON.stringify([
+        {
+          tag_name: "v1.0.0",
+          name: "Synthetic GitLab release",
+          description: "Release notes from the local GitLab test server.",
+          released_at: "2026-11-22T12:00:00Z",
+          upcoming_release: false,
+        },
+      ]),
+    );
+    return;
+  }
+
+  if (
+    url.pathname === `/api/v4/projects/${gitlabProjectPath}/releases/v1.0.0`
+  ) {
+    response.writeHead(200, { "content-type": "application/json" });
+    response.end(
+      JSON.stringify({
+        tag_name: "v1.0.0",
+        assets: { sources: [{ format: "zip" }], links: [] },
+      }),
+    );
     return;
   }
 

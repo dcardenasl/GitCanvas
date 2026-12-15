@@ -50,6 +50,15 @@ it("offers theme and language once opened", async () => {
   expect(
     screen.getByRole("combobox", { name: "Idioma de la aplicación" }),
   ).toBeInstanceOf(HTMLElement);
+  expect(screen.getByRole("heading", { name: "Cuentas" })).toBeInstanceOf(
+    HTMLElement,
+  );
+  expect(
+    screen.getByLabelText("Token de acceso personal de GitHub"),
+  ).toBeInstanceOf(HTMLInputElement);
+  expect(
+    screen.getByLabelText("Token de acceso personal de GitLab"),
+  ).toBeInstanceOf(HTMLInputElement);
 });
 
 it("closes with Escape, gives focus back and leaves the key to itself", async () => {

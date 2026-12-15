@@ -15,7 +15,7 @@ el render SVG. El graph es el núcleo de valor: todo lo demás está subordinado
    El [roadmap de versiones](ROADMAP.md) fija la
    secuencia: v0.6 historial por archivo y v0.7 stash de solo lectura implementados;
    v0.8 vista de imágenes planificada (IMG-1 es la próxima tarea); commits al final
-   (objetivo v0.13). Consultar el plan específico de esa tarea antes del plan rector.
+   (objetivo v0.12). Consultar el plan específico de esa tarea antes del plan rector.
 2. Leer la sección de esa fase en
    [`docs/plans/2026-09-08-plan-de-implementacion.md`](docs/plans/2026-09-08-plan-de-implementacion.md).
    Trae las decisiones técnicas ya cerradas: no las vuelvas a abrir.
@@ -57,6 +57,14 @@ el render SVG. El graph es el núcleo de valor: todo lo demás está subordinado
 - `main` solo cambia por merge de un PR `dev → main`, y ese PR solo lo abre el
   flujo de release.
 - `dev` es permanente: nunca se borra después de un merge.
+- Las tareas independientes pueden correr en paralelo, dentro del límite de ciclos DCL.
+  Cada rama nace de `dev` con sus dependencias ya integradas. Una tarea dependiente no se
+  apila sobre la rama de su predecesora: espera su QA `PASS`, integración y limpieza, y luego
+  nace desde el `dev` actualizado. El protocolo completo está en
+  [`docs/protocolo-trabajo.md`](docs/protocolo-trabajo.md#ramas-de-tarea-y-worktrees).
+- Al integrar, retirar la rama y el worktree de esa tarea antes de crear los de sus
+  dependientes. Si una tarea queda en `PARTIAL` o cerrada con límite, preservarla sin
+  integrar y detener solo sus dependientes; las tareas independientes pueden continuar.
 
 ### Mensajes de commit — reglas del skill `/commit-flow`
 
@@ -215,11 +223,15 @@ closure; their worktree roots remain presentation identities, never authorizatio
 
 ## Verificación
 
-**Pre-commit (local, instantáneo):** `cargo fmt --check`, `eslint`, `prettier --check`.
+**Pre-commit (local):** `cargo fmt --all --check`; ESLint y Prettier sobre archivos frontend staged.
 
-**Push a `dev` (CI ligero, ubuntu):** `npm run typecheck`,
+**Antes de push a `dev` (verificación local, no CI automático):** `npm run typecheck`,
 `npm run typecheck:e2e`, `npm run typecheck:node`, `npm run lint`,
 `npm run format:check`, `npm run test`, `cargo test -p gitcanvas-core`.
+
+El workflow `quality` no se ejecuta en pushes a `dev`: solo en PR a `main` o manualmente.
+El hook pre-commit local ejecuta `cargo fmt --all --check` y formato/lint de frontend staged,
+no las suites.
 
 **PR `dev → main` (la puerta real, matriz ubuntu/macos/windows):** `npm run typecheck`,
 `npm run typecheck:e2e`, `npm run typecheck:node`, `npm run lint`,
@@ -242,3 +254,7 @@ Leer, nunca modificar:
 - `~/Developer/PHP/ci4-platform/ci4-admin-starter` — el otro repo que GitCanvas tiene
   que saber abrir y dibujar.
 - `~/Developer/AGENTS.md` — convenciones del workspace completo.
+
+## Presupuesto de GitHub Actions
+
+Aplica el protocolo de [`docs/protocols/protocolo-minutos-actions.md`](docs/protocols/protocolo-minutos-actions.md): registra el consumo mensual, conserva la reserva de publicación, dirige Dependabot rutinario a `dev` y, si faltan minutos, continúa localmente con trabajo aprobado de versiones siguientes. No publiques sin los gates completos ni amplíes una versión congelada.

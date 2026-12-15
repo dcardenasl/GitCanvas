@@ -2,12 +2,13 @@
 import { cleanup, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ReleaseListIpc } from "../../bindings";
+import type { ReleaseListIpc, ReleaseSource } from "../../bindings";
 import type { PendingReleaseAction } from "../../state/releases";
 import { renderWithQueryClient } from "../../test/test-utils";
 
 const mocks = vi.hoisted(() => ({
   releases: null as ReleaseListIpc | null,
+  source: null as ReleaseSource | null,
   isLoading: false,
   error: null as Error | null,
   pendingAction: null as PendingReleaseAction | null,
@@ -31,6 +32,9 @@ vi.mock("../../state/releases", () => ({
     error: mocks.error,
     refetch: mocks.refetchReleases,
   }),
+  useReleaseSource: () => ({
+    data: mocks.source ?? undefined,
+  }),
   usePendingReleaseAction: () => mocks.pendingAction,
 }));
 
@@ -38,6 +42,15 @@ import { TagsReleasesPanel } from "./TagsReleasesPanel";
 
 const releaseList: ReleaseListIpc = {
   source: { github: { owner: "example", name: "project" } },
+  capabilities: {
+    releases: true,
+    remote_tag_detail: true,
+    asset_download: true,
+    asset_size: true,
+    asset_digest: true,
+    prerelease_flag: true,
+    upcoming_flag: true,
+  },
   entries: [
     {
       kind: "release",
@@ -49,6 +62,7 @@ const releaseList: ReleaseListIpc = {
         html_url: "https://github.com/example/project/releases/tag/v2.0",
         prerelease: false,
         published_at: "2026-11-22T10:00:00Z",
+        upcoming: false,
       },
       local_tag: null,
     },
@@ -62,6 +76,7 @@ const releaseList: ReleaseListIpc = {
         html_url: "https://github.com/example/project/releases/tag/v1.0",
         prerelease: false,
         published_at: "2025-11-22T10:00:00Z",
+        upcoming: false,
       },
       local_tag: null,
     },
@@ -85,6 +100,7 @@ const releaseList: ReleaseListIpc = {
 beforeEach(() => {
   cleanup();
   mocks.releases = releaseList;
+  mocks.source = releaseList.source;
   mocks.isLoading = false;
   mocks.error = null;
   mocks.pendingAction = null;
@@ -95,6 +111,40 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("TagsReleasesPanel", () => {
+  it("asks for the GitLab token after a GitLab access failure", () => {
+    mocks.source = { gitlab: { path: "Group/Project" } };
+    mocks.error = Object.assign(new Error("GitLab rejected the credential"), {
+      kind: "Auth",
+    });
+    mocks.pendingAction = { kind: "getReleases", repositoryPath: "/repo" };
+
+    renderWithQueryClient(<TagsReleasesPanel />);
+
+    expect(
+      screen.getByLabelText("Token de acceso personal de GitLab"),
+    ).toBeInstanceOf(HTMLInputElement);
+    expect(
+      screen.getByText("Guarda un token de GitLab para reanudar esta acción."),
+    ).toBeTruthy();
+  });
+
+  it("offers GitLab access recovery when a private project is hidden as not found", () => {
+    mocks.source = { gitlab: { path: "Group/Project" } };
+    mocks.error = Object.assign(new Error("GitLab project was not found"), {
+      kind: "NotFound",
+    });
+    mocks.pendingAction = { kind: "getReleases", repositoryPath: "/repo" };
+
+    renderWithQueryClient(<TagsReleasesPanel />);
+
+    expect(
+      screen.getByLabelText("Token de acceso personal de GitLab"),
+    ).toBeInstanceOf(HTMLInputElement);
+    expect(
+      screen.queryByRole("button", { name: "Reintentar releases" }),
+    ).toBeNull();
+  });
+
   it("lists published releases compactly and marks the newest stable release", () => {
     renderWithQueryClient(<TagsReleasesPanel />);
     const list = screen.getByRole("list", { name: "Etiquetas y releases" });
@@ -110,7 +160,8 @@ describe("TagsReleasesPanel", () => {
     mocks.releases = {
       ...releaseList,
       truncated: true,
-      cached_at: "2026-11-23T10:00:00Z",
+      cached_at: "1795497990",
+      rate_limit_reset: "1795498021",
     };
     renderWithQueryClient(<TagsReleasesPanel />);
 

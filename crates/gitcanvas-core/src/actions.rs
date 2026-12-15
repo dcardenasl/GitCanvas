@@ -1,4 +1,4 @@
-//! Branch checkout, fast-forward pull and push.
+//! Branch checkout, fast-forward pull, push and first push.
 //!
 //! Everything here that can lose work refuses by default and reports what
 //! stands in the way. Forcing is always a separate, explicit decision made
@@ -17,7 +17,11 @@ use git2::{
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
-use crate::{error::AppError, github::credentials, repository::ActiveRepo};
+use crate::{
+    error::AppError,
+    provider::credentials::{self, OperationScope},
+    repository::ActiveRepo,
+};
 
 /// A path that would be lost or overwritten by an operation.
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
@@ -182,9 +186,9 @@ fn upstream_ref(repo: &Repository, branch: &str) -> String {
         .unwrap_or_else(|_| format!("refs/heads/{branch}"))
 }
 
-fn remote_callbacks<'a>() -> RemoteCallbacks<'a> {
+fn remote_callbacks<'a>(scope: OperationScope) -> RemoteCallbacks<'a> {
     let mut callbacks = RemoteCallbacks::new();
-    callbacks.credentials(credentials::callback());
+    callbacks.credentials(credentials::callback(scope));
     callbacks
 }
 
@@ -231,7 +235,7 @@ pub fn pull_fast_forward(active: &ActiveRepo) -> Result<PullOutcome, AppError> {
     let remote_name = upstream_remote(&repo, &head_name);
     let mut remote = repo.find_remote(&remote_name)?;
     let mut fetch = FetchOptions::new();
-    fetch.remote_callbacks(remote_callbacks());
+    fetch.remote_callbacks(remote_callbacks(OperationScope::Pull));
     fetch.download_tags(AutotagOption::Auto);
     // The remote's configured refspecs, so the tracking ref the branch points
     // at is the one that gets updated — whatever the remote branch is called.
@@ -326,10 +330,53 @@ pub fn push_current_branch(active: &ActiveRepo) -> Result<PushOutcome, AppError>
         ));
     }
 
+    let refspec = format!("{head_name}:{target_ref}");
+    push_refspec(&repo, &refspec, branch_name, remote_name)
+}
+
+/// Pushes the current branch to `origin` under its own name and then makes that
+/// its upstream.
+///
+/// Only that branch is sent: no tags, no other branches and never with force.
+/// The upstream is written after the remote accepted the update, so a rejected
+/// or failed push leaves the configuration as it was.
+///
+/// # Errors
+///
+/// Returns [`AppError::InvalidInput`] when the branch has no commits yet or HEAD
+/// is detached. Otherwise fails as [`push_current_branch`] does, or when the
+/// upstream cannot be written after a successful push.
+pub fn push_first(active: &ActiveRepo) -> Result<PushOutcome, AppError> {
+    let repo = active.open()?;
+    if matches!(repo.head(), Err(error) if error.code() == ErrorCode::UnbornBranch) {
+        return Err(AppError::InvalidInput(
+            "the current branch has no commits yet, so there is nothing to push".to_owned(),
+        ));
+    }
+    let (branch_name, head_name) = current_branch(&repo, "push")?;
+
+    let refspec = format!("{head_name}:{head_name}");
+    let outcome = push_refspec(&repo, &refspec, branch_name.clone(), "origin".to_owned())?;
+
+    if matches!(outcome, PushOutcome::Pushed { .. }) {
+        let mut config = repo.config()?;
+        config.set_str(&format!("branch.{branch_name}.remote"), "origin")?;
+        config.set_str(&format!("branch.{branch_name}.merge"), &head_name)?;
+    }
+    Ok(outcome)
+}
+
+/// Sends one refspec and reads back what the remote did with it.
+fn push_refspec(
+    repo: &Repository,
+    refspec: &str,
+    branch_name: String,
+    remote_name: String,
+) -> Result<PushOutcome, AppError> {
     let mut remote = repo.find_remote(&remote_name)?;
 
     let refusal: Rc<RefCell<Option<String>>> = Rc::default();
-    let mut callbacks = remote_callbacks();
+    let mut callbacks = remote_callbacks(OperationScope::Push);
     callbacks.push_update_reference({
         let refusal = Rc::clone(&refusal);
         move |reference, status| {
@@ -342,8 +389,7 @@ pub fn push_current_branch(active: &ActiveRepo) -> Result<PushOutcome, AppError>
     let mut options = PushOptions::new();
     options.remote_callbacks(callbacks);
 
-    let refspec = format!("{head_name}:{target_ref}");
-    let result = remote.push(&[&refspec], Some(&mut options));
+    let result = remote.push(&[refspec], Some(&mut options));
     drop(options);
 
     match result {

@@ -56,6 +56,9 @@ fn normalize_generated_bindings(path: &std::path::Path) -> std::io::Result<()> {
 fn specta_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
     tauri_specta::Builder::<R>::new()
         .commands(collect_commands![
+            commands::accounts::store_gitlab_token,
+            commands::accounts::has_gitlab_token,
+            commands::accounts::forget_gitlab_token,
             commands::repository::open_repository,
             commands::open_repos::sync_open_repositories,
             commands::repository::get_startup_repository,
@@ -92,7 +95,13 @@ fn specta_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             commands::actions::checkout_branch,
             commands::actions::pull_fast_forward,
             commands::actions::push_current_branch,
+            commands::repo_setup::init_repository,
+            commands::repo_setup::connect_origin,
+            commands::repo_setup::github_repository_owners,
+            commands::repo_setup::create_github_repository,
+            commands::repo_setup::push_first,
             commands::releases::get_releases,
+            commands::releases::get_release_source,
             commands::releases::get_cached_releases,
             commands::releases::get_release_assets,
             commands::releases::fetch_tag,
@@ -256,6 +265,7 @@ fn setup_app(
     // themselves stay free of `AppHandle`, which lets the typed builder collect
     // them without a runtime parameter.
     app.manage(commands::github::CacheRoot(data_dir.join("clones")));
+    app.manage(commands::github::CredentialService::default());
     app.manage(commands::releases::ReleaseDataRoot(data_dir.clone()));
     app.manage(commands::releases::ReleaseApiBaseUrl(e2e_api_base_url));
     app.manage(commands::releases::ActiveTransfers::default());

@@ -19,7 +19,7 @@
   z-index: 10;
   inset-block-start: calc(100% + var(--space-2));
   inset-inline-end: 0;
-  max-width: min(26rem, calc(100vw - var(--space-10)));
+  inline-size: min(18rem, calc(100vw - var(--space-10)));
   display: grid;
   gap: var(--space-4);
   padding: var(--space-5);
@@ -46,6 +46,94 @@
 .preferences-menu__panel .theme-selector__select,
 .preferences-menu__panel .language-selector__select {
   max-inline-size: none;
+}
+
+.accounts-control {
+  display: grid;
+  gap: var(--space-3);
+  padding-block-start: var(--space-3);
+  border-block-start: 1px solid var(--border);
+}
+
+.accounts-control__title {
+  margin: 0;
+  font-size: var(--font-size-small-wide);
+  font-weight: 600;
+}
+
+.accounts-control__row {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.accounts-control__row + .accounts-control__row {
+  padding-block-start: var(--space-3);
+  border-block-start: 1px solid var(--divider);
+}
+
+.accounts-control__heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-3);
+}
+
+.accounts-control__heading strong {
+  color: var(--ink);
+  font-size: var(--font-size-body-wide);
+  font-weight: 600;
+}
+
+.accounts-control__heading span,
+.accounts-control__error {
+  color: var(--ink-muted);
+  font-size: var(--font-size-small);
+}
+
+.accounts-control__input-label {
+  color: var(--ink-muted);
+  font-size: var(--font-size-small);
+}
+
+.accounts-control__editor {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-auto-flow: column;
+  gap: var(--space-2);
+}
+
+.accounts-control__editor input {
+  inline-size: 100%;
+  min-inline-size: 0;
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--control);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--font-size-small-wide);
+}
+
+.accounts-control__editor input:focus-visible {
+  border-color: var(--accent);
+  outline: var(--focus-ring);
+  outline-offset: 1px;
+}
+
+.accounts-control__editor input,
+.preferences-menu__panel .button {
+  min-block-size: 28px;
+}
+
+.preferences-menu__panel .button {
+  padding: var(--space-1) var(--space-3);
+  font-size: var(--font-size-small-wide);
+}
+
+.accounts-control__error {
+  margin: 0;
+  color: var(--danger);
 }
 
 .update-control {

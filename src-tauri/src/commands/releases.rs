@@ -17,7 +17,7 @@ use gitcanvas_core::{
     releases::{
         self,
         download::{DownloadOutcome, DownloadProgress},
-        ReleaseAssetList, ReleaseList, ReleaseSource,
+        ProviderCapabilities, ReleaseAssetList, ReleaseList, ReleaseSource,
     },
     write_lock::with_repository_write_lock,
 };
@@ -51,6 +51,7 @@ pub struct ReleaseInfoIpc {
     pub html_url: Option<String>,
     pub prerelease: bool,
     pub published_at: Option<String>,
+    pub upcoming: bool,
 }
 
 /// One release or unmatched local tag in the IPC response.
@@ -70,6 +71,7 @@ pub enum ReleaseListEntryIpc {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
 pub struct ReleaseListIpc {
     pub source: ReleaseSource,
+    pub capabilities: ProviderCapabilities,
     pub entries: Vec<ReleaseListEntryIpc>,
     pub truncated: bool,
     pub local_tags_available: bool,
@@ -82,8 +84,10 @@ pub struct ReleaseListIpc {
 pub struct ReleaseAssetInfoIpc {
     pub id: String,
     pub name: String,
-    pub size: String,
+    pub size: Option<String>,
     pub sha256: Option<String>,
+    pub download_available: bool,
+    pub open_url: Option<String>,
 }
 
 /// Bounded asset descriptors for one published release.
@@ -99,15 +103,17 @@ impl From<ReleaseAssetList> for ReleaseAssetListIpc {
     fn from(list: ReleaseAssetList) -> Self {
         Self {
             source: list.source,
-            release_id: list.release_id.to_string(),
+            release_id: list.release_id,
             assets: list
                 .assets
                 .into_iter()
                 .map(|asset| ReleaseAssetInfoIpc {
-                    id: asset.id.to_string(),
+                    id: asset.id,
                     name: asset.name,
-                    size: asset.size.to_string(),
+                    size: asset.size.map(|size| size.to_string()),
                     sha256: asset.sha256,
+                    download_available: asset.download_available,
+                    open_url: asset.open_url,
                 })
                 .collect(),
             truncated: list.truncated,
@@ -175,20 +181,6 @@ impl ProgressThrottle {
     }
 }
 
-fn parse_canonical_id(value: &str, label: &str) -> Result<u64, AppError> {
-    if value.is_empty()
-        || value.starts_with('0')
-        || !value.bytes().all(|byte| byte.is_ascii_digit())
-    {
-        return Err(AppError::InvalidInput(format!(
-            "{label} must be a positive canonical decimal ID"
-        )));
-    }
-    value
-        .parse::<u64>()
-        .map_err(|_| AppError::InvalidInput(format!("{label} exceeds the supported ID range")))
-}
-
 impl From<ReleaseList> for ReleaseListIpc {
     fn from(list: ReleaseList) -> Self {
         let entries = list
@@ -198,13 +190,17 @@ impl From<ReleaseList> for ReleaseListIpc {
                 gitcanvas_core::releases::ReleaseListEntry::Release { release, local_tag } => {
                     ReleaseListEntryIpc::Release {
                         release: ReleaseInfoIpc {
-                            id: release.id.to_string(),
+                            id: match &release.key {
+                                gitcanvas_core::releases::ReleaseKey::Github(id) => id.to_string(),
+                                gitcanvas_core::releases::ReleaseKey::Gitlab(tag) => tag.clone(),
+                            },
                             tag_name: release.tag_name,
                             name: release.name,
                             notes: release.notes,
                             html_url: release.html_url,
                             prerelease: release.prerelease,
                             published_at: release.published_at,
+                            upcoming: release.upcoming,
                         },
                         local_tag,
                     }
@@ -216,6 +212,7 @@ impl From<ReleaseList> for ReleaseListIpc {
             .collect();
         Self {
             source: list.source,
+            capabilities: list.capabilities,
             entries,
             truncated: list.truncated,
             local_tags_available: list.local_tags_available,
@@ -343,15 +340,30 @@ pub async fn get_releases(
         if let Some(base_url) = api_base_url {
             #[cfg(feature = "e2e")]
             {
-                let client =
-                    gitcanvas_core::github::api::GitHubClient::for_e2e_loopback(&base_url)?;
-                return releases::get_releases_with_e2e_client(&active, &client, &data_root)
+                return releases::get_releases_with_e2e_transport(&active, &base_url, &data_root)
                     .map(ReleaseListIpc::from);
             }
             #[cfg(not(feature = "e2e"))]
             let _ = base_url;
         }
         releases::get_releases(&active, &data_root).map(ReleaseListIpc::from)
+    })
+    .await
+}
+
+/// Selects the release provider from repository remotes without making a network request.
+#[tauri::command]
+#[specta::specta]
+pub async fn get_release_source(
+    path: String,
+    allowed: tauri::State<'_, AllowedRepos>,
+) -> Result<gitcanvas_core::releases::ReleaseSource, AppError> {
+    let allowed = allowed.inner().clone();
+    read("get_release_source", move || {
+        with_repo(&allowed, &path, |active| {
+            let repository = active.open()?;
+            gitcanvas_core::releases::select_source(&repository)
+        })
     })
     .await
 }
@@ -384,7 +396,6 @@ pub async fn get_release_assets(
     allowed: tauri::State<'_, AllowedRepos>,
     api_base_url: tauri::State<'_, ReleaseApiBaseUrl>,
 ) -> Result<ReleaseAssetListIpc, AppError> {
-    let release_id = parse_canonical_id(&release_id, "release ID")?;
     let allowed = allowed.inner().clone();
     let api_base_url = api_base_url.0.clone();
     let active = with_repo(&allowed, &path, |active| Ok(active.clone()))?;
@@ -394,13 +405,13 @@ pub async fn get_release_assets(
             {
                 let client =
                     gitcanvas_core::github::api::GitHubClient::for_e2e_loopback(&base_url)?;
-                return releases::get_release_assets_with_e2e_client(&active, release_id, &client)
+                return releases::get_release_assets_with_e2e_client(&active, &release_id, &client)
                     .map(ReleaseAssetListIpc::from);
             }
             #[cfg(not(feature = "e2e"))]
             let _ = base_url;
         }
-        releases::get_release_assets(&active, release_id).map(ReleaseAssetListIpc::from)
+        releases::get_release_assets(&active, &release_id).map(ReleaseAssetListIpc::from)
     })
     .await
 }
@@ -440,8 +451,6 @@ pub async fn download_release_asset(
     dialog: tauri::State<'_, SaveDialog>,
     api_base_url: tauri::State<'_, ReleaseApiBaseUrl>,
 ) -> Result<DownloadOutcomeIpc, AppError> {
-    let release_id = parse_canonical_id(&release_id, "release ID")?;
-    let asset_id = parse_canonical_id(&asset_id, "asset ID")?;
     validate_transfer_id(&transfer_id)?;
     let allowed = allowed.inner().clone();
     let active = with_repo(&allowed, &path, |active| Ok(active.clone()))?;
@@ -464,14 +473,17 @@ pub async fn download_release_asset(
                         let client =
                             gitcanvas_core::github::api::GitHubClient::for_e2e_loopback(base_url)?;
                         return releases::resolve_release_asset_with_e2e_client(
-                            &active, release_id, asset_id, &client,
+                            &active,
+                            &release_id,
+                            &asset_id,
+                            &client,
                         )
                         .map(|(_asset, request)| request);
                     }
                     #[cfg(not(feature = "e2e"))]
                     let _ = base_url;
                 }
-                releases::resolve_release_asset(&active, release_id, asset_id)
+                releases::resolve_release_asset(&active, &release_id, &asset_id)
                     .map(|(_asset, request)| request)
             },
             |suggested_name| choose_destination(suggested_name),
@@ -538,36 +550,9 @@ mod tests {
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
     use super::{
-        parse_canonical_id, run_download_pipeline, ActiveTransfers, AppError, ProgressThrottle,
-        ReleaseAssetInfoIpc, ReleaseInfoIpc,
+        run_download_pipeline, ActiveTransfers, AppError, ProgressThrottle, ReleaseAssetInfoIpc,
+        ReleaseInfoIpc,
     };
-
-    #[test]
-    fn canonical_ids_preserve_u64_and_reject_noncanonical_values() {
-        for value in [
-            "0",
-            "00",
-            "01",
-            "+1",
-            "-1",
-            " 1",
-            "1 ",
-            "18446744073709551616",
-        ] {
-            assert!(
-                parse_canonical_id(value, "ID").is_err(),
-                "accepted {value:?}"
-            );
-        }
-        assert_eq!(
-            parse_canonical_id("9007199254740993", "ID").unwrap(),
-            9_007_199_254_740_993
-        );
-        assert_eq!(
-            parse_canonical_id("18446744073709551615", "ID").unwrap(),
-            u64::MAX
-        );
-    }
 
     #[test]
     fn ipc_release_and_asset_ids_serialize_as_exact_decimal_strings() {
@@ -579,12 +564,15 @@ mod tests {
             html_url: None,
             prerelease: false,
             published_at: None,
+            upcoming: false,
         };
         let asset = ReleaseAssetInfoIpc {
             id: "9007199254740993".into(),
             name: "archive.zip".into(),
-            size: u64::MAX.to_string(),
+            size: Some(u64::MAX.to_string()),
             sha256: None,
+            download_available: true,
+            open_url: None,
         };
         assert_eq!(
             serde_json::to_value(release).unwrap()["id"],
@@ -618,8 +606,9 @@ mod tests {
                 Ok(gitcanvas_core::releases::download::DownloadRequest {
                     url: "https://api.github.com/example".into(),
                     file_name: "asset.zip".into(),
-                    size: 1,
+                    size: Some(1),
                     sha256: None,
+                    provider: gitcanvas_core::releases::download::DownloadProvider::Github,
                 })
             },
             |_| {

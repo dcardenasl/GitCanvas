@@ -1,0 +1,46 @@
+{
+  "connect": {
+    "busy": "Conectando…",
+    "button": "Conectar remoto",
+    "connected": "Remoto conectado como origin.",
+    "originLabel": "Remoto origin",
+    "originNote": "Cambiar el remoto llega en una versión posterior.",
+    "submit": "Conectar",
+    "urlLabel": "Dirección del remoto (HTTPS o SSH)"
+  },
+  "create": {
+    "accountOption": "{{login}} (tu cuenta)",
+    "busy": "Creando…",
+    "connectExisting": "Conectar este repositorio",
+    "created": "Repositorio creado y conectado como origin.",
+    "existsBody": "Ya existe en GitHub un repositorio con este nombre. No se creó nada; puedes conectarlo.",
+    "localFailedBody": "GitHub creó el repositorio, pero falló conectarlo aquí. Conéctalo en vez de crearlo otra vez.",
+    "nameInvalid": "Usa de 1 a 100 letras, dígitos, puntos, guiones o guiones bajos. El nombre no puede ser «.» ni «..» ni terminar en «.git».",
+    "nameLabel": "Nombre del repositorio",
+    "otherOrganization": "Otra organización",
+    "otherOrganizationHint": "Escribe su login si la organización no aparece en la lista.",
+    "ownerLabel": "Propietario",
+    "ownersLoading": "Cargando dónde puedes crearlo…",
+    "private": "Repositorio privado",
+    "submit": "Crear repositorio",
+    "summaryBody": "Se creará <strong>{{target}}</strong> en GitHub como repositorio {{visibility}} y vacío, y se conectará como origin. No se sube nada.",
+    "summaryTitle": "Resumen",
+    "title": "Nuevo repositorio",
+    "visibilityPrivate": "privado",
+    "visibilityPublic": "público"
+  },
+  "library": {
+    "choosing": "Eligiendo…",
+    "newRepository": "Nuevo repositorio"
+  },
+  "push": {
+    "button": "Primer push",
+    "busy": "Subiendo…",
+    "confirm": "Subir",
+    "confirmBody": "Los commits de <strong>{{branch}}</strong> se subirán a <strong>{{url}}</strong> y la rama la seguirá. Es visible para quien tenga acceso a ese repositorio.",
+    "confirmTitle": "Subir por primera vez",
+    "needsCommit": "El remoto está conectado, pero esta rama aún no tiene ningún commit. Haz un commit antes de subir.",
+    "pushed": "{{branch}} subida a {{remote}}.",
+    "rejected": "El remoto rechazó la subida de {{branch}}. No se cambió nada aquí."
+  }
+}

@@ -123,6 +123,14 @@ const FORWARDS: [string, () => Promise<unknown>, string, unknown[]][] = [
   ["hasGithubToken", () => ipc.hasGithubToken(), "hasGithubToken", []],
   ["forgetGithubToken", () => ipc.forgetGithubToken(), "forgetGithubToken", []],
   [
+    "storeGitlabToken",
+    () => ipc.storeGitlabToken("t"),
+    "storeGitlabToken",
+    ["t"],
+  ],
+  ["hasGitlabToken", () => ipc.hasGitlabToken(), "hasGitlabToken", []],
+  ["forgetGitlabToken", () => ipc.forgetGitlabToken(), "forgetGitlabToken", []],
+  [
     "listGithubRepositories",
     () => ipc.listGithubRepositories(),
     "listGithubRepositories",
@@ -273,13 +281,22 @@ const FORWARDS: [string, () => Promise<unknown>, string, unknown[]][] = [
       ipc.getWorktreeFileContent(PATH, {
         side: "unstaged",
         path: "f",
+        version: "previous",
+        previous_path: "old-f",
         expected_revision: null,
         expand: true,
       }),
     "getWorktreeFileContent",
     [
       PATH,
-      { side: "unstaged", path: "f", expected_revision: null, expand: true },
+      {
+        side: "unstaged",
+        path: "f",
+        version: "previous",
+        previous_path: "old-f",
+        expected_revision: null,
+        expand: true,
+      },
     ],
   ],
   [

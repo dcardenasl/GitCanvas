@@ -191,7 +191,9 @@ function createFixtureRepository(
     | "file-history"
     | "images"
     | "stash"
-    | "authors-releases",
+    | "authors-releases"
+    | "gitlab-releases"
+    | "mv19",
 ): OwnedFixture {
   const repository = fs.mkdtempSync(path.join(os.tmpdir(), "gitcanvas-e2e-"));
   const token = randomUUID();
@@ -206,6 +208,132 @@ function createFixtureRepository(
     });
     git("config", "user.email", "e2e@example.com");
     git("config", "user.name", "End To End");
+
+    if (kind === "mv19") {
+      fs.writeFileSync(path.join(repository, "base.md"), "base\n");
+      fs.writeFileSync(path.join(repository, "staged.md"), "base staged\n");
+      fs.writeFileSync(path.join(repository, "unstaged.md"), "base unstaged\n");
+      fs.writeFileSync(path.join(repository, "stash.md"), "base stash\n");
+      fs.writeFileSync(
+        path.join(repository, "stash-previous.markdown"),
+        Buffer.from([0x68, 0x65, 0x61, 0x64, 0xff, 0x0a]),
+      );
+      fs.writeFileSync(
+        path.join(repository, "stash-nul.md"),
+        "base stash nul\n",
+      );
+      fs.writeFileSync(
+        path.join(repository, "stash-large.md"),
+        "base large stash\n",
+      );
+      fs.writeFileSync(
+        path.join(repository, "guia.md"),
+        Buffer.from([0x68, 0x65, 0x61, 0x64, 0xff, 0x0a]),
+      );
+      fs.writeFileSync(path.join(repository, "large.md"), "base large local\n");
+      fs.writeFileSync(
+        path.join(repository, "nul-byte.md"),
+        "base NUL fixture\n",
+      );
+      git("add", ".");
+      git("commit", "-m", "markdown omission base");
+      fs.writeFileSync(path.join(repository, "stash.md"), "stash saved\n");
+      git("add", "stash.md");
+      fs.writeFileSync(
+        path.join(repository, "stash.md"),
+        Buffer.from([0x73, 0x61, 0x76, 0x65, 0x64, 0x20, 0xff, 0x0a]),
+      );
+      fs.writeFileSync(
+        path.join(repository, "stash-previous.markdown"),
+        "saved side valid\n",
+      );
+      fs.writeFileSync(
+        path.join(repository, "stash-nul.md"),
+        Buffer.from([0x6e, 0x75, 0x6c, 0x00, 0x0a]),
+      );
+      fs.writeFileSync(
+        path.join(repository, "stash-large.md"),
+        "s".repeat(2 * 1024 * 1024 + 128),
+      );
+      git("stash", "push", "-m", "invalid markdown stash");
+      fs.writeFileSync(path.join(repository, "stash.md"), "base stash\n");
+      fs.writeFileSync(path.join(repository, "stash.md"), "vivo no guardado\n");
+      // A genuine unmerged index, with readable HEAD/worktree bytes around it.
+      fs.writeFileSync(path.join(repository, "conflict.md"), "base conflict\n");
+      git("add", "conflict.md");
+      git("commit", "-m", "conflict base");
+      fs.writeFileSync(
+        path.join(repository, "nul-byte.md"),
+        Buffer.from([
+          0x6e, 0x75, 0x6c, 0x20, 0x00, 0x20, 0x6f, 0x6d, 0x69, 0x74, 0x74,
+          0x65, 0x64, 0x0a,
+        ]),
+      );
+      git("add", "nul-byte.md");
+      fs.writeFileSync(
+        path.join(repository, "staged.md"),
+        Buffer.from([0x69, 0x6e, 0x64, 0x65, 0x78, 0x20, 0xff, 0x0a]),
+      );
+      git("add", "staged.md");
+      fs.writeFileSync(path.join(repository, "staged.md"), "valid worktree\n");
+      fs.writeFileSync(
+        path.join(repository, "guia.md"),
+        [
+          "# Guía de contribución",
+          "",
+          "Lee el documento antes de publicar los cambios.",
+          "",
+          "> El historial conserva la versión preparada de este archivo.",
+          "",
+          "```js",
+          'const branch = "main";',
+          "```",
+          "",
+          "## Comprobaciones",
+          "",
+          "| Comando | Qué comprueba |",
+          "| :--- | :--- |",
+          "| `npm test` | Pruebas del frontend |",
+          "| `npm run lint` | Estilo del código |",
+          "",
+        ].join("\n"),
+      );
+      git("add", "guia.md");
+      fs.writeFileSync(
+        path.join(repository, "guia.md"),
+        Buffer.from([0x64, 0x69, 0x73, 0x63, 0xff, 0x0a]),
+      );
+      fs.writeFileSync(
+        path.join(repository, "large.md"),
+        "l".repeat(2 * 1024 * 1024 + 128),
+      );
+      fs.writeFileSync(
+        path.join(repository, "intent.md"),
+        "intent to add content\n",
+      );
+      git("add", "-N", "intent.md");
+      fs.writeFileSync(
+        path.join(repository, "unstaged.md"),
+        Buffer.from([0x64, 0x69, 0x73, 0x6b, 0x20, 0xff, 0x0a]),
+      );
+      const entries = ["ancestor", "ours", "theirs"].map((value, index) => {
+        const oid = execFileSync(
+          "git",
+          ["-C", repository, "hash-object", "-w", "--stdin"],
+          { input: value, encoding: "utf8" },
+        ).trim();
+        return `100644 ${oid} ${index + 1}\tconflict.md`;
+      });
+      execFileSync("git", ["-C", repository, "update-index", "--index-info"], {
+        input: `0 ${"0".repeat(40)}\tconflict.md\n${entries.join("\n")}\n`,
+        stdio: "pipe",
+      });
+      fs.writeFileSync(
+        path.join(repository, "conflict.md"),
+        "readable worktree conflict\n",
+      );
+      return { repository: fs.realpathSync(repository), token };
+    }
 
     if (kind === "graph-performance") {
       const stream: string[] = [];
@@ -274,7 +402,8 @@ function createFixtureRepository(
       // rename with identical content (exact), and a deletion at HEAD.
       fs.writeFileSync(path.join(repository, "notes.txt"), "base\n");
       fs.writeFileSync(path.join(repository, "old.txt"), "shared body\n");
-      git("add", "notes.txt", "old.txt");
+      fs.writeFileSync(path.join(repository, "guia.md"), "# Guía inicial\n");
+      git("add", "notes.txt", "old.txt", "guia.md");
       git("commit", "-m", "base commit");
 
       git("checkout", "-b", "side");
@@ -283,6 +412,7 @@ function createFixtureRepository(
 
       git("checkout", "main");
       fs.writeFileSync(path.join(repository, "notes.txt"), "base\nmain\n");
+      fs.writeFileSync(path.join(repository, "guia.md"), "# Guía revisada\n");
       git("commit", "-am", "main change to notes");
 
       // The merge conflicts on notes.txt by design; resolving it is the point.
@@ -329,12 +459,14 @@ function createFixtureRepository(
       return { repository: fs.realpathSync(repository), token };
     }
 
-    if (kind === "authors-releases") {
+    if (kind === "authors-releases" || kind === "gitlab-releases") {
       git(
         "remote",
         "add",
         "origin",
-        "https://github.com/e2e-owner/e2e-repo.git",
+        kind === "gitlab-releases"
+          ? "https://gitlab.com/e2e/group/e2e-repo.git"
+          : "https://github.com/e2e-owner/e2e-repo.git",
       );
       const commitAs = (
         name: string,
@@ -463,7 +595,9 @@ if (
   fixtureKind !== "file-history" &&
   fixtureKind !== "images" &&
   fixtureKind !== "stash" &&
-  fixtureKind !== "authors-releases"
+  fixtureKind !== "authors-releases" &&
+  fixtureKind !== "gitlab-releases" &&
+  fixtureKind !== "mv19"
 ) {
   throw new Error(`Unsupported E2E fixture kind: ${fixtureKind}`);
 }
@@ -748,6 +882,34 @@ export const config: WebdriverIO.Config = {
       { timeoutMsg: "expected the interface to switch to Spanish" },
     );
     await preferences.click();
+  },
+
+  // The sidebar scrolls smoothly (`scroll-behavior: smooth`) and its context
+  // menu closes on any scroll. Before a click the driver scrolls the element
+  // to the centre of the view; when that needs to move the sidebar, the
+  // animation is still running when the click opens the menu, and the next
+  // frame closes it. Whether that happens depends on how tall the sidebar is at
+  // that instant, so a spec passed or failed at random. Specs do not test the
+  // animation, so it is switched off before each test, once per document.
+  //
+  // The rule goes in a constructed stylesheet, not a `<style>` element: the
+  // application's content security policy (`style-src 'self'`) discards
+  // injected `<style>` elements, and a rule that never applies looks exactly
+  // like one that works.
+  async beforeTest() {
+    if (activeBrowser === null) return;
+    await activeBrowser.execute(() => {
+      const marker = "__gitcanvasE2eNoSmoothScroll";
+      if ((window as unknown as Record<string, unknown>)[marker] === true) {
+        return;
+      }
+      const sheet = new CSSStyleSheet();
+      sheet.replaceSync(
+        "*, *::before, *::after { scroll-behavior: auto !important; }",
+      );
+      document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+      Object.assign(window, { [marker]: true });
+    });
   },
 
   async after() {

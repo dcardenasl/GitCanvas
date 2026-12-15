@@ -1,0 +1,88 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Evento de sesión de DCL OS",
+  "description": "Una línea de un archivo JSONL de sesión (dcl.evento/1). Contrato propio, sin dependencia de ningún proveedor. Solo usa las palabras clave type, const, enum, pattern, minLength, maxLength, minimum, maximum, required, properties y additionalProperties. Límite: la regla «intento 0 solo en sesion_inicio» no se expresa en ese subconjunto y la comprueba el emisor.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema", "ts", "proyecto", "sesion", "herramienta", "rol", "modelo",
+    "esfuerzo", "tarea", "intento", "tipo", "resultado", "ref_evidencia", "fuente"
+  ],
+  "properties": {
+    "schema": { "const": "dcl.evento/1" },
+    "ts": {
+      "type": "string",
+      "description": "RFC 3339 con zona horaria obligatoria.",
+      "maxLength": 40,
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,9})?(Z|[+-][0-9]{2}:[0-9]{2})$"
+    },
+    "proyecto": {
+      "type": "string",
+      "description": "Id de portfolio.yaml. Forma parte del nombre del archivo: sin separadores de ruta.",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^(?!.*[A-Za-z0-9_-]{32,})[a-z0-9][a-z0-9._-]*$"
+    },
+    "sesion": {
+      "type": "string",
+      "description": "Id aleatorio de sesión, hexadecimal. Forma parte del nombre del archivo.",
+      "minLength": 8,
+      "maxLength": 32,
+      "pattern": "^[0-9a-f]{8,32}$"
+    },
+    "herramienta": { "enum": ["codex", "claude", "antigravity"] },
+    "rol": {
+      "enum": [
+        "arquitecto", "constructor", "director-estrategico", "mantenedor",
+        "planificador", "qa", "validador"
+      ]
+    },
+    "modelo": {
+      "type": "string",
+      "description": "Tal como lo informa el cliente, o «no verificado».",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^(?!.*[A-Za-z0-9_-]{32,})[A-Za-z0-9][A-Za-z0-9._ -]*$"
+    },
+    "esfuerzo": {
+      "type": "string",
+      "description": "Tal como lo informa el cliente, o «no verificado».",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^(?!.*[A-Za-z0-9_-]{32,})[A-Za-z0-9][A-Za-z0-9._ -]*$"
+    },
+    "tarea": {
+      "type": "string",
+      "description": "Id de tarea de la cola o «-».",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^(-|(?!.*[A-Za-z0-9_-]{32,})[A-Za-z0-9][A-Za-z0-9._-]*)$"
+    },
+    "intento": {
+      "type": "integer",
+      "description": "1 a 2 (máximo de intentos por tarea); 0 solo en sesion_inicio.",
+      "minimum": 0,
+      "maximum": 3
+    },
+    "tipo": {
+      "enum": [
+        "sesion_inicio", "tarea_inicio", "latido", "tarea_fin",
+        "revision_fin", "bloqueo", "sesion_fin"
+      ]
+    },
+    "resultado": {
+      "enum": [
+        "completado", "parcial", "bloqueado", "fallido",
+        "aprobada", "rechazada", "escalar", "n/a"
+      ]
+    },
+    "ref_evidencia": {
+      "type": "string",
+      "description": "Ruta relativa dentro del repositorio o «-». Sin «..», sin ruta absoluta, sin URL ni correo, sin rachas largas ni prefijos de token conocidos (heurística; límite declarado en docs/verification/gates-secretos/LIMITE.md).",
+      "minLength": 1,
+      "maxLength": 200,
+      "pattern": "^(-|(?!(.*/)?\\.\\.(/|$))(?!.*[A-Za-z0-9]{32,})(?!.*[A-Za-z0-9_-]{49,})(?!(.*[/._-])?(sk|pk|rk|ghp|gho|ghu|ghs|ghr|github_pat|xox[abprs])[-_])(?!(.*[/._-])?(AKIA|AIza)[A-Za-z0-9])[A-Za-z0-9_.][A-Za-z0-9._/-]*)$"
+    },
+    "fuente": { "enum": ["declarada", "observada"] }
+  }
+}

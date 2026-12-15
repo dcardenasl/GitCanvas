@@ -21,54 +21,16 @@
 }
 
 .file-history__header {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
   margin-block-end: 8px;
   padding-block: 4px 10px;
   padding-inline: 6px;
   border-block-end: 1px solid var(--border);
 }
 
-.file-history__nav {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-inline-size: 0;
-}
-
-.file-history__back,
-.file-history__local {
-  flex-shrink: 0;
-  padding-block: 2px;
-  padding-inline: 6px;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: none;
-  color: var(--ink-muted);
-  font: inherit;
-  font-size: var(--font-size-small-wide);
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.file-history__back:hover,
-.file-history__local:hover {
-  background: var(--surface-hover);
-  color: var(--ink);
-}
-
-.file-history__back:focus-visible,
-.file-history__local:focus-visible,
 .file-history__row:focus-visible,
 .file-history__more:focus-visible {
-  outline: 2px solid var(--focus-ring);
+  outline: var(--focus-ring);
   outline-offset: 1px;
-}
-
-.file-history__local {
-  margin-inline-start: auto;
-  color: var(--ink-faint);
 }
 
 .file-history__path {

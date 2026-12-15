@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, screen } from "@testing-library/react";
+import { act, cleanup, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -263,7 +263,7 @@ describe("FileDiffView", () => {
     renderView();
 
     await userEvent.click(
-      await screen.findByRole("button", { name: "← Volver al gráfico" }),
+      await screen.findByRole("button", { name: "Volver al gráfico" }),
     );
 
     expect(activeNavigation().selection).toMatchObject({ filePath: null });
@@ -361,10 +361,367 @@ describe("FileDiffView", () => {
 
     expect(await findLine("export {};")).toBeInstanceOf(HTMLElement);
     expect(getFileContent.mock.calls[0]?.[1]).toMatchObject({
+      commit_id: COMMIT.id,
       path: "src/app.ts",
       expand: false,
     });
   });
+
+  it("switches between rendered Markdown and full source from the toolbar", async () => {
+    const path = "docs/README.MD";
+    getCommitDiff.mockResolvedValue(
+      diff([file({ path, old_path: "README.md" })]),
+    );
+    getFileContent.mockResolvedValue(content({ path, text: "# Saved" }));
+    renderWithQueryClient(
+      <FileDiffView repositoryPath="/tmp/repo" path={path} commit={COMMIT} />,
+    );
+
+    const preview = await screen.findByRole("button", { name: "Vista previa" });
+    const whole = screen.getByRole("button", { name: "Archivo completo" });
+    expect(await screen.findByRole("heading", { name: "Saved" })).toBeTruthy();
+    expect(preview.getAttribute("aria-pressed")).toBe("true");
+    for (const name of ["Render", "Código", "Anterior", "Guardada"]) {
+      expect(screen.queryByRole("button", { name })).toBeNull();
+    }
+
+    preview.focus();
+    await userEvent.tab();
+    expect(document.activeElement).toBe(whole);
+    await userEvent.keyboard(" ");
+    expect(whole.getAttribute("aria-pressed")).toBe("true");
+    expect(await findLine("# Saved")).toBeInstanceOf(HTMLElement);
+    expect(
+      screen.queryByRole("region", { name: /Vista previa de/ }),
+    ).toBeNull();
+
+    await userEvent.tab({ shift: true });
+    expect(document.activeElement).toBe(preview);
+    await userEvent.keyboard(" ");
+    expect(preview.getAttribute("aria-pressed")).toBe("true");
+    expect(await screen.findByRole("heading", { name: "Saved" })).toBeTruthy();
+    expect(getFileContent).toHaveBeenCalledTimes(1);
+    expect(getFileContent.mock.calls[0]?.[1]).toMatchObject({
+      commit_id: COMMIT.id,
+      path,
+    });
+  });
+
+  it("offers the same preview and source choices for Markdown opened from the commit tree", async () => {
+    const path = "docs/guide.md";
+    getCommitDiff.mockResolvedValue(diff([]));
+    getFileContent.mockResolvedValue(content({ path, text: "# Tree copy" }));
+    renderView(path, undefined, true);
+
+    expect(
+      await screen.findByRole("heading", { name: "Tree copy" }),
+    ).toBeTruthy();
+    const views = screen.getByRole("group", {
+      name: "Qué mostrar del archivo",
+    });
+    expect(views.textContent).toBe("Vista previaArchivo completo");
+    expect(screen.queryByRole("button", { name: "Historial" })).toBeNull();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Archivo completo" }),
+    );
+    expect(await findLine("# Tree copy")).toBeInstanceOf(HTMLElement);
+    expect(getFileContent).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["README.MD", "notas.Markdown"])(
+    "offers preview for %s",
+    async (path) => {
+      getCommitDiff.mockResolvedValue(diff([file({ path })]));
+      getFileContent.mockResolvedValue(content({ path, text: "# Markdown" }));
+      renderWithQueryClient(
+        <FileDiffView repositoryPath="/tmp/repo" path={path} commit={COMMIT} />,
+      );
+      expect(
+        await screen.findByRole("button", {
+          name: "Vista previa",
+          pressed: true,
+        }),
+      ).toHaveProperty("disabled", false);
+    },
+  );
+
+  it("vista_previa_md_y_markdown_en_diff_local", async () => {
+    for (const side of ["staged", "unstaged"] as const) {
+      for (const path of ["README.md", "docs/NOTAS.MARKDOWN"]) {
+        getWorktreeSnapshot.mockResolvedValue(
+          worktreeSnapshot([file({ path })]),
+        );
+        getWorktreeFileDiff.mockResolvedValue({
+          side,
+          revision: "revision",
+          file: file({ path }),
+        });
+        getWorktreeFileContent.mockImplementation((_root, request) =>
+          Promise.resolve({
+            ...content({
+              path: request.path,
+              text: request.version === "previous" ? "# Previous" : "# Saved",
+            }),
+            side: request.side,
+            revision: request.expected_revision ?? "revision",
+            status: "available",
+          }),
+        );
+        patchNavigation({
+          selection: { kind: "worktree", side, filePath: path },
+        });
+
+        const { unmount } = renderWithQueryClient(
+          <FileDiffView
+            repositoryPath="/tmp/repo"
+            path={path}
+            worktree={{ side }}
+          />,
+        );
+
+        expect(
+          await screen.findByRole("button", { name: "Vista previa" }),
+        ).toBeTruthy();
+        expect(
+          await screen.findByRole("region", {
+            name: `Vista previa de ${path}`,
+          }),
+        ).toBeTruthy();
+        await userEvent.click(
+          screen.getByRole("button", { name: "Archivo completo" }),
+        );
+        expect(await findLine("# Saved")).toBeInstanceOf(HTMLElement);
+        await userEvent.click(
+          screen.getByRole("button", { name: "Vista previa" }),
+        );
+        expect(
+          await screen.findByRole("heading", { name: "Saved" }),
+        ).toBeTruthy();
+        unmount();
+      }
+    }
+  });
+
+  it.each(["staged", "unstaged"] as const)(
+    "renders the available version of a deleted %s Markdown file",
+    async (side) => {
+      const path = "README.md";
+      const deleted = file({ path, change: "Deleted" });
+      getWorktreeSnapshot.mockResolvedValue(worktreeSnapshot([deleted]));
+      getWorktreeFileDiff.mockResolvedValue({
+        side,
+        revision: "revision",
+        file: deleted,
+      });
+      getWorktreeFileContent.mockResolvedValue({
+        ...content({ path, text: "# Before deletion" }),
+        side,
+        revision: "revision",
+        status: "available",
+      });
+      renderWithQueryClient(
+        <FileDiffView
+          repositoryPath="/tmp/repo"
+          path={path}
+          worktree={{ side }}
+        />,
+      );
+
+      expect(
+        await screen.findByRole("heading", { name: "Before deletion" }),
+      ).toBeTruthy();
+      expect(getWorktreeFileContent.mock.calls[0]?.[1]).toMatchObject({
+        side,
+        version: "previous",
+        path,
+        expected_revision: "revision",
+      });
+      await userEvent.click(
+        screen.getByRole("button", { name: "Antes del borrado" }),
+      );
+      expect(await findLine("# Before deletion")).toBeInstanceOf(HTMLElement);
+    },
+  );
+
+  it("uses the first parent for both views of a deleted committed Markdown file", async () => {
+    const path = "README.md";
+    const mergeCommit = {
+      ...COMMIT,
+      parents: [...COMMIT.parents, "c".repeat(40)],
+    };
+    getCommitDiff.mockResolvedValue(diff([file({ path, change: "Deleted" })]));
+    getFileContent.mockResolvedValue(
+      content({ path, text: "# Before deletion" }),
+    );
+    renderWithQueryClient(
+      <FileDiffView
+        repositoryPath="/tmp/repo"
+        path={path}
+        commit={mergeCommit}
+      />,
+    );
+    expect(
+      await screen.findByRole("heading", { name: "Before deletion" }),
+    ).toBeTruthy();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Antes del borrado" }),
+    );
+    expect(await findLine("# Before deletion")).toBeInstanceOf(HTMLElement);
+    expect(getFileContent).toHaveBeenCalledTimes(1);
+    expect(getFileContent.mock.calls[0]?.[1]).toMatchObject({
+      commit_id: COMMIT.parents[0],
+      path,
+    });
+  });
+
+  it.each(["readme.mdx", "md.txt"])(
+    "does not offer preview for %s",
+    async (path) => {
+      getCommitDiff.mockResolvedValue(diff([file({ path })]));
+      renderWithQueryClient(
+        <FileDiffView repositoryPath="/tmp/repo" path={path} commit={COMMIT} />,
+      );
+      await screen.findByRole("button", { name: "Cambios" });
+      expect(screen.queryByRole("button", { name: "Vista previa" })).toBeNull();
+    },
+  );
+
+  it("omision_tipada_en_render_y_codigo_por_estado", async () => {
+    const notices: Record<string, string> = {
+      Binary: "Archivo binario",
+      Conflict: "Archivo con conflictos sin resolver. No se muestra contenido.",
+      IntentToAdd:
+        "Archivo marcado para añadir (intent-to-add). Aún no hay contenido guardado.",
+      NoPrevious: "Este archivo no tiene versión anterior.",
+    };
+    for (const [omitted, notice] of Object.entries(notices)) {
+      getCommitDiff.mockReset().mockResolvedValue(
+        diff([
+          file({
+            path: "README.md",
+            omitted: omitted as FileDiff["omitted"],
+          }),
+        ]),
+      );
+      getFileContent.mockReset().mockResolvedValue(
+        content({
+          path: "README.md",
+          omitted: omitted as FileContent["omitted"],
+          text: null,
+        }),
+      );
+      const { unmount } = renderView("README.md");
+
+      expect(
+        await screen.findByText((text) => text.includes(notice)),
+      ).toBeTruthy();
+      expect(
+        screen.queryByRole("region", { name: /Vista previa de/ }),
+      ).toBeNull();
+      expect(document.querySelector(".diff-line")).toBeNull();
+      await userEvent.click(
+        screen.getByRole("button", { name: "Archivo completo" }),
+      );
+      expect(
+        await screen.findByText((text) => text.includes(notice)),
+      ).toBeTruthy();
+      expect(
+        screen.queryByRole("region", { name: /Vista previa de/ }),
+      ).toBeNull();
+      expect(document.querySelector(".diff-line")).toBeNull();
+      unmount();
+    }
+  });
+
+  it("clears Markdown when moving from a valid file to an omitted file", async () => {
+    getCommitDiff.mockResolvedValue(
+      diff([file({ path: "README.md" }), file({ path: "other.md" })]),
+    );
+    getFileContent.mockImplementation((_root, request) =>
+      Promise.resolve(
+        request.path === "README.md"
+          ? content({ path: request.path, text: "# contenido guardado" })
+          : content({ path: request.path, omitted: "Conflict", text: null }),
+      ),
+    );
+    const { rerender } = renderWithQueryClient(
+      <FileDiffView
+        repositoryPath="/tmp/repo"
+        path="README.md"
+        commit={COMMIT}
+      />,
+    );
+    expect(
+      await screen.findByRole("heading", { name: "contenido guardado" }),
+    ).toBeTruthy();
+
+    rerender(
+      <FileDiffView
+        repositoryPath="/tmp/repo"
+        path="other.md"
+        commit={COMMIT}
+      />,
+    );
+    expect(await screen.findByText(/conflictos sin resolver/)).toBeTruthy();
+    expect(
+      screen.queryByRole("region", { name: /Vista previa de/ }),
+    ).toBeNull();
+    expect(screen.queryByText(/contenido guardado/)).toBeNull();
+  });
+
+  it.each([
+    { bytes: "5242880", renders: false },
+    { bytes: "42", renders: true },
+  ])(
+    "expands only in full-file view, with a $bytes-byte Markdown file",
+    async ({ bytes, renders }) => {
+      const path = "README.md";
+      getCommitDiff.mockResolvedValue(diff([file({ path })]));
+      getFileContent.mockImplementation((_root, request) =>
+        Promise.resolve(
+          request.expand
+            ? content({ path, bytes, text: "# expanded source" })
+            : content({
+                path,
+                bytes,
+                lines: 9000,
+                omitted: "TooLarge",
+                text: null,
+              }),
+        ),
+      );
+      renderView(path);
+      expect(
+        await screen.findByText(/límite de la vista previa Markdown/),
+      ).toBeTruthy();
+      expect(
+        screen.queryByRole("button", { name: "Ver archivo completo" }),
+      ).toBeNull();
+      expect(document.querySelector(".diff-line")).toBeNull();
+
+      await userEvent.click(
+        screen.getByRole("button", { name: "Archivo completo" }),
+      );
+      await userEvent.click(
+        await screen.findByRole("button", { name: "Ver archivo completo" }),
+      );
+      expect(await findLine("# expanded source")).toBeInstanceOf(HTMLElement);
+
+      await userEvent.click(
+        screen.getByRole("button", { name: "Vista previa" }),
+      );
+      if (renders) {
+        expect(
+          await screen.findByRole("heading", { name: "expanded source" }),
+        ).toBeTruthy();
+      } else {
+        expect(
+          await screen.findByText(/límite de la vista previa Markdown/),
+        ).toBeTruthy();
+      }
+      expect(document.querySelector(".diff-line")).toBeNull();
+    },
+  );
 
   it("opens the file's history from its diff, starting at this commit", async () => {
     getCommitDiff.mockResolvedValue(diff([file()]));
@@ -466,6 +823,57 @@ describe("FileDiffView", () => {
       });
       renderView("local.ts", { side: "unstaged" });
     }
+
+    it("worktree_changed_oculta_contenido_hasta_relectura", async () => {
+      getWorktreeSnapshot.mockResolvedValue(worktreeSnapshot([local()]));
+      getWorktreeFileDiff.mockResolvedValue({
+        side: "unstaged",
+        revision: "revision",
+        file: local(),
+      });
+      patchNavigation({
+        selection: { kind: "worktree", side: "unstaged", filePath: "local.ts" },
+      });
+      const client = createTestQueryClient();
+      renderWithQueryClient(
+        <FileDiffView
+          repositoryPath="/tmp/repo"
+          path="local.ts"
+          worktree={{ side: "unstaged" }}
+        />,
+        client,
+      );
+      expect(await findLine("const b = 3;")).toBeInstanceOf(HTMLElement);
+
+      let finishSnapshot!: (snapshot: WorktreeSnapshot) => void;
+      getWorktreeSnapshot.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finishSnapshot = resolve;
+          }),
+      );
+      getWorktreeFileDiff.mockRejectedValueOnce(
+        Object.assign(new Error("stale revision"), { kind: "WorktreeChanged" }),
+      );
+      await client.invalidateQueries({
+        queryKey: ["worktree-file-diff", "/tmp/repo"],
+      });
+      expect(await screen.findByRole("status")).toBeTruthy();
+      expect(screen.queryByText("const b = 3;")).toBeNull();
+
+      getWorktreeFileDiff.mockResolvedValueOnce({
+        side: "unstaged",
+        revision: "newer",
+        file: local(),
+      });
+      act(() => {
+        finishSnapshot({ ...worktreeSnapshot([local()]), revision: "newer" });
+      });
+      expect(await findLine("const b = 3;")).toBeInstanceOf(HTMLElement);
+      expect(getWorktreeFileDiff.mock.calls.at(-1)?.[1]).toMatchObject({
+        expected_revision: "newer",
+      });
+    });
 
     it("reads it again under the new revision instead of closing", async () => {
       getWorktreeSnapshot.mockResolvedValueOnce(worktreeSnapshot([local()]));

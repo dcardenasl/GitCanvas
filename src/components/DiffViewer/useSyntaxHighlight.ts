@@ -1,7 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
 
 import { syntaxHighlighter } from "./highlighter";
-import type { HighlightMode, HighlightRows } from "./highlightProtocol";
+import type {
+  HighlightJob,
+  HighlightMode,
+  HighlightRows,
+} from "./highlightProtocol";
 import { canHighlightPath, syntaxLanguageForPath } from "./language";
 import type { DiffLine } from "./parse";
 
@@ -11,11 +15,32 @@ export interface HighlightTarget {
   readonly mode: HighlightMode;
 }
 
-interface Highlighted {
-  readonly input: readonly DiffLine[];
-  readonly path: string;
-  readonly mode: HighlightMode;
-  readonly rows: HighlightRows;
+/** Runs a bounded highlight job and exposes only its current result. */
+export function useHighlightJob(
+  job: HighlightJob | null,
+): HighlightRows | null {
+  const [highlighted, setHighlighted] = useState<{
+    readonly job: HighlightJob;
+    readonly rows: HighlightRows;
+  } | null>(null);
+
+  useEffect(() => {
+    if (job === null) return;
+    const controller = new AbortController();
+    void syntaxHighlighter.highlight(job, controller.signal).then(
+      (rows) => {
+        if (!controller.signal.aborted) setHighlighted({ job, rows });
+      },
+      () => {
+        // The original source stays readable when the worker is unavailable.
+      },
+    );
+    return () => {
+      controller.abort();
+    };
+  }, [job]);
+
+  return highlighted?.job === job ? highlighted.rows : null;
 }
 
 /**
@@ -33,51 +58,27 @@ export function useSyntaxHighlight(
 ): HighlightRows | null {
   const path = target?.path;
   const mode = target?.mode;
-  const [highlighted, setHighlighted] = useState<Highlighted | null>(null);
-  const characterCount = useMemo(
-    () => lines.reduce((total, line) => total + line.text.length, 0),
-    [lines],
-  );
-  const language = path === undefined ? null : syntaxLanguageForPath(path);
-  const eligible =
-    path !== undefined &&
-    mode !== undefined &&
-    language !== null &&
-    canHighlightPath(path, lines.length, characterCount);
-
-  useEffect(() => {
-    if (!eligible) return;
-    const controller = new AbortController();
-    const rows =
-      mode === "diff"
-        ? syntaxHighlighter.highlight(
-            {
-              mode,
-              language,
-              lines: lines.map(({ kind, text }) => ({ kind, text })),
-            },
-            controller.signal,
-          )
-        : syntaxHighlighter.highlight(
-            { mode, language, lines: lines.map(({ text }) => text) },
-            controller.signal,
-          );
-    rows.then(
-      (result) => {
-        setHighlighted({ input: lines, path, mode, rows: result });
-      },
-      () => {
-        // Cancelled or unavailable: the plain text already on screen stays.
-      },
+  const job = useMemo<HighlightJob | null>(() => {
+    if (path === undefined || mode === undefined) return null;
+    const language = syntaxLanguageForPath(path);
+    const characterCount = lines.reduce(
+      (total, line) => total + line.text.length,
+      0,
     );
-    return () => {
-      controller.abort();
-    };
-  }, [eligible, language, lines, mode, path]);
+    if (
+      language === null ||
+      !canHighlightPath(path, lines.length, characterCount)
+    )
+      return null;
 
-  return highlighted?.input === lines &&
-    highlighted.path === path &&
-    highlighted.mode === mode
-    ? highlighted.rows
-    : null;
+    return mode === "diff"
+      ? {
+          mode,
+          language,
+          lines: lines.map(({ kind, text }) => ({ kind, text })),
+        }
+      : { mode, language, lines: lines.map(({ text }) => text) };
+  }, [lines, mode, path]);
+
+  return useHighlightJob(job);
 }

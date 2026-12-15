@@ -2,18 +2,28 @@
 import { cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ReleaseListIpc, ReleaseAssetListIpc } from "../../bindings";
+import type {
+  ReleaseAssetListIpc,
+  ReleaseListIpc,
+  ReleaseSource,
+} from "../../bindings";
 import { renderWithQueryClient } from "../../test/test-utils";
 
 const mocks = vi.hoisted(() => ({
   releases: null as ReleaseListIpc | null,
+  source: null as ReleaseSource | null,
+  releasesError: null as Error | null,
   assets: null as ReleaseAssetListIpc | null,
   download: vi.fn(),
   openExternalUrl: vi.fn(),
+  storeGithubToken: vi.fn(),
+  storeGitlabToken: vi.fn(),
   closeRelease: vi.fn(),
 }));
 vi.mock("../../lib/ipc", () => ({
   openExternalUrl: mocks.openExternalUrl,
+  storeGithubToken: mocks.storeGithubToken,
+  storeGitlabToken: mocks.storeGitlabToken,
 }));
 vi.mock("../../state/workspace", () => ({
   useNavigationActions: () => ({ closeRelease: mocks.closeRelease }),
@@ -23,9 +33,12 @@ vi.mock("../../state/releases", () => ({
     data: mocks.releases,
     isLoading: false,
     isFetching: false,
-    isError: false,
-    error: null,
+    isError: mocks.releasesError !== null,
+    error: mocks.releasesError,
     refetch: vi.fn(),
+  }),
+  useReleaseSource: () => ({
+    data: mocks.source ?? undefined,
   }),
   useReleaseAssets: () => ({
     data: mocks.assets,
@@ -56,6 +69,15 @@ vi.mock("../../state/releases", () => ({
 
 const releaseData: ReleaseListIpc = {
   source: { github: { owner: "example", name: "project" } },
+  capabilities: {
+    releases: true,
+    remote_tag_detail: true,
+    asset_download: true,
+    asset_size: true,
+    asset_digest: true,
+    prerelease_flag: true,
+    upcoming_flag: true,
+  },
   entries: [
     {
       kind: "release",
@@ -68,6 +90,7 @@ const releaseData: ReleaseListIpc = {
         html_url: "https://github.com/example/project/releases/tag/v1.0.0",
         prerelease: false,
         published_at: "2026-11-22T10:00:00Z",
+        upcoming: false,
       },
       local_tag: null,
     },
@@ -82,23 +105,75 @@ const assets: ReleaseAssetListIpc = {
   release_id: "release-id-exact",
   truncated: false,
   assets: [
-    { id: "9007199254740993", name: "archive.zip", size: "128", sha256: null },
+    {
+      id: "9007199254740993",
+      name: "archive.zip",
+      size: "128",
+      sha256: null,
+      download_available: true,
+      open_url: null,
+    },
   ],
 };
 
 import { ReleaseDetailView } from "./ReleaseDetailView";
+import { ReleaseAccessForm } from "./ReleaseAccessForm";
 
 beforeEach(() => {
   cleanup();
   mocks.assets = assets;
   mocks.releases = releaseData;
+  mocks.source = releaseData.source;
+  mocks.releasesError = null;
   mocks.download.mockReset().mockResolvedValue({ kind: "completed" });
   mocks.openExternalUrl.mockReset().mockResolvedValue(undefined);
+  mocks.storeGithubToken
+    .mockReset()
+    .mockResolvedValue({ login: "user", name: null });
+  mocks.storeGitlabToken.mockReset().mockResolvedValue(null);
   mocks.closeRelease.mockReset();
 });
 afterEach(cleanup);
 
 describe("ReleaseDetailView", () => {
+  it("saves a contextual GitLab access token to the GitLab account only", async () => {
+    renderWithQueryClient(
+      <ReleaseAccessForm
+        repositoryPath="/repo"
+        provider="gitlab"
+        action={null}
+        scope="detail"
+        onSaved={vi.fn()}
+      />,
+    );
+    await userEvent.type(
+      screen.getByLabelText("Token de acceso personal de GitLab"),
+      "gl-secret",
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: "Guardar token" }),
+    );
+
+    await waitFor(() => {
+      expect(mocks.storeGitlabToken).toHaveBeenCalledWith("gl-secret");
+    });
+    expect(mocks.storeGithubToken).not.toHaveBeenCalled();
+  });
+
+  it("offers GitLab access recovery when release details return NotFound", () => {
+    mocks.source = { gitlab: { path: "Group/Project" } };
+    mocks.releasesError = Object.assign(new Error("GitLab project not found"), {
+      kind: "NotFound",
+    });
+    renderWithQueryClient(
+      <ReleaseDetailView repositoryPath="/repo" releaseId="release-id-exact" />,
+    );
+
+    expect(
+      screen.getByLabelText("Token de acceso personal de GitLab"),
+    ).toBeInstanceOf(HTMLInputElement);
+  });
+
   it("previews Markdown and keeps unsafe destinations and remote images inert", () => {
     renderWithQueryClient(
       <ReleaseDetailView repositoryPath="/repo" releaseId="release-id-exact" />,
@@ -131,6 +206,136 @@ describe("ReleaseDetailView", () => {
     ).toBeNull();
     expect(document.querySelector(".release-detail__notes img")).toBeNull();
     expect(screen.getByText("archive.zip")).toBeTruthy();
+  });
+
+  it("uses GitLab link policy and marks upcoming releases without calling them latest", () => {
+    const entry = releaseData.entries[0];
+    if (entry?.kind !== "release") throw new Error("release fixture changed");
+    mocks.source = { gitlab: { path: "Group/Project" } };
+    mocks.releases = {
+      ...releaseData,
+      source: mocks.source,
+      capabilities: {
+        ...releaseData.capabilities,
+        prerelease_flag: false,
+        upcoming_flag: true,
+      },
+      entries: [
+        {
+          ...entry,
+          release: { ...entry.release, upcoming: true },
+        },
+      ],
+    };
+    renderWithQueryClient(
+      <ReleaseDetailView repositoryPath="/repo" releaseId="release-id-exact" />,
+    );
+
+    expect(screen.getByText("GitLab · Group/Project")).toBeTruthy();
+    expect(screen.getByText("Próximo")).toBeTruthy();
+    expect(screen.queryByText("Más reciente publicado")).toBeNull();
+    expect(
+      screen.queryByRole("button", {
+        name: /Full Changelog.*compare\/v0\.8\.0/,
+      }),
+    ).toBeNull();
+  });
+
+  it("labels the latest published GitLab release and offers its missing remote tag", () => {
+    mocks.source = { gitlab: { path: "Group/Project" } };
+    mocks.releases = {
+      ...releaseData,
+      source: mocks.source,
+      local_tags_available: true,
+      capabilities: {
+        ...releaseData.capabilities,
+        prerelease_flag: false,
+        upcoming_flag: true,
+      },
+    };
+    renderWithQueryClient(
+      <ReleaseDetailView repositoryPath="/repo" releaseId="release-id-exact" />,
+    );
+
+    expect(screen.getByText("Más reciente publicado")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Traer v1.0.0" })).toBeTruthy();
+  });
+
+  it("does not offer a GitHub remote tag action when its capability is absent", () => {
+    mocks.releases = {
+      ...releaseData,
+      local_tags_available: true,
+      capabilities: { ...releaseData.capabilities, remote_tag_detail: false },
+    };
+    renderWithQueryClient(
+      <ReleaseDetailView repositoryPath="/repo" releaseId="release-id-exact" />,
+    );
+
+    expect(screen.queryByRole("button", { name: "Traer v1.0.0" })).toBeNull();
+  });
+
+  it("keeps a relative GitLab release link inert", () => {
+    const entry = releaseData.entries[0];
+    if (entry?.kind !== "release") throw new Error("release fixture changed");
+    mocks.source = { gitlab: { path: "Group/Project" } };
+    mocks.releases = {
+      ...releaseData,
+      source: mocks.source,
+      entries: [
+        {
+          ...entry,
+          release: {
+            ...entry.release,
+            notes: "[Full Changelog](../compare/v0.8.0...v1.0.0)",
+          },
+        },
+      ],
+    };
+    renderWithQueryClient(
+      <ReleaseDetailView repositoryPath="/repo" releaseId="release-id-exact" />,
+    );
+
+    expect(screen.getByText("Full Changelog")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Full Changelog/ })).toBeNull();
+  });
+
+  it("uses provider capabilities to expose only external asset opening", async () => {
+    const asset = assets.assets.at(0);
+    if (asset === undefined) throw new Error("asset fixture changed");
+    mocks.source = { gitlab: { path: "Group/Project" } };
+    mocks.releases = {
+      ...releaseData,
+      source: mocks.source,
+      capabilities: {
+        ...releaseData.capabilities,
+        asset_download: false,
+        asset_size: false,
+        asset_digest: false,
+      },
+    };
+    mocks.assets = {
+      ...assets,
+      source: mocks.source,
+      assets: [
+        {
+          ...asset,
+          download_available: true,
+          open_url: "https://example.test/release.zip",
+        },
+      ],
+    };
+    renderWithQueryClient(
+      <ReleaseDetailView repositoryPath="/repo" releaseId="release-id-exact" />,
+    );
+
+    expect(screen.queryByRole("button", { name: "Descargar" })).toBeNull();
+    expect(screen.queryByText("Tamaño no disponible")).toBeNull();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Abrir en el navegador" }),
+    );
+    expect(mocks.openExternalUrl).toHaveBeenCalledWith(
+      "https://example.test/release.zip",
+    );
   });
 
   it("opens Markdown HTTPS links only after an explicit button activation", async () => {

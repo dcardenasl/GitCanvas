@@ -27,6 +27,8 @@ const ipc = vi.hoisted(() => ({
   getStashFileDiff: vi.fn<typeof Ipc.getStashFileDiff>(),
   getStashFileContent: vi.fn<typeof Ipc.getStashFileContent>(),
   getStashImage: vi.fn<typeof Ipc.getStashImage>(),
+  getWorktreeSnapshot: vi.fn<typeof Ipc.getWorktreeSnapshot>(),
+  getWorktreeFileDiff: vi.fn<typeof Ipc.getWorktreeFileDiff>(),
 }));
 vi.mock("../../lib/ipc", async (original) => ({
   ...(await original<typeof Ipc>()),
@@ -267,6 +269,305 @@ describe("stash inventory and saved readers", () => {
     expect(activeNavigation().stash?.center).toBe("graph");
   });
 
+  it.each(["README.MD", "guide.MARKDOWN"])(
+    "uses the stash toolbar for Markdown and keeps exact source versions (%s)",
+    async (path) => {
+      navigationActionsFor(root).openStash(stashEntry());
+      const file = stashFile({ file: { ...stashFile().file, path } });
+      ipc.getStashFiles.mockResolvedValue(stashFilesPage({ files: [file] }));
+      ipc.getStashFileContent.mockImplementation((_root, request) =>
+        Promise.resolve({
+          inspection: stashFilesPage().inspection,
+          file_key: request.file.file_key,
+          side: request.side,
+          version: request.side === "previous" ? file.previous : file.saved,
+          outcome: {
+            kind: "available",
+            content: {
+              path,
+              text:
+                request.side === "previous"
+                  ? "# Previous exact"
+                  : "# Saved exact",
+              bytes: "14",
+              lines: 1,
+              omitted: null,
+            },
+          },
+          limits: stashFilesPage().limits,
+        }),
+      );
+      renderWithQueryClient(<Inspection />);
+      await userEvent.click(
+        await screen.findByRole("button", { name: new RegExp(path) }),
+      );
+      await userEvent.click(
+        screen.getByRole("button", { name: "Vista previa" }),
+      );
+      expect(
+        await screen.findByRole("heading", { name: "Saved exact" }),
+      ).toBeTruthy();
+      expect(ipc.getStashFileContent).toHaveBeenLastCalledWith(
+        root,
+        expect.objectContaining({
+          side: "saved",
+          file: {
+            stash_id: stashEntry().stash_id,
+            mode: "all",
+            file_key: file.key,
+          },
+          expand: false,
+        }),
+      );
+      for (const name of ["Render", "Código"]) {
+        expect(screen.queryByRole("button", { name })).toBeNull();
+      }
+      await userEvent.click(
+        screen.getByRole("button", { name: "Versión guardada" }),
+      );
+      expect(await screen.findByText("# Saved exact")).toBeTruthy();
+      expect(screen.queryByRole("heading", { name: "Saved exact" })).toBeNull();
+      await userEvent.click(
+        screen.getByRole("button", { name: "Versión anterior" }),
+      );
+      expect(await screen.findByText("# Previous exact")).toBeTruthy();
+      expect(ipc.getStashFileContent).toHaveBeenLastCalledWith(
+        root,
+        expect.objectContaining({ side: "previous" }),
+      );
+      expect(ipc.getStashFileContent).toHaveBeenCalledTimes(2);
+      expect(ipc.getWorktreeSnapshot).not.toHaveBeenCalled();
+      expect(ipc.getWorktreeFileDiff).not.toHaveBeenCalled();
+    },
+  );
+
+  it("previews the previous stash version when the saved side was deleted", async () => {
+    navigationActionsFor(root).openStash(stashEntry());
+    const file = stashFile({
+      file: { ...stashFile().file, path: "notes.markdown", change: "Deleted" },
+      saved: null,
+    });
+    ipc.getStashFiles.mockResolvedValue(stashFilesPage({ files: [file] }));
+    ipc.getStashFileContent.mockImplementation((_root, request) =>
+      Promise.resolve({
+        inspection: stashFilesPage().inspection,
+        file_key: request.file.file_key,
+        side: request.side,
+        version: file.previous,
+        outcome: {
+          kind: "available",
+          content: {
+            path: "notes.markdown",
+            text: "# saved base only",
+            bytes: "17",
+            lines: 1,
+            omitted: null,
+          },
+        },
+        limits: stashFilesPage().limits,
+      }),
+    );
+    renderWithQueryClient(<Inspection />);
+    await userEvent.click(
+      await screen.findByRole("button", { name: /notes.markdown/ }),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Vista previa" }));
+    expect(
+      await screen.findByRole("heading", { name: "saved base only" }),
+    ).toBeTruthy();
+    expect(ipc.getStashFileContent).toHaveBeenLastCalledWith(
+      root,
+      expect.objectContaining({ side: "previous" }),
+    );
+    expect(ipc.getWorktreeSnapshot).not.toHaveBeenCalled();
+    expect(ipc.getWorktreeFileDiff).not.toHaveBeenCalled();
+  });
+
+  it("stash_omitido_muestra_aviso_sin_render", async () => {
+    const cases = [
+      { omitted: "Binary" as const, notice: /Archivo binario/ },
+      { omitted: "Conflict" as const, notice: /conflictos sin resolver/i },
+      { omitted: "IntentToAdd" as const, notice: /intent-to-add/i },
+      {
+        omitted: "NoPrevious" as const,
+        notice: /Este archivo no tiene versión anterior/i,
+      },
+    ];
+    for (const { omitted, notice } of cases) {
+      cleanup();
+      resetWorkspace();
+      openTestProject();
+      navigationActionsFor(root).openStash(stashEntry());
+      const validFile = stashFile({
+        key: "residual-key",
+        file: { ...stashFile().file, path: "guide.md" },
+      });
+      const file = stashFile({
+        key: "omitted-key",
+        file: { ...stashFile().file, path: "README.md", omitted },
+      });
+      ipc.getStashFiles.mockResolvedValue(
+        stashFilesPage({ files: [validFile, file] }),
+      );
+      ipc.getStashFileContent.mockImplementation((_root, request) =>
+        Promise.resolve({
+          inspection: stashFilesPage().inspection,
+          file_key: request.file.file_key,
+          side: request.side,
+          version:
+            request.file.file_key === file.key ? file.saved : validFile.saved,
+          outcome:
+            request.file.file_key === file.key
+              ? {
+                  kind: "available" as const,
+                  content: {
+                    path: "README.md",
+                    text: null,
+                    bytes: "12",
+                    lines: 0,
+                    omitted,
+                  },
+                }
+              : {
+                  kind: "available" as const,
+                  content: {
+                    path: "guide.md",
+                    text: "# residual content",
+                    bytes: "20",
+                    lines: 1,
+                    omitted: null,
+                  },
+                },
+          limits: stashFilesPage().limits,
+        }),
+      );
+      renderWithQueryClient(<Inspection />);
+      await userEvent.click(
+        await screen.findByRole("button", { name: /guide.md/ }),
+      );
+      await userEvent.click(
+        screen.getByRole("button", { name: "Vista previa" }),
+      );
+      expect(
+        await screen.findByRole("heading", { name: "residual content" }),
+      ).toBeTruthy();
+      await userEvent.click(screen.getByRole("button", { name: /README.md/ }));
+      await userEvent.click(
+        screen.getByRole("button", { name: "Vista previa" }),
+      );
+      expect(await screen.findByText(notice)).toBeTruthy();
+      expect(
+        screen.queryByRole("group", {
+          name: "Formato de vista previa Markdown",
+        }),
+      ).toBeNull();
+      expect(
+        within(screen.getByRole("region", { name: "README.md" })).queryByRole(
+          "region",
+        ),
+      ).toBeNull();
+      expect(screen.queryByRole("heading", { name: /README/i })).toBeNull();
+      expect(screen.queryByText("# residual content")).toBeNull();
+    }
+
+    cleanup();
+    resetWorkspace();
+    openTestProject();
+    navigationActionsFor(root).openStash(stashEntry());
+    const file = stashFile({
+      file: { ...stashFile().file, path: "README.md" },
+    });
+    ipc.getStashFiles.mockResolvedValue(stashFilesPage({ files: [file] }));
+    ipc.getStashFileContent.mockImplementation((_root, request) =>
+      Promise.resolve({
+        inspection: stashFilesPage().inspection,
+        file_key: file.key,
+        side: request.side,
+        version: file.saved,
+        outcome: {
+          kind: "available",
+          content: {
+            path: "README.md",
+            text: null,
+            bytes: "2097153",
+            lines: 0,
+            omitted: "TooLarge",
+          },
+        },
+        limits: stashFilesPage().limits,
+      }),
+    );
+    renderWithQueryClient(<Inspection />);
+    await userEvent.click(
+      await screen.findByRole("button", { name: /README.md/ }),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Vista previa" }));
+    expect(
+      await screen.findByText(/límite de la vista previa Markdown/),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: "Ver archivo completo" }),
+    ).toBeNull();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Versión guardada" }),
+    );
+    expect(
+      await screen.findByText(/retenido para no bloquear la vista/i),
+    ).toBeTruthy();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Ver archivo completo" }),
+    );
+    expect(
+      await screen.findByText(
+        "Este archivo supera el tamaño máximo de previsualización.",
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole("group", { name: "Formato de vista previa Markdown" }),
+    ).toBeNull();
+    expect(ipc.getStashFileContent).toHaveBeenLastCalledWith(
+      root,
+      expect.objectContaining({ side: "saved", expand: true }),
+    );
+  });
+
+  it("shows a notice without Markdown controls for an unavailable side", async () => {
+    navigationActionsFor(root).openStash(stashEntry());
+    const file = stashFile({
+      file: { ...stashFile().file, path: "README.md" },
+      previous: null,
+    });
+    ipc.getStashFiles.mockResolvedValue(stashFilesPage({ files: [file] }));
+    ipc.getStashFileContent.mockResolvedValue({
+      inspection: stashFilesPage().inspection,
+      file_key: file.key,
+      side: "previous",
+      version: null,
+      outcome: { kind: "unavailable", reason: "missing_side" },
+      limits: stashFilesPage().limits,
+    });
+    renderWithQueryClient(<Inspection />);
+    await userEvent.click(
+      await screen.findByRole("button", { name: /README.md/ }),
+    );
+    expect(
+      screen
+        .getByRole("button", { name: "Versión anterior" })
+        .hasAttribute("disabled"),
+    ).toBe(true);
+    act(() => {
+      navigationActionsFor(root).updateStash(stashEntry().stash_id, (view) => ({
+        ...view,
+        reading: "previous",
+      }));
+    });
+    expect(await screen.findByText("Este lado no tiene archivo.")).toBeTruthy();
+    expect(
+      screen.queryByRole("group", { name: "Formato de vista previa Markdown" }),
+    ).toBeNull();
+    expect(screen.queryByRole("heading", { name: /README/i })).toBeNull();
+  });
+
   it("opens and compares exact stash image versions", async () => {
     navigationActionsFor(root).openStash(stashEntry());
     const image = stashFile({
@@ -297,6 +598,23 @@ describe("stash inventory and saved readers", () => {
       root,
       expect.objectContaining({ version: "saved" }),
     );
+    const showImage = screen.getByRole("button", { name: "Imagen" });
+    const showChanges = screen.getByRole("button", { name: "Cambios" });
+    expect(showImage.getAttribute("aria-pressed")).toBe("true");
+    expect(showChanges.getAttribute("aria-pressed")).toBe("false");
+    await userEvent.click(showChanges);
+    expect(showChanges.getAttribute("aria-pressed")).toBe("true");
+    expect(
+      screen.queryByRole("region", {
+        name: "Vista previa de imagen de logo.png",
+      }),
+    ).toBeNull();
+    await userEvent.click(showImage);
+    expect(
+      await screen.findByRole("region", {
+        name: "Vista previa de imagen de logo.png",
+      }),
+    ).toBeTruthy();
   });
 
   it("does not select another file when a comparison excludes the selected path", async () => {

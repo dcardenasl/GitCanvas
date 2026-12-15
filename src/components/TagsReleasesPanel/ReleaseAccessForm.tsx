@@ -7,18 +7,20 @@ import {
   getPendingReleaseAction,
   resumePendingReleaseAction,
 } from "../../state/releases";
-import { storeGithubToken } from "../../lib/ipc";
+import { storeGithubToken, storeGitlabToken } from "../../lib/ipc";
 import { ErrorMessage } from "../ErrorMessage";
 
 /** In-memory credential entry for an explicit, repository-bound recovery path. */
 export function ReleaseAccessForm({
   repositoryPath,
+  provider,
   action,
   scope,
   message,
   onSaved,
 }: {
   readonly repositoryPath: string;
+  readonly provider: "github" | "gitlab";
   readonly action: PendingReleaseAction | null;
   readonly scope: "list" | "detail";
   readonly message?: string;
@@ -29,6 +31,7 @@ export function ReleaseAccessForm({
   const [token, setToken] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<Error | null>(null);
+  const providerLabel = t(`access.provider.${provider}`);
 
   return (
     <section
@@ -38,11 +41,11 @@ export function ReleaseAccessForm({
       <p role="status">
         {message ??
           (action === null
-            ? t("access.requiredNoPending")
-            : t("access.required"))}
+            ? t("access.requiredNoPending", { provider: providerLabel })
+            : t("access.required", { provider: providerLabel }))}
       </p>
       <label htmlFor={`release-access-token-${scope}`}>
-        {t("access.tokenLabel")}
+        {t("access.tokenLabel", { provider: providerLabel })}
       </label>
       <form
         onSubmit={(event) => {
@@ -51,14 +54,16 @@ export function ReleaseAccessForm({
           const pendingAction = action;
           setSaving(true);
           setError(null);
-          void storeGithubToken(token.trim())
+          const storeToken =
+            provider === "github" ? storeGithubToken : storeGitlabToken;
+          void storeToken(token.trim())
             .then(async () => {
-              setToken("");
               const resumed =
                 pendingAction !== null &&
                 getPendingReleaseAction() === pendingAction;
               if (resumed)
                 await resumePendingReleaseAction(repositoryPath, queryClient);
+              setToken("");
               onSaved(resumed ? pendingAction : null);
             })
             .catch((reason: unknown) => {
