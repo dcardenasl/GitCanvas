@@ -18,12 +18,14 @@ const mockIpc = createIpcMocks([
   "getRepositoryRefs",
   "getWorktreeSnapshot",
   "getCommitDiff",
+  "getFileContent",
 ] as const);
 const {
   getFileHistory,
   getRepositoryRefs,
   getWorktreeSnapshot,
   getCommitDiff,
+  getFileContent,
 } = mockIpc;
 
 vi.mock("../../lib/ipc", () => mockIpc);
@@ -132,6 +134,7 @@ beforeEach(() => {
   getRepositoryRefs.mockReset();
   getWorktreeSnapshot.mockReset();
   getCommitDiff.mockReset();
+  getFileContent.mockReset();
   getRepositoryRefs.mockResolvedValue(refs(START));
   getWorktreeSnapshot.mockResolvedValue(snapshot([]));
   getCommitDiff.mockResolvedValue({
@@ -348,6 +351,59 @@ describe("file history view", () => {
       ROOT,
       expect.objectContaining({ cursor: "cursor-1" }),
     );
+  });
+
+  it("historial_de_markdown_conserva_el_orden_de_controles", async () => {
+    const path = "docs/guia.md";
+    const id = "b".repeat(40);
+    getFileHistory.mockResolvedValue(
+      fileHistoryPage([fileHistoryRow("b", { path_at_commit: path })], null),
+    );
+    getCommitDiff.mockResolvedValue({
+      commit_id: id,
+      parent_id: null,
+      files: [
+        {
+          path,
+          old_path: null,
+          change: "Modified",
+          insertions: 1,
+          deletions: 1,
+          omitted: null,
+          hunks: [],
+        },
+      ],
+      insertions: 1,
+      deletions: 1,
+      is_merge: false,
+    } as unknown as CommitDiff);
+    getFileContent.mockResolvedValue({
+      path,
+      commit_id: id,
+      lines: 1,
+      bytes: "14",
+      omitted: null,
+      text: "# Guía revisada",
+    });
+    patchNavigation({
+      selection: { kind: "commit", commitId: START, filePath: path },
+    });
+    openHistory({ path });
+    const { container } = renderView(graph(["b"]));
+
+    await screen.findByRole("heading", { name: "Guía revisada" });
+    const header = container.querySelector(".file-diff__head");
+    if (header === null) throw new Error("File header is missing");
+    const names = [...header.querySelectorAll("button")].map((button) =>
+      button.textContent.trim(),
+    );
+    expect(names).toEqual([
+      "Volver al archivo",
+      "Cambios",
+      "Vista previa",
+      "Archivo completo",
+      "Mostrar en el gráfico",
+    ]);
   });
 
   it("opens the local changes of the file when it has any", async () => {

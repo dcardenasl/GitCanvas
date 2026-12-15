@@ -200,10 +200,16 @@ describe("file history", () => {
       fits: true,
     });
 
+    // The history replaces the graph and its first page arrives over IPC, so
+    // the controls get the same 20 s the other history waits allow, not the
+    // 3 s default of an assertion.
     await clickAndConfirm(button("Historial"), async () => {
-      await expect(browser.$(button("Volver al archivo"))).toBeDisplayed();
+      await browser
+        .$(button("Volver al archivo"))
+        .waitForDisplayed({ timeout: 20_000 });
       await expect(browser.$(".markdown-preview h1")).toHaveText(
         "Guía revisada",
+        { wait: 20_000 },
       );
     });
     expect(await labels()).toEqual({
