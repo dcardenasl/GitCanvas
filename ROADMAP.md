@@ -8,8 +8,8 @@
 | | |
 |---|---|
 | Estrategia aprobada | 2026-10-19, por David |
-| Última revisión | 2026-11-29 (plan de v0.10) |
-| Próxima entrega | v0.10 — múltiples proveedores y vista previa Markdown |
+| Última revisión | 2026-12-15 (cierre documental de v0.10.0) |
+| Próxima entrega | v0.11 — escrituras locales seguras: stash y ramas |
 
 Este documento planifica: las funcionalidades futuras no están implementadas por él.
 
@@ -40,29 +40,29 @@ alcance aquí y mantener TASKS.md como fuente de ejecución. Cada entrega debe q
 | v0.7 | Stash de solo lectura | Publicada v0.7.0 | Listar los stashes en una sección plegable del panel izquierdo (mensaje, rama base, fecha) y ver su diff y contenido sin aplicar, descartar ni crear. Sin escrituras Git. El nodo de stash en el gráfico queda reservado. |
 | v0.8 | Vista de imágenes | Publicada v0.8.0 | Mostrar como imagen los archivos binarios de imagen en todos los visores de archivos (commit, historial por archivo, stash y cambios locales): formatos comunes, SVG sin ejecutar scripts, comparación anterior/guardada, dimensiones y tamaño. Solo lectura, con los presupuestos existentes. Los demás binarios siguen reportándose sin renderizar. |
 | v0.9 | Contribuyentes y releases | Publicada v0.9.0 | Identidades con .mailmap, énfasis y navegación por autor; releases de GitHub en una lista compacta y su detalle central con notas y adjuntos, indicador del release estable más reciente, caché sin conexión, recuperación de acceso y descargas explícitas. Las etiquetas Git locales permanecen en Referencias. PR #24 fusionada el 2026-11-23; tag y GitHub Release v0.9.0 publicados. |
-| v0.10 | Múltiples proveedores y vista previa Markdown | Planificada | Excepción aprobada de dos capacidades (ver registro). (A) Separar Git local de capacidades del proveedor; GitLab.com como primera ampliación para repositorios ya abiertos; una cuenta GitHub y una GitLab con credenciales y cachés aislados; releases, tags y descarga de adjuntos de solo lectura donde el API lo soporte. (B) Vista previa Markdown (`.md`/`.markdown`) en commits, historial por archivo, cambios locales y stash, alternando código y render del lado elegido; sin HTML, imágenes ni recursos remotos; solo enlaces HTTPS absolutos con clic. Fuera: GitLab self-managed, varias cuentas, clonar/crear/conectar en GitLab, Bitbucket y Azure DevOps. Plan en [docs/plan](docs/plan/2026-11-29-v0.10-implementacion.md). |
-| v0.11 | Crear y conectar repositorios | Planificada | Inicializar repositorios locales sin commit; crear remotos solo en GitHub (cuenta u organización, nombre, privado por defecto); conectar proyectos existentes de cualquier proveedor solo si no tienen `origin`; primer push explícito de la rama actual. Plan en [docs/plan](docs/plan/2026-12-09-v0.11-implementacion.md) y ADR 0019. |
-| v0.12 | Escrituras locales seguras: stash y ramas | Planificada | Primero la base común de escrituras (exclusión por directorio Git común, recuperación, deshacer). Después, stash: guardar todos los cambios, aplicar, aplicar y quitar, descartar con deshacer. Luego crear, renombrar y eliminar ramas con protecciones; crear tags y gestionar remotos; fetch explícito y diferencias local/upstream. Ver [registro de alcance](#registro-de-cambios-de-alcance). |
-| v0.13 | Preparar archivos y crear commits | Planificada | Preparar/retirar archivos completos, título/descripción, borradores por proyecto, hooks y firma, recuperación de errores y actualización del gráfico. |
+| v0.10 | Múltiples proveedores, vista previa Markdown y crear/conectar repositorios | Publicada v0.10.0 | Excepción aprobada de tres capacidades (ver registro). (A) Separar Git local de capacidades del proveedor; GitLab.com como primera ampliación para repositorios ya abiertos; una cuenta GitHub y una GitLab con credenciales y cachés aislados; releases, tags y descarga de adjuntos de solo lectura donde el API lo soporte. (B) Vista previa Markdown (`.md`/`.markdown`) en commits, historial por archivo, cambios locales y stash, con resaltado de sintaxis en bloques de código; sin HTML, imágenes ni recursos remotos; solo enlaces HTTPS absolutos con clic. (C) Crear y conectar repositorios: inicializar carpetas locales sin commit; crear remotos solo en GitHub (cuenta u organización, privado por defecto); conectar proyectos sin `origin`; primer push explícito. Fuera: GitLab self-managed, varias cuentas, clonar/crear/conectar en GitLab, Bitbucket y Azure DevOps. Planes en [docs/plan](docs/plan/2026-11-29-v0.10-implementacion.md) y [docs/plan](docs/plan/2026-12-09-v0.11-implementacion.md); ADR 0016, 0017 y 0019. |
+| v0.11 | Escrituras locales seguras: stash y ramas | Planificada | Primero la base común de escrituras (exclusión por directorio Git común, recuperación, deshacer). Después, stash: guardar todos los cambios, aplicar, aplicar y quitar, descartar con deshacer. Luego crear, renombrar y eliminar ramas con protecciones; crear tags y gestionar remotos (incluido reemplazar `origin`); fetch explícito y diferencias local/upstream. Ver [registro de alcance](#registro-de-cambios-de-alcance). |
+| v0.12 | Preparar archivos y crear commits | Planificada | Preparar/retirar archivos completos, título/descripción, borradores por proyecto, hooks y firma, recuperación de errores y actualización del gráfico. |
 
-## Última entrega publicada: v0.9 — contribuyentes y releases
+## Última entrega publicada: v0.10 — proveedores, vista previa Markdown y crear/conectar repositorios
 
-La versión v0.9.0 está publicada en GitHub desde el 2026-11-23. Implementa identidades y
-navegación por autor, consulta de releases de GitHub con notas Markdown y adjuntos, y acciones
-explícitas para traer tags y descargar assets. La PR [#24](https://github.com/dcardenasl/GitCanvas/pull/24)
-se fusionó a `main` el 2026-11-23; el [tag v0.9.0 y GitHub Release](https://github.com/dcardenasl/GitCanvas/releases/tag/v0.9.0)
-están publicados. Contrato y matriz: [plan v0.9](docs/plan/2026-11-16-v0.9-implementacion.md)
-y [complemento CR-17](docs/plan/2026-11-23-v0.9-sidebar-release-inspection.md). Arquitectura:
-[ADR 0011](docs/adr/0011-author-identities-and-catalog.md),
-[ADR 0012](docs/adr/0012-releases-tag-fetch-and-downloads.md),
-[ADR 0013](docs/adr/0013-release-asset-discovery-and-resolution.md) y
-[ADR 0015](docs/adr/0015-release-inspection-view.md). La evidencia y los límites pendientes
-están en [verificación v0.9](docs/verification/v0.9.md) y los gates de `TASKS.md`.
+La versión v0.10.0 absorbe tres capacidades: GitLab.com junto a GitHub para releases, tags y
+descargas (una cuenta por proveedor, credenciales y cachés aislados), vista previa Markdown con
+resaltado de sintaxis en commits, historial, cambios locales y stash, y crear y conectar
+repositorios (inicializar sin commit, crear en GitHub, conectar `origin`, primer push
+explícito). Contrato y matriz: [plan v0.10](docs/plan/2026-11-29-v0.10-implementacion.md) y
+[plan de crear y conectar](docs/plan/2026-12-09-v0.11-implementacion.md). Arquitectura:
+[ADR 0016](docs/adr/0016-provider-capabilities-credentials-and-caches.md),
+[ADR 0017](docs/adr/0017-safe-markdown-preview.md) y
+[ADR 0019](docs/adr/0019-repository-creation-and-connection.md). La evidencia y los límites
+están en [verificación v0.10](docs/verification/v0.10.md) y
+[verificación de crear y conectar](docs/verification/v0.11.md); los gates `V010-VERIFY-*`
+pendientes se publican aceptados con límite y siguen en `TASKS.md`. La fecha de la PR, el tag
+y el GitHub Release se anotan aquí al publicarlos.
 
-La siguiente entrega conserva el orden aprobado: v0.10, múltiples proveedores y vista previa
-Markdown. Evidencia anterior: [v0.8](docs/verification/v0.8.md),
-[plan](docs/plan/2026-11-15-v0.8-implementacion.md) y
-[ADR 0010](docs/adr/0010-image-viewing.md).
+La siguiente entrega es v0.11, escrituras locales seguras (stash y ramas). Evidencia
+anterior: [v0.9](docs/verification/v0.9.md), [plan v0.9](docs/plan/2026-11-16-v0.9-implementacion.md)
+y [ADR 0015](docs/adr/0015-release-inspection-view.md).
 
 ## Entrega de referencia: v0.4 (plan histórico)
 
@@ -162,12 +162,12 @@ independiente del futuro alcance y de la posición del carril.
   y de sus presupuestos (ADR 0002); necesita leer el lado anterior de los cambios locales
   y reutiliza `react-markdown`/`remark-gfm` sin dependencias nuevas. MV-G1 resuelto: sin imágenes en la vista
   previa. MV-G2 resuelto: sin PAT GitLab en `pull`, `push` ni clonado. Contrato en el
-  [plan v0.10](docs/plan/2026-11-29-v0.10-implementacion.md), ADR 0016 y 0017 (propuestos).
-  v0.11 reutiliza las cuentas y capacidades de v0.10 para crear y conectar repositorios.
-- **v0.11:** creación remota depende de capacidades y permisos del proveedor. Definir
-  recuperación ante creación remota exitosa y fallo local posterior, sin reintentos
-  que dupliquen repositorios. No ejecutar primer push automáticamente.
-- **v0.12:** definir guardias y recuperación de cada operación antes de exponerla.
+  [plan v0.10](docs/plan/2026-11-29-v0.10-implementacion.md), ADR 0016 y 0017.
+  Crear y conectar repositorios (antes v0.11, absorbido el 2026-12-15) reutiliza las cuentas y
+  capacidades de esta versión: la creación remota depende de capacidades y permisos del
+  proveedor, no reintenta ni duplica repositorios tras un fallo local y no ejecuta el primer
+  push automáticamente (plan v0.11 y ADR 0019).
+- **v0.11:** definir guardias y recuperación de cada operación antes de exponerla.
   Respetar worktrees y operaciones concurrentes; borrar ramas o alterar remotos no
   se deduce de un clic de navegación. No incluir merge/rebase por inferencia.
   Orden interno: (1) base de escrituras, (2) stash, (3) ramas, tags y remotos. El
@@ -190,7 +190,7 @@ independiente del futuro alcance y de la posición del carril.
     la preparación de v0.13.
   - Reutiliza la observación del reflog y el fingerprint de v0.7: tras cada escritura
     el listado se actualiza sin invalidar el gráfico.
-- **v0.13:** aplicar el contrato de commits del plan de 2026-10-08: Git del sistema,
+- **v0.12:** aplicar el contrato de commits del plan de 2026-10-08: Git del sistema,
   hooks/firma, índice completo, validación HEAD/índice, borradores y conciliación de
   resultados indeterminados. Exclusión de escrituras por directorio Git común antes
   de habilitar operaciones; adelantarla cuando una entrega anterior la requiera.
@@ -251,9 +251,9 @@ Sin versión ni implementación comprometida:
 
 - Comparar dos commits o ramas.
 - Blame por línea.
-- Stash: aplicar, descartar y guardar todo están asignados a v0.12 (ver registro de
+- Stash: aplicar, descartar y guardar todo están asignados a v0.11 (ver registro de
   alcance). Sin versión: guardar parcial (rutas, mantener índice), que se agrupa con la
-  preparación de v0.13, y el nodo de stash en el gráfico (tras decidir su tratamiento
+  preparación de v0.12, y el nodo de stash en el gráfico (tras decidir su tratamiento
   en el layout; hoy solo existe el marcador sobre el commit base).
 - Gestión de worktrees: creación y retirada; reconocimiento/navegación ya planificados para v0.5.
 - Acceso a pull requests/merge requests según proveedor.
@@ -264,6 +264,21 @@ Sin versión ni implementación comprometida:
 - Preparación por líneas y amend: posteriores al flujo de commits por archivos.
 
 ## Registro de cambios de alcance
+
+### 2026-12-15: v0.10 absorbe crear y conectar repositorios; se renumera la secuencia
+
+Pregunta: v0.11 (crear y conectar repositorios) está integrada en `dev` y v0.10 aún no se publica.
+¿Se publican dos releases seguidos o uno solo?
+
+Decisión (David, 2026-12-15): **un solo release, v0.10.0**, que absorbe lo que introdujo v0.11
+(inicializar, crear en GitHub, conectar `origin` y primer push). La secuencia pendiente se
+corre un lugar: **v0.11 pasa a ser lo que era v0.12** (escrituras locales seguras: stash y
+ramas) y **v0.12 lo que era v0.13** (preparar archivos y crear commits). No hay v0.13. El
+resaltado de sintaxis de `14245ca` cuenta como parte de v0.10. Los planes y el ADR 0019
+conservan su nombre de archivo («v0.11») por ser históricos; el plan lleva una nota al
+respecto. Los gates de v0.10 que dependen de otras máquinas o servicios se publican aceptados
+con límite y siguen abiertos en `TASKS.md`. Las entradas anteriores de este registro conservan
+la numeración vigente cuando se escribieron.
 
 ### 2026-12-15: v0.10, el visor de Markdown no ofrece selector de lado
 
