@@ -231,7 +231,10 @@ function createFixtureRepository(
         Buffer.from([0x68, 0x65, 0x61, 0x64, 0xff, 0x0a]),
       );
       fs.writeFileSync(path.join(repository, "large.md"), "base large local\n");
-      fs.writeFileSync(path.join(repository, "nul.md"), "base NUL fixture\n");
+      fs.writeFileSync(
+        path.join(repository, "nul-byte.md"),
+        "base NUL fixture\n",
+      );
       git("add", ".");
       git("commit", "-m", "markdown omission base");
       fs.writeFileSync(path.join(repository, "stash.md"), "stash saved\n");
@@ -260,13 +263,13 @@ function createFixtureRepository(
       git("add", "conflict.md");
       git("commit", "-m", "conflict base");
       fs.writeFileSync(
-        path.join(repository, "nul.md"),
+        path.join(repository, "nul-byte.md"),
         Buffer.from([
           0x6e, 0x75, 0x6c, 0x20, 0x00, 0x20, 0x6f, 0x6d, 0x69, 0x74, 0x74,
           0x65, 0x64, 0x0a,
         ]),
       );
-      git("add", "nul.md");
+      git("add", "nul-byte.md");
       fs.writeFileSync(
         path.join(repository, "staged.md"),
         Buffer.from([0x69, 0x6e, 0x64, 0x65, 0x78, 0x20, 0xff, 0x0a]),

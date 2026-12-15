@@ -27,7 +27,7 @@ describe("markdown typed omissions", () => {
           () =>
             document
               .querySelector('[aria-label="Cambios locales"]')
-              ?.textContent?.includes("nul.md") ?? false,
+              ?.textContent?.includes("nul-byte.md") ?? false,
         ),
       {
         timeout: 20_000,
@@ -35,7 +35,7 @@ describe("markdown typed omissions", () => {
       },
     );
     const stagedFile = await browser.$(
-      '//*[@aria-label="Cambios locales"]//button[contains(., "nul.md")]',
+      '//*[@aria-label="Cambios locales"]//button[contains(., "nul-byte.md")]',
     );
     await stagedFile.click();
     await browser.waitUntil(
@@ -143,7 +143,7 @@ describe("markdown typed omissions", () => {
       ).click();
       await expectOpenFile(name);
     };
-    await localFile("Preparados", "nul.md");
+    await localFile("Preparados", "nul-byte.md");
     await omitted(/binari|binary/i);
     await localFile("Preparados", "staged.md");
     await omitted(/binari|binary/i);
