@@ -113,7 +113,7 @@ bloquean el desarrollo de v0.9.
 - [ ] **V010-VERIFY-SMOKE-GITLAB-REAL — Smoke contra gitlab.com real.**
       **Pendiente, sin evidencia:** listado de releases de un proyecto público y de uno privado con token, 401, 403 y 404 reales, `fetch_tag`, descarga de zip y de adjunto, y 429 con caché. Casos 1, 10, 13, 16, 17, 24, 26, 27 y 33.
 - [ ] **V010-VERIFY-E2E-NATIVO — E2E nativo sobre el código actual (parcial).**
-      **Pendiente, sin evidencia:** 13 de 14 archivos pasan en WebKit/macOS el 2026-12-15; `file-history` quedó corregido (`7d8f29b`). `graph.spec.ts` pasa sola pero falla en casi todas las corridas completas, en puntos distintos del menú lateral de ramas; causa no aislada y sin cambios de código en esa área desde el 14 de 14 del 2026-12-03. La aceptación de este límite está pendiente de decisión de David. Detalle en [verificación v0.10](docs/verification/v0.10.md).
+      **Pendiente, sin evidencia:** 13 de 14 archivos pasan en WebKit/macOS el 2026-12-15; `file-history` quedó corregido (`7d8f29b`). `graph.spec.ts` pasa sola pero falla en casi todas las corridas completas, en puntos distintos del menú lateral de ramas; causa no aislada. La misma pareja de especificaciones también falla (2 de 2) sobre `95aa63f`, el commit del 14 de 14 del 2026-12-03, así que no es una regresión: la inestabilidad ya existía. La aceptación de este límite está pendiente de decisión de David. Detalle en [verificación v0.10](docs/verification/v0.10.md).
 - [ ] **V010-VERIFY-PLATAFORMAS — Windows y Linux.**
       **Pendiente, sin evidencia:** diálogos de descarga, rutas y WebView en Windows y Linux.
 - [ ] **V010-VERIFY-LECTOR-PANTALLA — Lector de pantalla real.**
