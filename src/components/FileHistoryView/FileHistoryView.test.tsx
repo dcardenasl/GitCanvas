@@ -97,6 +97,7 @@ function snapshot(unstagedPaths: string[]): WorktreeSnapshot {
 
 function openHistory(
   overrides: Partial<{
+    path: string;
     startCommitId: string;
     followsHead: boolean;
     selectedCommitId: string | null;
