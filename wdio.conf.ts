@@ -881,6 +881,34 @@ export const config: WebdriverIO.Config = {
     await preferences.click();
   },
 
+  // The sidebar scrolls smoothly (`scroll-behavior: smooth`) and its context
+  // menu closes on any scroll. Before a click the driver scrolls the element
+  // to the centre of the view; when that needs to move the sidebar, the
+  // animation is still running when the click opens the menu, and the next
+  // frame closes it. Whether that happens depends on how tall the sidebar is at
+  // that instant, so a spec passed or failed at random. Specs do not test the
+  // animation, so it is switched off before each test, once per document.
+  //
+  // The rule goes in a constructed stylesheet, not a `<style>` element: the
+  // application's content security policy (`style-src 'self'`) discards
+  // injected `<style>` elements, and a rule that never applies looks exactly
+  // like one that works.
+  async beforeTest() {
+    if (activeBrowser === null) return;
+    await activeBrowser.execute(() => {
+      const marker = "__gitcanvasE2eNoSmoothScroll";
+      if ((window as unknown as Record<string, unknown>)[marker] === true) {
+        return;
+      }
+      const sheet = new CSSStyleSheet();
+      sheet.replaceSync(
+        "*, *::before, *::after { scroll-behavior: auto !important; }",
+      );
+      document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+      Object.assign(window, { [marker]: true });
+    });
+  },
+
   async after() {
     if (activeBrowser === null) return;
     const health = await activeBrowser.execute(() => {
