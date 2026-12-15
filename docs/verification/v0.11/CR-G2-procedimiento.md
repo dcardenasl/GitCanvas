@@ -37,6 +37,11 @@ Anota el resultado de cada paso en la tabla del final. «Esperado» es lo que de
 
 ### B. Organización CITTVM
 
+> Con el rol actual de David en CITTVM (`member`, comprobado el 2026-12-14) GitHub responde 403 al crear.
+> Los pasos 7 y 8 solo pasan con una organización donde David sea propietario o tenga permiso de crear
+> repositorios. Con CITTVM tal como está, el paso 7 prueba el camino del 403: esperado, mensaje de permiso
+> insuficiente (el token, o que la organización permita crear) y ningún repositorio nuevo.
+
 7. Repite 1 a 4 con `cr-g2-cittvm` y elige **CITTVM** en «Propietario». Si CITTVM no aparece en la lista (solo
    sale si ya tienes repositorios en ella), usa «Otra organización» y escribe su login.
    Esperado: el repositorio se crea dentro de CITTVM, privado y vacío.
