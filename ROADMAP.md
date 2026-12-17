@@ -8,8 +8,8 @@
 | | |
 |---|---|
 | Estrategia aprobada | 2026-10-19, por David |
-| Última revisión | 2026-12-16 (plan de v0.11 y partición de escrituras) |
-| Próxima entrega | v0.11 — escrituras locales seguras: stash y ramas locales |
+| Última revisión | 2026-12-17 (plan del patch v0.10.1: rediseño de Nuevo repositorio) |
+| Próxima entrega | v0.10.1 — rediseño UI/UX de Nuevo repositorio (patch previo a v0.11) |
 
 Este documento planifica: las funcionalidades futuras no están implementadas por él.
 
@@ -269,6 +269,16 @@ Sin versión ni implementación comprometida:
 - Preparación por líneas y amend: posteriores al flujo de commits por archivos.
 
 ## Registro de cambios de alcance
+
+### 2026-12-17: patch v0.10.1 para rediseñar Nuevo repositorio antes de v0.11
+
+Pregunta: la mejora `NR-UI-1` (rediseño UI/UX de «Nuevo repositorio») estaba pendiente de planificación. ¿Entra como parte de v0.11, se planifica aparte o sale antes como patch?
+
+Decisión (David, 2026-12-17): **patch independiente `v0.10.1` antes de `v0.11`**, en **carril M**, sin renumerar `v0.11`–`v0.13` ni cambiar el contrato Rust/IPC del [ADR 0019](docs/adr/0019-repository-creation-and-connection.md).
+
+- **Alcance.** Mover el botón «Nuevo repositorio» a la fila principal de acciones de Home (`app-shell__empty-actions`), abrir el diálogo sin ejecutar `git init` hasta confirmar, ofrecer elección explícita entre «Solo repositorio local» y «Local + publicar en GitHub», unificar «Otra organización…» dentro del selector de propietario y aplicar una hoja de estilos propia con jerarquía clara, teclado, EN/ES, claro/oscuro y 940×600.
+- **Fuera de alcance.** GitLab u otros proveedores, edición de remotos existentes (v0.12), creación de commits (v0.13) y el menú «Abrir» de la barra superior.
+- **Plan.** [docs/plan/2026-12-17-v0.10.1-implementacion.md](docs/plan/2026-12-17-v0.10.1-implementacion.md).
 
 ### 2026-12-16: v0.11 se parte; tags, remotos y fetch pasan a v0.12 y los commits a v0.13
 
