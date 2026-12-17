@@ -14,9 +14,11 @@ const mocks = vi.hoisted(() => ({
 vi.mock("../bindings", () => ({ commands: mocks }));
 
 const {
+  OTHER_ORGANIZATION_VALUE,
   chooseOwner,
   isValidRepositoryName,
   pushOffer,
+  resolveSelectedOwner,
   suggestRepositoryName,
   summaryTarget,
 } = await import("./repoSetup");
@@ -58,6 +60,19 @@ describe("repository setup rules", () => {
       login: "other",
     });
     expect(summaryTarget({ kind: "Account" }, "ana", "x")).toBe("ana/x");
+  });
+
+  it("resolves the unified owner select including the manual organization option", () => {
+    expect(resolveSelectedOwner("", "ignored")).toEqual({ kind: "Account" });
+    expect(resolveSelectedOwner("cittvm", "ignored")).toEqual({
+      kind: "Organization",
+      login: "cittvm",
+    });
+    expect(resolveSelectedOwner(OTHER_ORGANIZATION_VALUE, "  ")).toBeNull();
+    expect(resolveSelectedOwner(OTHER_ORGANIZATION_VALUE, " acme ")).toEqual({
+      kind: "Organization",
+      login: "acme",
+    });
   });
 
   it("offers the push only with an origin and a commit", () => {

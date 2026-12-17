@@ -16,6 +16,12 @@ import { projectName } from "./projectNames";
 /** Longest repository name the dialog accepts (CR-D9). */
 export const MAX_NAME_LENGTH = 100;
 
+/** Sentinel `<select>` value that reveals the manual organization input. */
+export const OTHER_ORGANIZATION_VALUE = "__other__";
+
+/** Where a newly initialized repository will live. */
+export type NewRepositoryMode = "local" | "github";
+
 /** The name proposed for a new repository: the folder's own name. */
 export function suggestRepositoryName(folder: string): string {
   return projectName(folder);
@@ -47,6 +53,24 @@ export function chooseOwner(
 ): RepositoryOwner {
   const typed = typedOrganization.trim();
   if (typed !== "") return { kind: "Organization", login: typed };
+  return selected === ""
+    ? { kind: "Account" }
+    : { kind: "Organization", login: selected };
+}
+
+/**
+ * Resolves the target owner from the unified `<select>` (`""` = account,
+ * `OTHER_ORGANIZATION_VALUE` = manual input, otherwise an organization login).
+ * Returns `null` when "Another organization…" is selected with an empty input.
+ */
+export function resolveSelectedOwner(
+  selected: string,
+  typedOrganization: string,
+): RepositoryOwner | null {
+  if (selected === OTHER_ORGANIZATION_VALUE) {
+    const typed = typedOrganization.trim();
+    return typed === "" ? null : { kind: "Organization", login: typed };
+  }
   return selected === ""
     ? { kind: "Account" }
     : { kind: "Organization", login: selected };
@@ -166,15 +190,29 @@ export function useRepositoryOwners(enabled: boolean) {
   });
 }
 
+/** Initializing a local folder as a repository as a mutation. */
+export function useInitRepository() {
+  return useMutation({
+    mutationFn: (path: string) => initRepository(path),
+    retry: false,
+  });
+}
+
 /** The create request as a mutation, which never retries on its own. */
 export function useCreateRepository(path: string) {
   return useMutation({
     mutationFn: (request: {
+      readonly path?: string;
       readonly owner: RepositoryOwner;
       readonly name: string;
       readonly isPrivate: boolean;
     }) =>
-      createRepository(path, request.owner, request.name, request.isPrivate),
+      createRepository(
+        request.path ?? path,
+        request.owner,
+        request.name,
+        request.isPrivate,
+      ),
     retry: false,
   });
 }
@@ -182,7 +220,12 @@ export function useCreateRepository(path: string) {
 /** Connecting `origin` to an address as a mutation. */
 export function useConnectOrigin(path: string) {
   return useMutation({
-    mutationFn: (url: string) => connectOrigin(path, url),
+    mutationFn: (
+      request: string | { readonly path: string; readonly url: string },
+    ) =>
+      typeof request === "string"
+        ? connectOrigin(path, request)
+        : connectOrigin(request.path, request.url),
     retry: false,
   });
 }
