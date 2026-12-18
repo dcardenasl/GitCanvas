@@ -203,3 +203,21 @@
 .new-repo-dialog__summary-body strong {
   color: var(--ink);
 }
+
+.new-repo-dialog__auth-recovery {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.new-repo-dialog__token-row {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.new-repo-dialog__token-row .new-repo-dialog__control {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  font-family: var(--font-mono);
+}

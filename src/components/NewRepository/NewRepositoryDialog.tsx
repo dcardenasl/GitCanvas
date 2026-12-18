@@ -1,9 +1,11 @@
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 
 import { ErrorMessage } from "../ErrorMessage";
 import { useOpenFolder } from "../AppShell/useOpenFolder";
-import { openExternalUrl } from "../../lib/ipc";
+import { openExternalUrl, storeGithubToken } from "../../lib/ipc";
+import { queryKeys } from "../../state/queryKeys";
 import {
   CreateRepositoryFailure,
   DEFAULT_PRIVATE,
@@ -55,11 +57,23 @@ export function NewRepositoryDialog({
   const [typedOrg, setTypedOrg] = useState("");
   const [initializedPath, setInitializedPath] = useState<string | null>(null);
   const [existing, setExisting] = useState<string | null>(null);
+  const [inlineToken, setInlineToken] = useState("");
 
+  const queryClient = useQueryClient();
   const init = useInitRepository();
   const owners = useRepositoryOwners(mode === "github");
   const create = useCreateRepository(folderPath);
   const connect = useConnectOrigin(folderPath);
+  const saveToken = useMutation({
+    mutationFn: (value: string) => storeGithubToken(value.trim()),
+    onSuccess: async () => {
+      setInlineToken("");
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.github() }),
+        queryClient.invalidateQueries({ queryKey: ["repository-owners"] }),
+      ]);
+    },
+  });
 
   const folderPicker = useOpenFolder((selected) => {
     setFolderPath(selected);
@@ -98,6 +112,7 @@ export function NewRepositoryDialog({
     init.isPending ||
     create.isPending ||
     connect.isPending ||
+    saveToken.isPending ||
     folderPicker.phase !== "idle";
   const failure =
     create.error instanceof CreateRepositoryFailure ? create.error : null;
@@ -273,12 +288,13 @@ export function NewRepositoryDialog({
                 {t("create.ownersLoading")}
               </p>
             ) : owners.error !== null ? (
-              <div role="alert" className="new-repo-dialog__field">
+              <div role="alert" className="new-repo-dialog__auth-recovery">
                 <ErrorMessage error={owners.error} />
                 <div>
                   <button
                     type="button"
                     className="button button--accent"
+                    disabled={working}
                     onClick={() => {
                       void openExternalUrl(
                         "https://github.com/settings/tokens/new?description=GitCanvas&scopes=repo",
@@ -288,6 +304,37 @@ export function NewRepositoryDialog({
                     {t("create.createToken")}
                   </button>
                 </div>
+                <div className="new-repo-dialog__token-row">
+                  <input
+                    className="new-repo-dialog__control"
+                    type="password"
+                    autoComplete="off"
+                    placeholder={t("create.tokenPlaceholder")}
+                    aria-label={t("create.tokenLabel")}
+                    value={inlineToken}
+                    disabled={working}
+                    onChange={(event) => {
+                      setInlineToken(event.target.value);
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className="button button--primary"
+                    disabled={working || inlineToken.trim() === ""}
+                    onClick={() => {
+                      saveToken.mutate(inlineToken);
+                    }}
+                  >
+                    {saveToken.isPending
+                      ? t("create.connectingToken")
+                      : t("create.connectToken")}
+                  </button>
+                </div>
+                {saveToken.error !== null && (
+                  <div role="alert">
+                    <ErrorMessage error={saveToken.error} />
+                  </div>
+                )}
               </div>
             ) : (
               <div className="new-repo-dialog__field">

@@ -13,11 +13,20 @@ const mocks = vi.hoisted(() => ({
   createGithubRepository: vi.fn(),
   connectOrigin: vi.fn(),
 }));
+const ipcMocks = vi.hoisted(() => ({
+  openExternalUrl: vi.fn(),
+  storeGithubToken: vi.fn(),
+}));
 
 vi.mock("../../bindings", async () => {
   const actual =
     await vi.importActual<Record<string, unknown>>("../../bindings");
   return { ...actual, commands: mocks };
+});
+vi.mock("../../lib/ipc", async () => {
+  const actual =
+    await vi.importActual<Record<string, unknown>>("../../lib/ipc");
+  return { ...actual, ...ipcMocks };
 });
 
 const { NewRepositoryDialog } = await import("./NewRepositoryDialog");
@@ -40,6 +49,8 @@ beforeEach(() => {
     status: "ok",
     data: OWNERS,
   });
+  ipcMocks.openExternalUrl.mockResolvedValue(null);
+  ipcMocks.storeGithubToken.mockResolvedValue({ login: "ana", name: null });
   void changeLanguage("en");
 });
 afterEach(async () => {
@@ -211,5 +222,28 @@ describe("NewRepositoryDialog", () => {
       "/work/mi-proyecto",
       "https://github.com/ana/mi-proyecto.git",
     );
+  });
+
+  it("lets the user paste a GitHub token inline when owners fail to load", async () => {
+    const user = userEvent.setup();
+    mocks.githubRepositoryOwners
+      .mockResolvedValueOnce({
+        status: "error",
+        error: { kind: "Auth", message: "missing token" },
+      })
+      .mockResolvedValue({ status: "ok", data: OWNERS });
+    renderDialog();
+
+    await user.click(
+      screen.getByRole("radio", { name: /Local \+ publish to GitHub/ }),
+    );
+    const tokenInput = await screen.findByLabelText(
+      "GitHub personal access token",
+    );
+    await user.type(tokenInput, "ghp_inline_123");
+    await user.click(screen.getByRole("button", { name: "Connect" }));
+
+    expect(ipcMocks.storeGithubToken).toHaveBeenCalledWith("ghp_inline_123");
+    expect(await screen.findByLabelText("Owner")).toBeTruthy();
   });
 });
