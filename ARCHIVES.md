@@ -8,6 +8,7 @@
 
 > Se regenera al archivar una versión; ver el [protocolo de trabajo](docs/protocolo-trabajo.md#2-archivesmd-lo-completado-con-su-evidencia).
 
+- [v0.10.1 — Rediseño UI/UX de Nuevo repositorio, cuentas y clonado GitHub (NR-UI-0–NR-UI-9; publicada como v0.10.1)](#v0101--rediseño-uiux-de-nuevo-repositorio-cuentas-y-clonado-github-nr-ui-0nr-ui-9-publicada-como-v0101)
 - [v0.10 — Múltiples proveedores, vista previa Markdown y crear/conectar repositorios (MV-0–MV-22, CR-0–CR-10; publicada como v0.10.0)](#v010--múltiples-proveedores-vista-previa-markdown-y-crearconectar-repositorios-mv-0mv-22-cr-0cr-10-publicada-como-v0100)
 - [v0.9 — Contribuyentes y releases (CR-0–CR-17; publicada como v0.9.0)](#v09--contribuyentes-y-releases-cr-0cr-17-publicada-como-v090)
 - [Gates externos cerrados (2026-11-16)](#gates-externos-cerrados-2026-11-16)
@@ -34,6 +35,21 @@
 - [✅ Fase H2 — Endurecimiento post-auditoría (46/46; 38 cierres con commit; H2-34–41 en `437ff07`)](#-fase-h2--endurecimiento-post-auditoría-4646-38-cierres-con-commit-h2-3441-en-437ff07)
 - [✅ Fase I18N — Internacionalización (6/6)](#-fase-i18n--internacionalización-66)
 - [✅ Auditoría posterior a v0.2.0 (8/8)](#-auditoría-posterior-a-v020-88)
+
+### v0.10.1 — Rediseño UI/UX de Nuevo repositorio, cuentas y clonado GitHub (NR-UI-0–NR-UI-9; publicada como v0.10.1)
+
+Plan: [v0.10.1](docs/plan/2026-12-17-v0.10.1-implementacion.md). Evidencia: [verificación v0.10.1](docs/verification/v0.10.1.md). Gate visual pendiente en `docs/verification/v0.10.1.md`: `V0101-VERIFY-VISUAL`.
+
+- [x] **NR-UI-0: Plan, roadmap y cola de v0.10.1.** Carril M. Plan: [v0.10.1](docs/plan/2026-12-17-v0.10.1-implementacion.md). → `docs(plan): plan the v0.10.1 new repository UI redesign [NR-UI-0]`
+- [x] **NR-UI-1: Flujo y estado del diálogo Nuevo repositorio.** Carril M. → `fix(ui): defer git init and clarify modes in new repository flow [NR-UI-1]`
+- [x] **NR-UI-2: Estilos, jerarquía visual, teclado y capturas.** Carril M. → `style(ui): polish new repository dialog layout and keyboard flow [NR-UI-2]`
+- [x] **NR-UI-3: Verificación y cierre documental de v0.10.1.** Carril S. → `docs(verification): add v0.10.1 verification [NR-UI-3]`
+- [x] **NR-UI-4: Cuentas y vinculación guiada en Preferencias.** Carril M. → `feat(ui): add guided token linking and sync account state [NR-UI-4]`
+- [x] **NR-UI-5: Buscador, filtros y vinculación guiada en Clonar de GitHub.** Carril M. → `feat(ui): add search, filters and guided linking to GitHub picker [NR-UI-5]`
+- [x] **NR-UI-6: Diálogo Conectar remoto con selector GitHub y cierre v0.10.1.** Carril M. → `feat(ui): redesign connect remote dialog with GitHub repository picker [NR-UI-6]`
+- [x] **NR-UI-7: Jerarquía de botones, alineación en Home y profundidad visual en Clonar.** Carril S. → `style(ui): refine button hierarchy, home alignment and GitHub clone layout [NR-UI-7]`
+- [x] **NR-UI-8: Confirmación en 2 clics, menú `+` en TabBar, error centrado y filas calmadas.** Carril S. → `feat(ui): add disconnect confirmation, TabBar new repo entry and calmer clone rows [NR-UI-8]`
+- [x] **NR-UI-9: Pegado inline de token en Nuevo repositorio y cierre v0.10.1.** Carril S. → `feat(ui): allow inline GitHub token entry in new repository dialog [NR-UI-9]`
 
 ### v0.10 — Múltiples proveedores, vista previa Markdown y crear/conectar repositorios (MV-0–MV-22, CR-0–CR-10; publicada como v0.10.0)
 

@@ -8,8 +8,8 @@
 | | |
 |---|---|
 | Estrategia aprobada | 2026-10-19, por David |
-| Última revisión | 2026-12-17 (plan del patch v0.10.1: rediseño de Nuevo repositorio) |
-| Próxima entrega | v0.10.1 — rediseño UI/UX de Nuevo repositorio (patch previo a v0.11) |
+| Última revisión | 2026-12-18 (cierre de release del patch v0.10.1) |
+| Próxima entrega | v0.11 — escrituras locales seguras: stash y ramas locales |
 
 Este documento planifica: las funcionalidades futuras no están implementadas por él.
 
@@ -279,6 +279,7 @@ Decisión (David, 2026-12-17): **patch independiente `v0.10.1` antes de `v0.11`*
 - **Alcance.** Mover el botón «Nuevo repositorio» a la fila principal de acciones de Home (`app-shell__empty-actions`), abrir el diálogo sin ejecutar `git init` hasta confirmar, ofrecer elección explícita entre «Solo repositorio local» y «Local + publicar en GitHub», unificar «Otra organización…» dentro del selector de propietario y aplicar una hoja de estilos propia con jerarquía clara, teclado, EN/ES, claro/oscuro y 940×600.
 - **Fuera de alcance.** GitLab u otros proveedores, edición de remotos existentes (v0.12), creación de commits (v0.13) y el menú «Abrir» de la barra superior.
 - **Plan.** [docs/plan/2026-12-17-v0.10.1-implementacion.md](docs/plan/2026-12-17-v0.10.1-implementacion.md).
+- **Cierre de release (2026-12-18):** cola `NR-UI-0`–`NR-UI-9` archivada en `ARCHIVES.md` y verificación en [v0.10.1](docs/verification/v0.10.1.md), lista para `chore: release v0.10.1` y PR `dev → main`.
 
 ### 2026-12-16: v0.11 se parte; tags, remotos y fetch pasan a v0.12 y los commits a v0.13
 
