@@ -17,6 +17,7 @@ import {
   useRepositoryOwners,
   type NewRepositoryMode,
 } from "../../state/repoSetup";
+import "./NewRepositoryDialog.css";
 
 /** What the new repository dialog needs and what it notifies when finished. */
 export interface NewRepositoryDialogProps {

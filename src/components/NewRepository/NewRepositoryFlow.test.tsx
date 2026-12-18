@@ -164,6 +164,41 @@ describe("dialog accessibility", () => {
     expect(mocks.createGithubRepository).not.toHaveBeenCalled();
     expect(mocks.connectOrigin).not.toHaveBeenCalled();
   });
+
+  it("supports keyboard navigation from folder button to GitHub controls", async () => {
+    const user = userEvent.setup();
+    renderWithQueryClient(
+      <NewRepositoryDialog
+        initialPath={PATH}
+        onClose={vi.fn()}
+        onCompleted={vi.fn()}
+      />,
+    );
+
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Change folder…" }),
+    );
+    await user.tab();
+    expect(document.activeElement).toBe(
+      screen.getByRole("radio", { name: /Local repository only/ }),
+    );
+    await user.keyboard("{ArrowDown}");
+    expect(
+      screen.getByRole("radio", { name: /Local \+ publish to GitHub/ }),
+    ).toHaveProperty("checked", true);
+
+    expect(await screen.findByLabelText("Owner")).toBeTruthy();
+    await user.tab();
+    expect(document.activeElement).toBe(screen.getByLabelText("Owner"));
+    await user.tab();
+    expect(document.activeElement).toBe(
+      screen.getByLabelText("Repository name"),
+    );
+    await user.tab();
+    expect(document.activeElement).toBe(
+      screen.getByLabelText("Private repository"),
+    );
+  });
 });
 
 describe("repoSetup catalogs", () => {
