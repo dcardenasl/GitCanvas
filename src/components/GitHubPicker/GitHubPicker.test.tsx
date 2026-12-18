@@ -226,7 +226,7 @@ describe("GitHubPicker", () => {
     });
   });
 
-  it("signs out through the keychain", async () => {
+  it("signs out through the keychain after confirming", async () => {
     hasGithubToken.mockResolvedValue(true);
     listGithubRepositories.mockResolvedValue(repositoryList());
     forgetGithubToken.mockResolvedValue(null);
@@ -235,10 +235,24 @@ describe("GitHubPicker", () => {
     await userEvent.click(
       await screen.findByRole("button", { name: "Desconectar" }),
     );
+    expect(forgetGithubToken).not.toHaveBeenCalled();
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Confirmar desconexión" }),
+    );
 
     await waitFor(() => {
       expect(forgetGithubToken).toHaveBeenCalledTimes(1);
     });
+  });
+
+  it("marks repositories already open in workspace tabs", async () => {
+    openTestProject({ path: "/work/gitcanvas", name: "gitcanvas" });
+    hasGithubToken.mockResolvedValue(true);
+    listGithubRepositories.mockResolvedValue(repositoryList([REPO]));
+    renderPicker();
+
+    expect(await screen.findByText("abierto")).toBeTruthy();
   });
 
   describe("cloning", () => {

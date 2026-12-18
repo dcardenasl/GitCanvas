@@ -888,3 +888,13 @@ it("places the new repository action in Home actions rather than inside ProjectL
     }),
   ).toBeNull();
 });
+
+it("offers New repository in the TabBar open menu while a project is open", async () => {
+  renderShell();
+  await userEvent.click(
+    screen.getByRole("button", { name: "Abrir un proyecto" }),
+  );
+  expect(
+    screen.getByRole("menuitem", { name: "Nuevo repositorio…" }),
+  ).toBeInstanceOf(HTMLElement);
+});

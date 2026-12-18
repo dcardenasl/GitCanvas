@@ -47,6 +47,9 @@ export function AccountsControl() {
     gitlab: false,
   });
   const [busy, setBusy] = useState<Provider | null>(null);
+  const [confirmingForget, setConfirmingForget] = useState<Provider | null>(
+    null,
+  );
   const [error, setError] = useState<Partial<Record<Provider, unknown>>>({});
 
   useEffect(() => {
@@ -108,6 +111,7 @@ export function AccountsControl() {
     try {
       if (provider === "github") await forgetGithubToken();
       else await forgetGitlabToken();
+      setConfirmingForget(null);
       setEditing((value) => ({ ...value, [provider]: false }));
       setStatus((value) => ({ ...value, [provider]: "missing" }));
       await invalidateProviderQueries();
@@ -163,19 +167,45 @@ export function AccountsControl() {
                   className="button"
                   disabled={busy !== null}
                   onClick={() => {
+                    setConfirmingForget(null);
                     setEditing((value) => ({ ...value, [provider]: true }));
                   }}
                 >
                   {t("accounts.change")}
                 </button>
-                <button
-                  type="button"
-                  className="button button--danger-subtle"
-                  disabled={busy !== null}
-                  onClick={() => void forget(provider)}
-                >
-                  {t("accounts.forget")}
-                </button>
+                {confirmingForget === provider ? (
+                  <>
+                    <button
+                      type="button"
+                      className="button button--destructive"
+                      disabled={busy !== null}
+                      onClick={() => void forget(provider)}
+                    >
+                      {t("accounts.confirmForget")}
+                    </button>
+                    <button
+                      type="button"
+                      className="button"
+                      disabled={busy !== null}
+                      onClick={() => {
+                        setConfirmingForget(null);
+                      }}
+                    >
+                      {t("accounts.cancel")}
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    className="button button--danger-subtle"
+                    disabled={busy !== null}
+                    onClick={() => {
+                      setConfirmingForget(provider);
+                    }}
+                  >
+                    {t("accounts.forget")}
+                  </button>
+                )}
               </div>
             ) : (
               showForm && (

@@ -223,6 +223,12 @@
   color: var(--local-ref);
 }
 
+.github-picker__badge--local {
+  border-color: var(--success);
+  background: var(--success-surface);
+  color: var(--success);
+}
+
 .github-picker__branch {
   padding-block: 1px;
   padding-inline: 6px;
@@ -244,4 +250,10 @@
 
 .github-picker__clone {
   flex: 0 0 auto;
+}
+
+.github-picker__item:hover .github-picker__clone:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--surface-selected);
+  color: var(--ink);
 }

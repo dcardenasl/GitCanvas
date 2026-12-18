@@ -15,6 +15,7 @@ import {
 } from "../../lib/ipc";
 import { openProjectAt } from "../../state/openProject";
 import { queryKeys } from "../../state/queryKeys";
+import { useWorkspace } from "../../state/workspace";
 import { ErrorMessage } from "../ErrorMessage";
 
 import "./GitHubPicker.css";
@@ -69,6 +70,11 @@ export function GitHubPicker({ onClose }: { readonly onClose: () => void }) {
   const [visibilityFilter, setVisibilityFilter] =
     useState<VisibilityFilter>("all");
   const [linkError, setLinkError] = useState<unknown>(null);
+  const [confirmingDisconnect, setConfirmingDisconnect] = useState(false);
+
+  const tabs = useWorkspace((state) => state.tabs);
+  const recents = useWorkspace((state) => state.recents);
+  const favorites = useWorkspace((state) => state.favorites);
 
   const signedIn = useQuery({
     queryKey: queryKeys.githubToken(),
@@ -106,6 +112,7 @@ export function GitHubPicker({ onClose }: { readonly onClose: () => void }) {
   const signOut = useMutation({
     mutationFn: forgetGithubToken,
     onSuccess: () => {
+      setConfirmingDisconnect(false);
       void queryClient.invalidateQueries({ queryKey: queryKeys.github() });
       void queryClient.invalidateQueries({ queryKey: ["repository-owners"] });
     },
@@ -152,6 +159,18 @@ export function GitHubPicker({ onClose }: { readonly onClose: () => void }) {
 
   const hasActiveFilters =
     search.trim() !== "" || ownerFilter !== "" || visibilityFilter !== "all";
+
+  const localStatusOf = (fullName: string): "open" | "recent" | null => {
+    const repoSlug = fullName.split("/")[1]?.toLowerCase();
+    const joinedSlug = fullName.replace("/", "_").toLowerCase();
+    const matches = (path: string) => {
+      const folder = path.split(/[\\/]/).pop()?.toLowerCase() ?? "";
+      return folder === repoSlug || folder === joinedSlug;
+    };
+    if (tabs.some((tab) => matches(tab.repository.path))) return "open";
+    if (recents.some(matches) || favorites.some(matches)) return "recent";
+    return null;
+  };
 
   if (signedIn.isPending) {
     return (
@@ -271,16 +290,41 @@ export function GitHubPicker({ onClose }: { readonly onClose: () => void }) {
             >
               {t("list.refresh")}
             </button>
-            <button
-              type="button"
-              className="button button--danger-subtle"
-              disabled={signOut.isPending || clone.isPending}
-              onClick={() => {
-                signOut.mutate();
-              }}
-            >
-              {t("list.disconnect")}
-            </button>
+            {confirmingDisconnect ? (
+              <>
+                <button
+                  type="button"
+                  className="button button--destructive"
+                  disabled={signOut.isPending || clone.isPending}
+                  onClick={() => {
+                    signOut.mutate();
+                  }}
+                >
+                  {t("list.confirmDisconnect")}
+                </button>
+                <button
+                  type="button"
+                  className="button"
+                  disabled={signOut.isPending}
+                  onClick={() => {
+                    setConfirmingDisconnect(false);
+                  }}
+                >
+                  {t("list.cancelDisconnect")}
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                className="button button--danger-subtle"
+                disabled={signOut.isPending || clone.isPending}
+                onClick={() => {
+                  setConfirmingDisconnect(true);
+                }}
+              >
+                {t("list.disconnect")}
+              </button>
+            )}
           </div>
         </header>
 
@@ -387,44 +431,59 @@ export function GitHubPicker({ onClose }: { readonly onClose: () => void }) {
         )}
 
         <ul className="github-picker__list">
-          {filteredRepositories.map((repo) => (
-            <li key={repo.full_name} className="github-picker__item">
-              <div className="github-picker__item-main">
-                <div className="github-picker__item-title">
-                  <span className="github-picker__name">{repo.full_name}</span>
-                  <span
-                    className={
-                      repo.private
-                        ? "github-picker__badge github-picker__badge--private"
-                        : "github-picker__badge github-picker__badge--public"
-                    }
-                  >
-                    {repo.private ? t("list.private") : t("list.public")}
-                  </span>
-                  <span className="github-picker__branch">
-                    {repo.default_branch}
-                  </span>
+          {filteredRepositories.map((repo) => {
+            const localStatus = localStatusOf(repo.full_name);
+            return (
+              <li key={repo.full_name} className="github-picker__item">
+                <div className="github-picker__item-main">
+                  <div className="github-picker__item-title">
+                    <span className="github-picker__name">
+                      {repo.full_name}
+                    </span>
+                    <span
+                      className={
+                        repo.private
+                          ? "github-picker__badge github-picker__badge--private"
+                          : "github-picker__badge github-picker__badge--public"
+                      }
+                    >
+                      {repo.private ? t("list.private") : t("list.public")}
+                    </span>
+                    <span className="github-picker__branch">
+                      {repo.default_branch}
+                    </span>
+                    {localStatus === "open" && (
+                      <span className="github-picker__badge github-picker__badge--local">
+                        {t("list.badgeOpen")}
+                      </span>
+                    )}
+                    {localStatus === "recent" && (
+                      <span className="github-picker__badge">
+                        {t("list.badgeRecent")}
+                      </span>
+                    )}
+                  </div>
+                  {repo.description !== null && (
+                    <span className="github-picker__description">
+                      {repo.description}
+                    </span>
+                  )}
                 </div>
-                {repo.description !== null && (
-                  <span className="github-picker__description">
-                    {repo.description}
-                  </span>
-                )}
-              </div>
-              <button
-                type="button"
-                className="button button--primary github-picker__clone"
-                disabled={clone.isPending}
-                onClick={() => {
-                  clone.mutate({ name: repo.full_name });
-                }}
-              >
-                {clone.isPending && clone.variables.name === repo.full_name
-                  ? t("list.cloning")
-                  : t("list.clone")}
-              </button>
-            </li>
-          ))}
+                <button
+                  type="button"
+                  className="button github-picker__clone"
+                  disabled={clone.isPending}
+                  onClick={() => {
+                    clone.mutate({ name: repo.full_name });
+                  }}
+                >
+                  {clone.isPending && clone.variables.name === repo.full_name
+                    ? t("list.cloning")
+                    : t("list.clone")}
+                </button>
+              </li>
+            );
+          })}
         </ul>
       </div>
     </div>

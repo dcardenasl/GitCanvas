@@ -52,6 +52,7 @@
     "label": "Proyectos abiertos",
     "menu": {
       "cloneGitHub": "Clonar de GitHub…",
+      "newRepository": "Nuevo repositorio…",
       "openFolder": "Abrir carpeta…",
       "reopen": "Reabrir pestaña cerrada"
     },
@@ -125,6 +126,7 @@
     "save": "Guardar token",
     "saving": "Guardando…",
     "forget": "Olvidar",
+    "confirmForget": "Confirmar",
     "error": "No se pudo actualizar esta credencial.",
     "status": {
       "loading": "Comprobando credencial guardada…",

@@ -133,6 +133,13 @@
   margin-block-start: var(--space-3);
 }
 
+.app-shell__empty-error {
+  margin: 0;
+  max-inline-size: 40rem;
+  font-size: var(--font-size-body);
+  text-align: center;
+}
+
 .app-shell__empty-hint {
   margin: 0;
   max-inline-size: 36ch;

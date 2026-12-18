@@ -52,6 +52,7 @@
     "label": "Open projects",
     "menu": {
       "cloneGitHub": "Clone from GitHub…",
+      "newRepository": "New repository…",
       "openFolder": "Open folder…",
       "reopen": "Reopen closed tab"
     },
@@ -125,6 +126,7 @@
     "save": "Save token",
     "saving": "Saving…",
     "forget": "Forget",
+    "confirmForget": "Confirm",
     "error": "Could not update this credential.",
     "status": {
       "loading": "Checking saved credential…",

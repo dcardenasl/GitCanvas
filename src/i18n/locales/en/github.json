@@ -12,9 +12,13 @@
   "list": {
     "allOwners": "All owners",
     "allVisibility": "All",
+    "badgeOpen": "open",
+    "badgeRecent": "in recents",
+    "cancelDisconnect": "Cancel",
     "clearFilters": "Clear filters",
     "clone": "Clone",
     "cloning": "Cloning…",
+    "confirmDisconnect": "Confirm disconnect",
     "count": "{{shown, number}} of {{total, number}}",
     "disconnect": "Disconnect",
     "empty": "No repositories found in this account.",

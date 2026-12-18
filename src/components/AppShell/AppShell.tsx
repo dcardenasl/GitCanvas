@@ -262,6 +262,9 @@ export function AppShell() {
       <div className="app-shell__chrome">
         <TabBar
           folder={folder}
+          onNewRepository={() => {
+            setNewRepoOpen(true);
+          }}
           repositoryRoots={repositoryRoots}
           repositoryId={activeWorktrees.data?.repository_id ?? null}
         />
@@ -399,7 +402,7 @@ export function AppShell() {
           <BrandLogo className="app-shell__empty-logo" variant="stacked" />
           <p className="app-shell__empty-hint">{t("empty.hint")}</p>
           <div className="app-shell__empty-actions">
-            <RepositoryPicker folder={folder} />
+            <RepositoryPicker folder={folder} showError={false} />
             <button
               type="button"
               className="button"
@@ -419,18 +422,13 @@ export function AppShell() {
               {t("empty.clone")}
             </button>
           </div>
-          {newRepoOpen && (
-            <Suspense fallback={null}>
-              <NewRepositoryDialog
-                onClose={() => {
-                  setNewRepoOpen(false);
-                }}
-                onCompleted={(path) => {
-                  setNewRepoOpen(false);
-                  void openProjectAt(path);
-                }}
-              />
-            </Suspense>
+          {folder.error !== null && (
+            <div
+              className="state state--error app-shell__empty-error"
+              role="alert"
+            >
+              <ErrorMessage error={folder.error.cause} />
+            </div>
           )}
           <ProjectLibrary />
         </div>
@@ -597,6 +595,19 @@ export function AppShell() {
             />
           )}
         </div>
+      )}
+      {newRepoOpen && (
+        <Suspense fallback={null}>
+          <NewRepositoryDialog
+            onClose={() => {
+              setNewRepoOpen(false);
+            }}
+            onCompleted={(path) => {
+              setNewRepoOpen(false);
+              void openProjectAt(path);
+            }}
+          />
+        </Suspense>
       )}
     </div>
   );
