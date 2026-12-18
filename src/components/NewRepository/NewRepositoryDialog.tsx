@@ -198,7 +198,7 @@ export function NewRepositoryDialog({
             <button
               ref={folderButtonRef}
               type="button"
-              className="button"
+              className={folderPath === "" ? "button button--accent" : "button"}
               disabled={working}
               onClick={folderPicker.choose}
             >
@@ -278,7 +278,7 @@ export function NewRepositoryDialog({
                 <div>
                   <button
                     type="button"
-                    className="button"
+                    className="button button--accent"
                     onClick={() => {
                       void openExternalUrl(
                         "https://github.com/settings/tokens/new?description=GitCanvas&scopes=repo",

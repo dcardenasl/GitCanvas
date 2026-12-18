@@ -153,12 +153,17 @@ function ConnectRemoteDialog({
               <ul className="remote-dialog__list">
                 {filtered.map((repo) => (
                   <li key={repo.full_name} className="remote-dialog__item">
-                    <span
-                      className="remote-dialog__repo"
-                      title={repo.full_name}
-                    >
-                      {repo.full_name}
-                    </span>
+                    <div className="remote-dialog__repo-info">
+                      <span
+                        className="remote-dialog__repo"
+                        title={repo.full_name}
+                      >
+                        {repo.full_name}
+                      </span>
+                      <span className="remote-dialog__branch">
+                        {repo.default_branch}
+                      </span>
+                    </div>
                     <button
                       type="button"
                       className="button button--primary"

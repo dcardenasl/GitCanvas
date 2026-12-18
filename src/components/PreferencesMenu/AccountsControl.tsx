@@ -170,7 +170,7 @@ export function AccountsControl() {
                 </button>
                 <button
                   type="button"
-                  className="button"
+                  className="button button--danger-subtle"
                   disabled={busy !== null}
                   onClick={() => void forget(provider)}
                 >
@@ -182,7 +182,7 @@ export function AccountsControl() {
                 <>
                   <button
                     type="button"
-                    className="button accounts-control__guide"
+                    className="button button--accent accounts-control__guide"
                     disabled={busy !== null}
                     onClick={() => {
                       openTokenPage(provider);

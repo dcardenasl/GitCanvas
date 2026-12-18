@@ -183,7 +183,7 @@ export function GitHubPicker({ onClose }: { readonly onClose: () => void }) {
             <div>
               <button
                 type="button"
-                className="button"
+                className="button button--accent"
                 onClick={() => {
                   setLinkError(null);
                   void openExternalUrl(GITHUB_TOKEN_URL).catch(
@@ -273,7 +273,7 @@ export function GitHubPicker({ onClose }: { readonly onClose: () => void }) {
             </button>
             <button
               type="button"
-              className="button"
+              className="button button--danger-subtle"
               disabled={signOut.isPending || clone.isPending}
               onClick={() => {
                 signOut.mutate();
@@ -373,7 +373,7 @@ export function GitHubPicker({ onClose }: { readonly onClose: () => void }) {
             {hasActiveFilters && (
               <button
                 type="button"
-                className="button"
+                className="button button--accent"
                 onClick={() => {
                   setSearch("");
                   setOwnerFilter("");
@@ -392,7 +392,13 @@ export function GitHubPicker({ onClose }: { readonly onClose: () => void }) {
               <div className="github-picker__item-main">
                 <div className="github-picker__item-title">
                   <span className="github-picker__name">{repo.full_name}</span>
-                  <span className="github-picker__badge">
+                  <span
+                    className={
+                      repo.private
+                        ? "github-picker__badge github-picker__badge--private"
+                        : "github-picker__badge github-picker__badge--public"
+                    }
+                  >
                     {repo.private ? t("list.private") : t("list.public")}
                   </span>
                   <span className="github-picker__branch">
@@ -407,7 +413,7 @@ export function GitHubPicker({ onClose }: { readonly onClose: () => void }) {
               </div>
               <button
                 type="button"
-                className="button"
+                className="button button--primary github-picker__clone"
                 disabled={clone.isPending}
                 onClick={() => {
                   clone.mutate({ name: repo.full_name });
