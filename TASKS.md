@@ -5,7 +5,7 @@
 > [`ARCHIVES.md`](ARCHIVES.md). Secuencia de versiones:
 > [roadmap](ROADMAP.md).
 
-**Estado al 2026-12-17:** v0.4–v0.10.0 publicadas. El patch v0.10.1 (rediseño UI/UX de Nuevo repositorio) tiene su plan aprobado por David el 2026-12-17; la siguiente tarea es NR-UI-1, previo a v0.11. v0.11 (escrituras locales seguras: stash y ramas locales) también tiene plan y cola a la espera de aprobación.
+**Estado al 2026-12-17:** v0.4–v0.10.0 publicadas. El patch v0.10.1 (rediseño UI/UX de Nuevo repositorio) tiene su cola completada en `dev`, con verificación automatizada y pendiente de revisión visual / publicación (`dcl-release`). v0.11 (escrituras locales seguras: stash y ramas locales) tiene plan y cola a la espera de aprobación.
 
 **Estado de trabajo:** rama `dev`. Se preservan sin seguimiento `docs/audits/evidence/`,
 `docs/media/`, `install-backups/` y `tools/demo/record-v05*`; no agregarlos a commits. No
@@ -13,7 +13,7 @@ crear tags ni publicar como parte de la implementación; los bumps son del flujo
 
 ## Siguiente paso
 
-v0.10.0 está publicada (PR #25 fusionado, tag `v0.10.0` y GitHub Release del 2026-12-15). El siguiente paso acordado es el patch **v0.10.1** (rediseño UI/UX de Nuevo repositorio), cuyo [plan v0.10.1](docs/plan/2026-12-17-v0.10.1-implementacion.md) fue aprobado por David el 2026-12-17; la primera tarea pendiente es `NR-UI-1`. Después sigue **v0.11** (escrituras locales seguras: stash y ramas locales), cuyo [plan](docs/plan/2026-12-16-v0.11-implementacion.md) y ADR 0020 y 0021 esperan aprobación antes de `EL-1`. Tags, remotos, fetch y diferencias pasan a v0.12; preparar archivos y crear commits a v0.13.
+La cola de **v0.10.1** (`NR-UI-0`–`NR-UI-3`) está completada en `dev` ([verificación v0.10.1](docs/verification/v0.10.1.md)); queda lista para revisión visual (`V0101-VERIFY-VISUAL`) y publicación mediante `/release` (`dcl-release`) cuando David decida. Después sigue **v0.11** (escrituras locales seguras: stash y ramas locales), cuyo [plan](docs/plan/2026-12-16-v0.11-implementacion.md) y ADR 0020 y 0021 esperan aprobación antes de `EL-1`. Tags, remotos, fetch y diferencias pasan a v0.12; preparar archivos y crear commits a v0.13.
 
 ## Gates abiertos y seguimiento histórico
 
@@ -97,7 +97,7 @@ Plan: [docs/plan/2026-12-17-v0.10.1-implementacion.md](docs/plan/2026-12-17-v0.1
 - [x] **NR-UI-0: Plan, roadmap y cola de v0.10.1.** Carril M. Plan: [v0.10.1](docs/plan/2026-12-17-v0.10.1-implementacion.md). Archivos: `docs/plan/2026-12-17-v0.10.1-implementacion.md`, `ROADMAP.md`, `TASKS.md`. Aceptación: (1) el plan, el registro en roadmap y la cola existen y `doc-check` + `src/docs` pasan; Pruebas: `npx vitest run src/docs`. → `docs(plan): plan the v0.10.1 new repository UI redesign [NR-UI-0]`
 - [x] **NR-UI-1: Flujo y estado del diálogo Nuevo repositorio.** Carril M. Plan: [v0.10.1](docs/plan/2026-12-17-v0.10.1-implementacion.md). Depende de: NR-UI-0. Archivos: `src/components/AppShell/AppShell.tsx`, `src/components/ProjectLibrary/ProjectLibrary.tsx`, `src/components/NewRepository/NewRepositoryDialog.tsx`, `src/state/repoSetup.ts`, `src/i18n/locales/en/repoSetup.json`, `src/i18n/locales/es/repoSetup.json`, `src/components/NewRepository/NewRepositoryDialog.test.tsx`, `src/components/NewRepository/NewRepositoryFlow.test.tsx`, `src/components/ProjectLibrary/ProjectLibrary.test.tsx`. Aceptación: (1) botón en Home y fuera de `ProjectLibrary`; (2) sin `git init` al abrir/cancelar; (3) modo solo local sin red; (4) modo GitHub con «Otra organización…» condicional y recuperación sin doble init ni doble POST (casos C1–C8, C10); Pruebas: `npm test`. → `fix(ui): defer git init and clarify modes in new repository flow [NR-UI-1]`
 - [x] **NR-UI-2: Estilos, jerarquía visual, teclado y capturas.** Carril M. Plan: [v0.10.1](docs/plan/2026-12-17-v0.10.1-implementacion.md). Depende de: NR-UI-1. Archivos: `src/components/NewRepository/NewRepositoryDialog.css`, `src/components/NewRepository/NewRepositoryDialog.tsx`, `src/components/NewRepository/NewRepositoryFlow.test.tsx`. Aceptación: (1) CSS lógico propio legible en ambos temas a 940×600; (2) recorrido completo con teclado y foco visible; (3) capturas comparativas frente a v0.10.0 en EN/ES × claro/oscuro (casos C9–C12); Pruebas: `npm test && npm run lint`. → `style(ui): polish new repository dialog layout and keyboard flow [NR-UI-2]`
-- [ ] **NR-UI-3: Verificación y cierre documental de v0.10.1.** Carril S. Plan: [v0.10.1](docs/plan/2026-12-17-v0.10.1-implementacion.md). Depende de: NR-UI-2. Archivos: `docs/verification/v0.10.1.md`, `CHANGELOG.md`, `TASKS.md`, `ROADMAP.md`. Aceptación: (1) suites locales en verde, evidencia visual comparativa y `doc-check` sin errores (casos C1–C12); Pruebas: `npx vitest run src/docs`. → `docs(verification): add v0.10.1 verification [NR-UI-3]`
+- [x] **NR-UI-3: Verificación y cierre documental de v0.10.1.** Carril S. Plan: [v0.10.1](docs/plan/2026-12-17-v0.10.1-implementacion.md). Depende de: NR-UI-2. Archivos: `docs/verification/v0.10.1.md`, `CHANGELOG.md`, `TASKS.md`, `ROADMAP.md`. Aceptación: (1) suites locales en verde, evidencia visual comparativa y `doc-check` sin errores (casos C1–C12); Pruebas: `npx vitest run src/docs`. → `docs(verification): add v0.10.1 verification [NR-UI-3]`
 
 ### v0.11: Escrituras locales seguras
 

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **`NewRepositoryDialog`** — move the New repository action into the Home screen actions, defer local `git init` until confirmation, offer explicit local-only and GitHub modes, fold manual organization input into the Owner selector, and add dedicated logical CSS layout and keyboard navigation.
+
 ## [0.10.0] — 2026-12-15
 
 ### Added
