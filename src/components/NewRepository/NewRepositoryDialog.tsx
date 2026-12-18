@@ -3,6 +3,7 @@ import { Trans, useTranslation } from "react-i18next";
 
 import { ErrorMessage } from "../ErrorMessage";
 import { useOpenFolder } from "../AppShell/useOpenFolder";
+import { openExternalUrl } from "../../lib/ipc";
 import {
   CreateRepositoryFailure,
   DEFAULT_PRIVATE,
@@ -272,8 +273,21 @@ export function NewRepositoryDialog({
                 {t("create.ownersLoading")}
               </p>
             ) : owners.error !== null ? (
-              <div role="alert">
+              <div role="alert" className="new-repo-dialog__field">
                 <ErrorMessage error={owners.error} />
+                <div>
+                  <button
+                    type="button"
+                    className="button"
+                    onClick={() => {
+                      void openExternalUrl(
+                        "https://github.com/settings/tokens/new?description=GitCanvas&scopes=repo",
+                      );
+                    }}
+                  >
+                    {t("create.createToken")}
+                  </button>
+                </div>
               </div>
             ) : (
               <div className="new-repo-dialog__field">

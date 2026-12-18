@@ -9,7 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **`NewRepositoryDialog`** — move the New repository action into the Home screen actions, defer local `git init` until confirmation, offer explicit local-only and GitHub modes, fold manual organization input into the Owner selector, and add dedicated logical CSS layout and keyboard navigation.
+- **`NewRepositoryDialog`** — move the New repository action into the Home screen actions, defer local `git init` until confirmation, offer explicit local-only and GitHub modes, fold manual organization input into the Owner selector, offer a direct GitHub token link on auth errors, and add dedicated logical CSS layout and keyboard navigation.
+- **`AccountsControl`** — display a clean connected state with Change/Forget actions, add direct token-creation links for GitHub and GitLab, show real error diagnostics, and invalidate provider caches on credential updates.
+- **`GitHubPicker`** — avoid the token-form flash while checking credentials, add instant search, owner/visibility filters and refresh controls, and offer a guided GitHub token link.
+- **`RemoteControls`** — present remote connection inside a dedicated dialog that lets signed-in users pick a GitHub repository directly in addition to manual HTTPS/SSH URLs.
 
 ## [0.10.0] — 2026-12-15
 

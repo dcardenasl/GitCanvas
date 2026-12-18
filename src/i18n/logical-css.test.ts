@@ -18,6 +18,7 @@ const LOGICAL_ONLY = [
   "components/FileHistoryView/FileHistoryView.css",
   "components/GitHubPicker/GitHubPicker.css",
   "components/NewRepository/NewRepositoryDialog.css",
+  "components/Toolbar/RemoteControls.css",
 ];
 
 const PHYSICAL =
