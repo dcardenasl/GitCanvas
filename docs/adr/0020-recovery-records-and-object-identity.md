@@ -1,0 +1,62 @@
+# ADR 0020: Recovery records and object identity for local writes
+
+## Status
+
+Proposed — 2026-12-16. Becomes Accepted when David approves the
+[v0.11 implementation plan](../plan/2026-12-16-v0.11-implementacion.md) (decisions EL-D3,
+EL-D6, EL-D14).
+
+## Context
+
+v0.11 adds the first writes that remove or move things a user cannot easily get back: dropping
+a stash and deleting a local branch. The app already serializes writes that share a Git
+common directory (`write_lock`), but two gaps remain:
+
+- A dropped stash or deleted branch leaves its commit unreachable. Git keeps the object until
+  garbage collection, but nothing in the app remembers which object it was, so an undo that
+  works only inside one session is lost exactly when a user notices the mistake.
+- The panel shows a list that may be stale. A terminal can change the stash or a branch tip
+  while the app is open. Positions such as `stash@{2}` are not stable identities, so acting on
+  a position can hit the wrong object.
+
+## Decision
+
+**Identity by object, never by position.** Every stash or branch write carries the commit SHA
+the user was shown. Inside the write lock the operation re-reads the object at that position
+or name and compares. A mismatch is rejected as `Changed` with nothing written. The v0.7 stash
+fingerprint is checked in the same critical section.
+
+**Local recovery record.** Dropping a stash or deleting a branch appends an entry to a record
+kept per repository: kind, SHA, stash message or branch name, and date. The record keeps the
+latest 20 entries. It lives in the app data directory, keyed by the Git common directory so
+worktrees of one repository share it, and carries a schema version. Writes are atomic
+(temporary file and rename). It holds no credentials and no file contents.
+
+**Honest undo.** Undo is offered only while the object still exists. If Git has collected it,
+the entry is marked not recoverable and the interface does not offer an action that would fail.
+An unreadable record is ignored, reported, and never blocks the operation it accompanies.
+
+**External operations.** A `index.lock` held by another process is reported as another Git
+operation in progress and is never removed.
+
+## Alternatives considered
+
+- **Undo only in memory:** rejected; it is lost on restart, which is when mistakes surface.
+- **Rely on the reflog alone:** rejected for stash (the entry is removed from the stash reflog
+  on drop) and for branches (a deleted branch's reflog is deleted with it).
+- **Act on positions after a refresh:** rejected; the list can change between the refresh and
+  the write.
+- **Delete a stale `index.lock`:** rejected; it may belong to a live process.
+
+## Consequences
+
+Undo survives a restart for as long as Git keeps the object, which is typically weeks. The app
+gains one small local file per repository with bounded size. A write can be refused because of
+a change the user did not notice; the message says so and asks for a reload. Repositories
+cloned elsewhere do not share the record.
+
+## References
+
+- [ADR 0009](0009-read-only-stash.md) (stash fingerprint and observation).
+- [Git stash](https://git-scm.com/docs/git-stash) and
+  [gitrepository-layout](https://git-scm.com/docs/gitrepository-layout).

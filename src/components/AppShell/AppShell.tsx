@@ -2,7 +2,7 @@ import { StashDetailPanel } from "../StashView/StashDetailPanel";
 import { useStashRuntime } from "../../state/stashes";
 import { focusStashControl } from "../StashView/metadata";
 import { useQueryClient } from "@tanstack/react-query";
-import { lazy, Suspense, useEffect, useMemo } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useShallow } from "zustand/react/shallow";
 
@@ -15,6 +15,7 @@ import { ErrorMessage } from "../ErrorMessage";
 import { FileHistoryDiff, FileHistorySidebar } from "../FileHistoryView";
 import { LazyFileDiffView } from "../FileDiffView/lazy";
 import { ProjectLibrary } from "../ProjectLibrary/ProjectLibrary";
+import { openProjectAt } from "../../state/openProject";
 import { PreferencesMenu } from "../PreferencesMenu";
 import { Resizer } from "../Resizer";
 import { Actions } from "../Toolbar";
@@ -64,10 +65,21 @@ const GitHubPicker = lazy(async () => {
   const module = await import("../GitHubPicker/GitHubPicker");
   return { default: module.GitHubPicker };
 });
+const NewRepositoryDialog = lazy(async () => {
+  const module = await import("../NewRepository");
+  return { default: module.NewRepositoryDialog };
+});
 
 /** The application window: toolbar, navigation and history. */
 export function AppShell() {
-  const { t } = useTranslation(["shell", "common", "stash", "releases"]);
+  const { t } = useTranslation([
+    "shell",
+    "common",
+    "stash",
+    "releases",
+    "repoSetup",
+  ]);
+  const [newRepoOpen, setNewRepoOpen] = useState(false);
   const repository = useActiveRepository();
   const verified = useWorkspace(
     (state) =>
@@ -250,6 +262,9 @@ export function AppShell() {
       <div className="app-shell__chrome">
         <TabBar
           folder={folder}
+          onNewRepository={() => {
+            setNewRepoOpen(true);
+          }}
           repositoryRoots={repositoryRoots}
           repositoryId={activeWorktrees.data?.repository_id ?? null}
         />
@@ -387,7 +402,16 @@ export function AppShell() {
           <BrandLogo className="app-shell__empty-logo" variant="stacked" />
           <p className="app-shell__empty-hint">{t("empty.hint")}</p>
           <div className="app-shell__empty-actions">
-            <RepositoryPicker folder={folder} />
+            <RepositoryPicker folder={folder} showError={false} />
+            <button
+              type="button"
+              className="button"
+              onClick={() => {
+                setNewRepoOpen(true);
+              }}
+            >
+              {t("repoSetup:library.newRepository")}
+            </button>
             <button
               type="button"
               className="button"
@@ -398,6 +422,14 @@ export function AppShell() {
               {t("empty.clone")}
             </button>
           </div>
+          {folder.error !== null && (
+            <div
+              className="state state--error app-shell__empty-error"
+              role="alert"
+            >
+              <ErrorMessage error={folder.error.cause} />
+            </div>
+          )}
           <ProjectLibrary />
         </div>
       ) : verification.error !== null ? (
@@ -563,6 +595,19 @@ export function AppShell() {
             />
           )}
         </div>
+      )}
+      {newRepoOpen && (
+        <Suspense fallback={null}>
+          <NewRepositoryDialog
+            onClose={() => {
+              setNewRepoOpen(false);
+            }}
+            onCompleted={(path) => {
+              setNewRepoOpen(false);
+              void openProjectAt(path);
+            }}
+          />
+        </Suspense>
       )}
     </div>
   );

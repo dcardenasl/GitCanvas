@@ -11,6 +11,7 @@
 
 .button:hover:not(:disabled) {
   border-color: var(--accent);
+  background: var(--surface-hover);
 }
 
 .button:focus-visible {
@@ -27,6 +28,33 @@
   background: var(--accent);
   color: var(--accent-ink);
   font-weight: 600;
+}
+
+.button--primary:hover:not(:disabled) {
+  border-color: transparent;
+  background: var(--accent);
+  filter: brightness(1.06);
+}
+
+.button--accent {
+  border-color: var(--accent);
+  background: var(--surface-selected);
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.button--accent:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.button--danger-subtle {
+  border-color: color-mix(in srgb, var(--danger) 40%, var(--border));
+  color: var(--danger);
+}
+
+.button--danger-subtle:hover:not(:disabled) {
+  border-color: var(--danger);
+  background: var(--danger-surface);
 }
 
 .button--destructive {

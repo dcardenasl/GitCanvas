@@ -15,13 +15,18 @@ import { es } from "../../i18n/locales/es";
 import { renderWithQueryClient } from "../../test/test-utils";
 
 const mocks = vi.hoisted(() => ({
+  initRepository: vi.fn(),
   githubRepositoryOwners: vi.fn(),
   createGithubRepository: vi.fn(),
   connectOrigin: vi.fn(),
   pushFirst: vi.fn(),
 }));
 
-vi.mock("../../bindings", () => ({ commands: mocks }));
+vi.mock("../../bindings", async () => {
+  const actual =
+    await vi.importActual<Record<string, unknown>>("../../bindings");
+  return { ...actual, commands: mocks };
+});
 
 const { NewRepositoryDialog } = await import("./NewRepositoryDialog");
 const { RemoteControls } = await import("../Toolbar/Toolbar");
@@ -37,6 +42,10 @@ beforeEach(() => {
     this.setAttribute("open", "");
   };
   HTMLDialogElement.prototype.close = vi.fn();
+  mocks.initRepository.mockResolvedValue({
+    status: "ok",
+    data: { status: "Initialized" },
+  });
   mocks.githubRepositoryOwners.mockResolvedValue({
     status: "ok",
     data: { account: "ana", organizations: [] },
@@ -57,7 +66,7 @@ function keysOf(tree: unknown, prefix = ""): string[] {
 }
 
 describe("repository setup flow", () => {
-  it("creates, connects and pushes with the simulated IPC and no repeated POST", async () => {
+  it("initializes, creates, connects and pushes with no repeated init or POST", async () => {
     const user = userEvent.setup();
     mocks.createGithubRepository.mockResolvedValue({
       status: "ok",
@@ -71,23 +80,28 @@ describe("repository setup flow", () => {
       status: "ok",
       data: { kind: "Pushed", branch: "main", remote: "origin" },
     });
-    const onConnected = vi.fn();
+    const onCompleted = vi.fn();
     renderWithQueryClient(
       <NewRepositoryDialog
-        path={PATH}
+        initialPath={PATH}
         onClose={vi.fn()}
-        onConnected={onConnected}
+        onCompleted={onCompleted}
       />,
     );
 
     await user.click(
-      await screen.findByRole("button", { name: "Create repository" }),
+      screen.getByRole("radio", { name: /Local \+ publish to GitHub/ }),
+    );
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Create and connect on GitHub",
+      }),
     );
     await user.click(
       await screen.findByRole("button", { name: "Connect this repository" }),
     );
     await waitFor(() => {
-      expect(onConnected).toHaveBeenCalledWith(PATH);
+      expect(onCompleted).toHaveBeenCalledWith(PATH);
     });
     cleanup();
 
@@ -105,6 +119,7 @@ describe("repository setup flow", () => {
     expect((await screen.findByRole("status")).textContent).toContain(
       "main pushed to origin",
     );
+    expect(mocks.initRepository).toHaveBeenCalledTimes(1);
     expect(mocks.createGithubRepository).toHaveBeenCalledTimes(1);
     expect(mocks.connectOrigin).toHaveBeenCalledTimes(1);
     expect(mocks.pushFirst).toHaveBeenCalledTimes(1);
@@ -113,13 +128,9 @@ describe("repository setup flow", () => {
 });
 
 describe("dialog accessibility", () => {
-  it("has a dialog role, an accessible name and the name field focused", async () => {
+  it("has a dialog role, an accessible name and focuses the folder action", async () => {
     renderWithQueryClient(
-      <NewRepositoryDialog
-        path={PATH}
-        onClose={vi.fn()}
-        onConnected={vi.fn()}
-      />,
+      <NewRepositoryDialog onClose={vi.fn()} onCompleted={vi.fn()} />,
     );
 
     const dialog = await screen.findByRole("dialog", {
@@ -127,17 +138,17 @@ describe("dialog accessibility", () => {
     });
     expect(dialog).toBeTruthy();
     expect(document.activeElement).toBe(
-      screen.getByLabelText("Repository name"),
+      screen.getByRole("button", { name: "Choose folder…" }),
     );
   });
 
-  it("closes on Escape without creating anything", async () => {
+  it("closes on Escape without initializing or creating anything", async () => {
     const onClose = vi.fn();
     renderWithQueryClient(
       <NewRepositoryDialog
-        path={PATH}
+        initialPath={PATH}
         onClose={onClose}
-        onConnected={vi.fn()}
+        onCompleted={vi.fn()}
       />,
     );
     const dialog = await screen.findByRole("dialog", {
@@ -149,8 +160,44 @@ describe("dialog accessibility", () => {
     });
 
     expect(onClose).toHaveBeenCalledTimes(1);
+    expect(mocks.initRepository).not.toHaveBeenCalled();
     expect(mocks.createGithubRepository).not.toHaveBeenCalled();
     expect(mocks.connectOrigin).not.toHaveBeenCalled();
+  });
+
+  it("supports keyboard navigation from folder button to GitHub controls", async () => {
+    const user = userEvent.setup();
+    renderWithQueryClient(
+      <NewRepositoryDialog
+        initialPath={PATH}
+        onClose={vi.fn()}
+        onCompleted={vi.fn()}
+      />,
+    );
+
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Change folder…" }),
+    );
+    await user.tab();
+    expect(document.activeElement).toBe(
+      screen.getByRole("radio", { name: /Local repository only/ }),
+    );
+    await user.keyboard("{ArrowDown}");
+    expect(
+      screen.getByRole("radio", { name: /Local \+ publish to GitHub/ }),
+    ).toHaveProperty("checked", true);
+
+    expect(await screen.findByLabelText("Owner")).toBeTruthy();
+    await user.tab();
+    expect(document.activeElement).toBe(screen.getByLabelText("Owner"));
+    await user.tab();
+    expect(document.activeElement).toBe(
+      screen.getByLabelText("Repository name"),
+    );
+    await user.tab();
+    expect(document.activeElement).toBe(
+      screen.getByLabelText("Private repository"),
+    );
   });
 });
 
@@ -163,9 +210,9 @@ describe("repoSetup catalogs", () => {
     await changeLanguage("es");
     renderWithQueryClient(
       <NewRepositoryDialog
-        path={PATH}
+        initialPath={PATH}
         onClose={vi.fn()}
-        onConnected={vi.fn()}
+        onCompleted={vi.fn()}
       />,
     );
 
@@ -173,6 +220,6 @@ describe("repoSetup catalogs", () => {
       await screen.findByRole("dialog", { name: es.repoSetup.create.title }),
     ).toBeTruthy();
     expect(screen.queryByText("New repository")).toBeNull();
-    expect(screen.queryByText("Create repository")).toBeNull();
+    expect(screen.queryByText("Create local repository")).toBeNull();
   });
 });

@@ -10,13 +10,20 @@ const mocks = vi.hoisted(() => ({
   connectOrigin: vi.fn(),
   pushFirst: vi.fn(),
 }));
+const ipcMocks = vi.hoisted(() => ({
+  hasGithubToken: vi.fn(),
+  listGithubRepositories: vi.fn(),
+}));
 
 vi.mock("../bindings", () => ({ commands: mocks }));
+vi.mock("../lib/ipc", () => ipcMocks);
 
 const {
+  OTHER_ORGANIZATION_VALUE,
   chooseOwner,
   isValidRepositoryName,
   pushOffer,
+  resolveSelectedOwner,
   suggestRepositoryName,
   summaryTarget,
 } = await import("./repoSetup");
@@ -30,6 +37,11 @@ beforeEach(() => {
     this.setAttribute("open", "");
   };
   HTMLDialogElement.prototype.close = vi.fn();
+  ipcMocks.hasGithubToken.mockResolvedValue(false);
+  ipcMocks.listGithubRepositories.mockResolvedValue({
+    repositories: [],
+    truncated: false,
+  });
   void changeLanguage("en");
 });
 afterEach(async () => {
@@ -58,6 +70,19 @@ describe("repository setup rules", () => {
       login: "other",
     });
     expect(summaryTarget({ kind: "Account" }, "ana", "x")).toBe("ana/x");
+  });
+
+  it("resolves the unified owner select including the manual organization option", () => {
+    expect(resolveSelectedOwner("", "ignored")).toEqual({ kind: "Account" });
+    expect(resolveSelectedOwner("cittvm", "ignored")).toEqual({
+      kind: "Organization",
+      login: "cittvm",
+    });
+    expect(resolveSelectedOwner(OTHER_ORGANIZATION_VALUE, "  ")).toBeNull();
+    expect(resolveSelectedOwner(OTHER_ORGANIZATION_VALUE, " acme ")).toEqual({
+      kind: "Organization",
+      login: "acme",
+    });
   });
 
   it("offers the push only with an origin and a commit", () => {
@@ -137,11 +162,55 @@ describe("RemoteControls", () => {
 
     expect(screen.queryByRole("button", { name: "First push" })).toBeNull();
     await user.click(screen.getByRole("button", { name: "Connect remote" }));
-    await user.type(screen.getByLabelText(/Remote address/), ORIGIN);
+    await user.type(await screen.findByLabelText(/Remote address/), ORIGIN);
     await user.click(screen.getByRole("button", { name: "Connect" }));
 
     await waitFor(() => {
       expect(mocks.connectOrigin).toHaveBeenCalledWith("/r", ORIGIN);
+    });
+    await waitFor(() => {
+      expect(onChanged).toHaveBeenCalled();
+    });
+  });
+
+  it("lets the user pick a GitHub repository when signed in", async () => {
+    const user = userEvent.setup();
+    ipcMocks.hasGithubToken.mockResolvedValue(true);
+    ipcMocks.listGithubRepositories.mockResolvedValue({
+      repositories: [
+        {
+          full_name: "ana/demo",
+          private: true,
+          default_branch: "main",
+          description: null,
+        },
+      ],
+      truncated: false,
+    });
+    mocks.connectOrigin.mockResolvedValue({
+      status: "ok",
+      data: { status: "Connected", url: "https://github.com/ana/demo.git" },
+    });
+    const onChanged = vi.fn();
+    renderWithQueryClient(
+      <RemoteControls
+        path="/r"
+        originUrl={null}
+        hasCommits
+        branch="main"
+        onChanged={onChanged}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Connect remote" }));
+    expect(await screen.findByText("ana/demo")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Connect" }));
+
+    await waitFor(() => {
+      expect(mocks.connectOrigin).toHaveBeenCalledWith(
+        "/r",
+        "https://github.com/ana/demo.git",
+      );
     });
     await waitFor(() => {
       expect(onChanged).toHaveBeenCalled();

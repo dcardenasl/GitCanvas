@@ -52,6 +52,7 @@
     "label": "Proyectos abiertos",
     "menu": {
       "cloneGitHub": "Clonar de GitHub…",
+      "newRepository": "Nuevo repositorio…",
       "openFolder": "Abrir carpeta…",
       "reopen": "Reabrir pestaña cerrada"
     },
@@ -119,9 +120,13 @@
     "github": "GitHub",
     "gitlab": "GitLab",
     "tokenLabel": "Token de acceso personal de {{provider}}",
+    "createToken": "Crear token en {{provider}} ↗",
+    "change": "Cambiar",
+    "cancel": "Cancelar",
     "save": "Guardar token",
     "saving": "Guardando…",
     "forget": "Olvidar",
+    "confirmForget": "Confirmar",
     "error": "No se pudo actualizar esta credencial.",
     "status": {
       "loading": "Comprobando credencial guardada…",
