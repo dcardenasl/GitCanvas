@@ -1,20 +1,36 @@
 {
   "back": "Volver",
   "connect": {
-    "hint": "Pega un token de acceso personal con permiso <code>repo</code>. Se guarda en el llavero del sistema y nunca sale del backend.",
+    "checking": "Comprobando conexión con GitHub…",
+    "createToken": "Crear token en GitHub ↗",
+    "hint": "Genera o pega un token de acceso personal con permiso <code>repo</code>. Se guarda en el llavero del sistema y nunca sale del backend.",
     "submit": "Conectar",
     "title": "Conectar con GitHub",
     "tokenLabel": "Token de acceso personal",
     "verifying": "Verificando…"
   },
   "list": {
+    "allOwners": "Todos los propietarios",
+    "allVisibility": "Todos",
+    "clearFilters": "Limpiar filtros",
     "clone": "Clonar",
     "cloning": "Clonando…",
+    "count": "{{shown, number}} de {{total, number}}",
     "disconnect": "Desconectar",
+    "empty": "No se encontraron repositorios en esta cuenta.",
+    "emptyFilter": "Ningún repositorio coincide con los filtros actuales.",
     "loading": "Cargando repositorios…",
+    "ownerFilter": "Filtrar por propietario",
     "private": "privado",
+    "privateOnly": "Privados",
+    "public": "público",
+    "publicOnly": "Públicos",
+    "refresh": "Actualizar",
+    "searchLabel": "Buscar repositorios",
+    "searchPlaceholder": "Filtrar por nombre o descripción…",
     "title": "Repositorios de GitHub",
-    "truncated": "Se muestran los primeros {{limit, number}} repositorios. Refina la selección en GitHub si el que buscas no aparece."
+    "truncated": "Se muestran los primeros {{limit, number}} repositorios. Refina la selección en GitHub si el que buscas no aparece.",
+    "visibilityFilter": "Filtrar por visibilidad"
   },
   "progress": {
     "preparing": "Preparando… {{megabytes, number(style: unit; unit: megabyte; unitDisplay: short; minimumFractionDigits: 1; maximumFractionDigits: 1)}}",

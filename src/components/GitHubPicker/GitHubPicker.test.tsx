@@ -14,6 +14,7 @@ const mockIpc = createIpcMocks([
   "openRepository",
   "forgetGithubToken",
   "onCloneProgress",
+  "openExternalUrl",
 ] as const);
 const {
   hasGithubToken,
@@ -23,6 +24,7 @@ const {
   openRepository,
   forgetGithubToken,
   onCloneProgress,
+  openExternalUrl,
 } = mockIpc;
 
 vi.mock("../../lib/ipc", () => mockIpc);
@@ -311,5 +313,82 @@ describe("GitHubPicker", () => {
         screen.getByRole("button", { name: "Clonar" }).hasAttribute("disabled"),
       ).toBe(false);
     });
+  });
+
+  it("shows checking status before token form and opens guided token link", async () => {
+    let resolveToken: ((value: boolean) => void) | undefined;
+    hasGithubToken.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveToken = resolve;
+        }),
+    );
+    openExternalUrl.mockResolvedValue(null);
+    renderPicker();
+
+    expect(screen.getByRole("status").textContent).toContain(
+      "Comprobando conexión con GitHub",
+    );
+    expect(screen.queryByLabelText("Token de acceso personal")).toBeNull();
+
+    await act(async () => {
+      resolveToken?.(false);
+      await Promise.resolve();
+    });
+
+    await userEvent.click(
+      await screen.findByRole("button", { name: "Crear token en GitHub ↗" }),
+    );
+    expect(openExternalUrl).toHaveBeenCalledWith(
+      "https://github.com/settings/tokens/new?description=GitCanvas&scopes=repo",
+    );
+  });
+
+  it("filters repositories by search, owner and visibility, and refreshes", async () => {
+    const PUBLIC_ORG_REPO: GitHubRepository = {
+      full_name: "cittvm/portal",
+      private: false,
+      default_branch: "main",
+      description: "Public portal",
+    };
+    hasGithubToken.mockResolvedValue(true);
+    listGithubRepositories.mockResolvedValue(
+      repositoryList([REPO, PUBLIC_ORG_REPO]),
+    );
+    renderPicker();
+
+    expect(await screen.findByText("dcardenasl/gitcanvas")).toBeTruthy();
+    expect(screen.getByText("cittvm/portal")).toBeTruthy();
+
+    await userEvent.type(
+      screen.getByLabelText("Buscar repositorios"),
+      "portal",
+    );
+    expect(screen.queryByText("dcardenasl/gitcanvas")).toBeNull();
+    expect(screen.getByText("cittvm/portal")).toBeTruthy();
+
+    await userEvent.selectOptions(
+      screen.getByLabelText("Filtrar por visibilidad"),
+      "private",
+    );
+    expect(
+      screen.getByText("Ningún repositorio coincide con los filtros actuales."),
+    ).toBeTruthy();
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Limpiar filtros" }),
+    );
+    expect(screen.getByText("dcardenasl/gitcanvas")).toBeTruthy();
+    expect(screen.getByText("cittvm/portal")).toBeTruthy();
+
+    await userEvent.selectOptions(
+      screen.getByLabelText("Filtrar por propietario"),
+      "cittvm",
+    );
+    expect(screen.queryByText("dcardenasl/gitcanvas")).toBeNull();
+    expect(screen.getByText("cittvm/portal")).toBeTruthy();
+
+    await userEvent.click(screen.getByRole("button", { name: "Actualizar" }));
+    expect(listGithubRepositories).toHaveBeenCalledTimes(2);
   });
 });

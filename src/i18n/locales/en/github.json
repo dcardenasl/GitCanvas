@@ -1,20 +1,36 @@
 {
   "back": "Back",
   "connect": {
-    "hint": "Paste a personal access token with the <code>repo</code> scope. It is stored in the system keychain and never leaves the backend.",
+    "checking": "Checking GitHub connection…",
+    "createToken": "Create GitHub token ↗",
+    "hint": "Generate or paste a personal access token with the <code>repo</code> scope. It is stored in the system keychain and never leaves the backend.",
     "submit": "Connect",
     "title": "Connect to GitHub",
     "tokenLabel": "Personal access token",
     "verifying": "Verifying…"
   },
   "list": {
+    "allOwners": "All owners",
+    "allVisibility": "All",
+    "clearFilters": "Clear filters",
     "clone": "Clone",
     "cloning": "Cloning…",
+    "count": "{{shown, number}} of {{total, number}}",
     "disconnect": "Disconnect",
+    "empty": "No repositories found in this account.",
+    "emptyFilter": "No repositories match the current filters.",
     "loading": "Loading repositories…",
+    "ownerFilter": "Filter by owner",
     "private": "private",
+    "privateOnly": "Private",
+    "public": "public",
+    "publicOnly": "Public",
+    "refresh": "Refresh",
+    "searchLabel": "Search repositories",
+    "searchPlaceholder": "Filter by name or description…",
     "title": "GitHub repositories",
-    "truncated": "The first {{limit, number}} repositories are shown. Refine the selection on GitHub if the one you are looking for does not appear."
+    "truncated": "The first {{limit, number}} repositories are shown. Refine the selection on GitHub if the one you are looking for does not appear.",
+    "visibilityFilter": "Filter by visibility"
   },
   "progress": {
     "preparing": "Preparing… {{megabytes, number(style: unit; unit: megabyte; unitDisplay: short; minimumFractionDigits: 1; maximumFractionDigits: 1)}}",
