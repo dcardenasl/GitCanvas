@@ -7,20 +7,11 @@ import { compareNames } from "../../lib/changedFiles";
 import { labelTabs } from "../TabBar/tabLabels";
 import { FavoriteToggle } from "../FavoriteToggle/FavoriteToggle";
 import { ErrorMessage } from "../ErrorMessage";
-import { NewRepositoryDialog } from "../NewRepository";
-import { useOpenFolder } from "../AppShell/useOpenFolder";
-import { initRepository } from "../../state/repoSetup";
 import "./ProjectLibrary.css";
 
 /** Favorites and recents are independent of tabs and open through authorization. */
 export function ProjectLibrary() {
   const { t } = useTranslation("shell");
-  const { t: tSetup } = useTranslation("repoSetup");
-  const [creating, setCreating] = useState<string | null>(null);
-  const folder = useOpenFolder(async (path) => {
-    await initRepository(path);
-    setCreating(path);
-  });
   const favorites = useWorkspace((state) => state.favorites);
   const recents = useWorkspace((state) => state.recents);
   const removeRecent = useWorkspace((state) => state.removeRecent);
@@ -67,36 +58,6 @@ export function ProjectLibrary() {
   ];
   return (
     <div className="project-library">
-      <div>
-        <button
-          type="button"
-          className="button"
-          disabled={folder.phase !== "idle"}
-          onClick={folder.choose}
-        >
-          {folder.phase === "idle"
-            ? tSetup("library.newRepository")
-            : tSetup("library.choosing")}
-        </button>
-        {folder.error !== null && (
-          <div role="alert">
-            <ErrorMessage error={folder.error.cause} />
-          </div>
-        )}
-      </div>
-      {creating !== null && (
-        <NewRepositoryDialog
-          path={creating}
-          onClose={() => {
-            // The folder stays a repository; it can be opened or published later.
-            setCreating(null);
-          }}
-          onConnected={(path) => {
-            setCreating(null);
-            void openProjectAt(path);
-          }}
-        />
-      )}
       {groups.map(({ kind, paths }) => {
         const labels = labelTabs(
           paths.map((path) => ({ path, name: projectName(path) })),

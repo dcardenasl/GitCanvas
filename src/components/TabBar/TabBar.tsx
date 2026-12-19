@@ -102,10 +102,12 @@ function statusOf(tab: Tab): "writing" | "unreachable" | null {
  */
 export function TabBar({
   folder,
+  onNewRepository,
   repositoryRoots = new Set<string>(),
   repositoryId = null,
 }: {
   readonly folder: OpenFolder;
+  readonly onNewRepository?: () => void;
   readonly repositoryRoots?: ReadonlySet<string>;
   readonly repositoryId?: string | null;
 }) {
@@ -253,6 +255,14 @@ export function TabBar({
       onSelect: folder.choose,
       shortcut: shortcutLabel("O"),
     },
+    ...(onNewRepository === undefined
+      ? []
+      : [
+          {
+            label: t("tabs.menu.newRepository"),
+            onSelect: onNewRepository,
+          },
+        ]),
     {
       label: t("tabs.menu.cloneGitHub"),
       onSelect: () => {

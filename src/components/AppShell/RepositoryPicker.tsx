@@ -4,7 +4,13 @@ import { ErrorMessage } from "../ErrorMessage";
 import type { OpenFolder } from "./useOpenFolder";
 
 /** Opens a local repository through the native folder picker. */
-export function RepositoryPicker({ folder }: { readonly folder: OpenFolder }) {
+export function RepositoryPicker({
+  folder,
+  showError = true,
+}: {
+  readonly folder: OpenFolder;
+  readonly showError?: boolean;
+}) {
   const { t } = useTranslation("shell");
   const { phase, error, choose } = folder;
 
@@ -29,7 +35,7 @@ export function RepositoryPicker({ folder }: { readonly folder: OpenFolder }) {
         )}
         {label}
       </button>
-      {error !== null && (
+      {showError && error !== null && (
         <div
           className="state state--error repository-picker__error"
           role="alert"

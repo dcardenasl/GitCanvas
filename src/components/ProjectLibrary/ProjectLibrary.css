@@ -1,8 +1,9 @@
 .project-library {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
   gap: var(--space-9);
-  padding: var(--space-7);
+  padding: 0;
   min-inline-size: 0;
   max-inline-size: 40rem;
   inline-size: 100%;
@@ -27,6 +28,7 @@
   padding: 0;
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
+  background: var(--surface-toolbar);
   overflow: hidden;
 }
 

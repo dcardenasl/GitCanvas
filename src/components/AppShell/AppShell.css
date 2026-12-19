@@ -96,6 +96,7 @@
 }
 
 .app-shell__empty {
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
@@ -104,12 +105,16 @@
   min-block-size: 0;
   overflow: auto;
   padding-block: var(--space-10) var(--space-7);
+  padding-inline: var(--space-7);
 }
 
 .app-shell__empty > .project-library {
   flex: 0 0 auto;
+  align-self: center;
+  inline-size: min(40rem, 100%);
+  max-inline-size: 40rem;
   overflow: visible;
-  margin-block-start: var(--space-9);
+  margin-block-start: var(--space-8);
 }
 
 .app-shell__empty-logo {
@@ -126,6 +131,13 @@
   align-items: flex-start;
   justify-content: center;
   margin-block-start: var(--space-3);
+}
+
+.app-shell__empty-error {
+  margin: 0;
+  max-inline-size: 40rem;
+  font-size: var(--font-size-body);
+  text-align: center;
 }
 
 .app-shell__empty-hint {

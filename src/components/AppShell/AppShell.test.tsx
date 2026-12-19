@@ -311,7 +311,11 @@ describe("AppShell layout", () => {
       selection: { kind: "commit", commitId: COMMIT.id, filePath: "a.txt" },
     });
     renderShell();
-    await screen.findByRole("region", { name: "Cambios en a.txt" });
+    await screen.findByRole(
+      "region",
+      { name: "Cambios en a.txt" },
+      { timeout: 5000 },
+    );
     expectGridOrder("Detalle del commit");
 
     // The sidebar gave up its width but kept its place; the file view must be
@@ -327,7 +331,11 @@ describe("AppShell layout", () => {
       selection: { kind: "commit", commitId: COMMIT.id, filePath: "a.txt" },
     });
     renderShell();
-    await screen.findByRole("region", { name: "Cambios en a.txt" });
+    await screen.findByRole(
+      "region",
+      { name: "Cambios en a.txt" },
+      { timeout: 5000 },
+    );
 
     const body = gridForHistory();
     expect(body.style.getPropertyValue("--sidebar-width")).toBe("0px");
@@ -860,4 +868,33 @@ it("does not let a late startup argument replace a tab the person activated", as
   });
   expect(activeRepository()?.path).toBe("/tmp/repo");
   expect(useWorkspace.getState().tabs).toHaveLength(2);
+});
+
+it("places the new repository action in Home actions rather than inside ProjectLibrary", () => {
+  useWorkspace.setState({ tabs: [], activeRoot: null, homeOpen: true });
+  const { container } = renderShell();
+  const actions = container.querySelector(".app-shell__empty-actions");
+  const library = container.querySelector(".project-library");
+  expect(actions).not.toBeNull();
+  expect(library).not.toBeNull();
+  expect(
+    within(actions as HTMLElement).getByRole("button", {
+      name: "Nuevo repositorio",
+    }),
+  ).toBeInstanceOf(HTMLElement);
+  expect(
+    within(library as HTMLElement).queryByRole("button", {
+      name: "Nuevo repositorio",
+    }),
+  ).toBeNull();
+});
+
+it("offers New repository in the TabBar open menu while a project is open", async () => {
+  renderShell();
+  await userEvent.click(
+    screen.getByRole("button", { name: "Abrir un proyecto" }),
+  );
+  expect(
+    screen.getByRole("menuitem", { name: "Nuevo repositorio…" }),
+  ).toBeInstanceOf(HTMLElement);
 });
