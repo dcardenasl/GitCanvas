@@ -38,7 +38,7 @@
   ],
   "changelog": "CHANGELOG.md",
   "readme_latest": true,
-  "kit_version": "0.3",
+  "kit_version": "0.4",
   "regenerables": [
     "node_modules",
     "target",
