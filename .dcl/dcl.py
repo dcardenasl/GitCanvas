@@ -283,9 +283,19 @@ def doc_check(root: Path, cfg: dict) -> Report:
     # R2: TASKS sin cola de versiones publicadas; IDs unicos
     tasks_text = strip_comments(read(root / d["tasks"]))
     if (root / d["tasks"]).exists():
+        # A corrective patch may continue the published minor while its own
+        # patch release is planned in ROADMAP (for example v0.10.2 after v0.10).
+        # The task heading stays at the minor level for the runner; keep its
+        # queue until that planned patch is released and archived.
+        planned_patches = set()
+        for line in strip_comments(read(rm_path)).splitlines():
+            patch = re.match(r"^\|\s*v(\d+)\.(\d+)\.\d+\s*\|.*?\|\s*Planificada\b", line, re.I)
+            if patch:
+                planned_patches.add((int(patch.group(1)), int(patch.group(2))))
         for lvl, h in headings(tasks_text):
             m = re.match(r"^v(\d+)\.(\d+)\b", h)
-            if m and (int(m.group(1)), int(m.group(2))) in pub_set:
+            if (m and (int(m.group(1)), int(m.group(2))) in pub_set
+                    and (int(m.group(1)), int(m.group(2))) not in planned_patches):
                 rep.err("R2", f"{d['tasks']}: la cola de v{m.group(1)}.{m.group(2)} sigue ahí pero está Publicada (debe ir a {d['archives']})")
         ids: dict[str, int] = {}
         id_re = re.compile(r"^\s*- \[[ xX~]\] \*\*([A-Za-z][A-Za-z0-9._-]*?)(?:: |\s+[\u2014\u2013-]\s+|\*\*)")
