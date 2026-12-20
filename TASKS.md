@@ -15,14 +15,14 @@ crear tags ni publicar como parte de la implementación; los bumps son del flujo
 
 Empezar por **RP-1** del [parche de conexión y primer push](docs/plan/2026-12-20-v0.10.2-implementacion.md). Después se retoma el [plan local de v0.11](docs/plan/2026-12-16-v0.11-implementacion.md) cuando David lo apruebe.
 
-### v0.10.2 — Conexión y primer push en el proyecto abierto
+### Parche v0.10.2 — Conexión y primer push en el proyecto abierto
 
-Objetivo de planificación. El [plan](docs/plan/2026-12-20-v0.10.2-implementacion.md) detalla archivos, pruebas y criterios por tarea.
+Objetivo de planificación. Leer la [guía por tarea](docs/plan/2026-12-20-v0.10.2-implementacion.md#tareas-y-dependencias) y el [ADR 0022 propuesto](docs/adr/0022-remote-setup-and-push-confirmation.md). Una fila por ciclo. Ejecutar los pasos internos en orden.
 
 - [x] **RP-0 — Registrar el diagnóstico y planificar el parche.** Revisión del tag en [v0.10.1](docs/verification/v0.10.1.md). Pasaron las 19 pruebas de documentación. → `docs(plan): plan the remote connection and first push fix [RP-0]`
-- [ ] **RP-1 — Leer el destino y el seguimiento del proyecto autorizado.** Casos 1–3. → `fix(core): expose the active branch and sanitized push destination [RP-1]`
-- [ ] **RP-2 — Validar la rama y el destino al confirmar el primer push.** Depende de RP-1. Casos 4–7. → `fix(core): guard first push against stale branch and remote state [RP-2]`
-- [ ] **RP-3 — Integrar conexión, primer push y envío habitual en AppShell.** Depende de RP-2. Casos 1–9. → `fix(ui): connect remotes and publish untracked branches from the active tab [RP-3]`
+- [ ] **RP-1 — Leer el destino y el seguimiento del proyecto autorizado.** Casos 1–3, 5 y 7. → `fix(core): expose the active branch and sanitized push destination [RP-1]`
+- [ ] **RP-2 — Validar la rama y el destino al confirmar el primer push.** Depende de RP-1. Casos 2 y 4–7. → `fix(core): guard first push against stale branch and remote state [RP-2]`
+- [ ] **RP-3 — Integrar IPC protegido, conexión y ambos envíos en AppShell.** Depende de RP-2. Casos 1–9. → `fix(ui): connect remotes and publish untracked branches from the active tab [RP-3]`
 - [ ] **RP-4 — Probar la aplicación y verificar el efecto en Git.** Depende de RP-3. Casos 1–10. → `test(e2e): verify remote setup and first push from the workspace [RP-4]`
 - [ ] **RP-5 — Documentar la corrección, la evidencia y los límites.** Depende de RP-4. Caso 10. → `docs(verification): record remote setup and first push coverage [RP-5]`
 
