@@ -8,8 +8,8 @@
 | | |
 |---|---|
 | Estrategia aprobada | 2026-10-19, por David |
-| Última revisión | 2026-12-18 (cierre de release del patch v0.10.1) |
-| Próxima entrega | v0.11 — escrituras locales seguras: stash y ramas locales |
+| Última revisión | 2026-12-20 (integración de remotos y primer push) |
+| Próxima entrega | Parche correctivo de v0.10 antes de v0.11 |
 
 Este documento planifica: las funcionalidades futuras no están implementadas por él.
 
@@ -41,6 +41,7 @@ alcance aquí y mantener TASKS.md como fuente de ejecución. Cada entrega debe q
 | v0.8 | Vista de imágenes | Publicada v0.8.0 | Mostrar como imagen los archivos binarios de imagen en todos los visores de archivos (commit, historial por archivo, stash y cambios locales): formatos comunes, SVG sin ejecutar scripts, comparación anterior/guardada, dimensiones y tamaño. Solo lectura, con los presupuestos existentes. Los demás binarios siguen reportándose sin renderizar. |
 | v0.9 | Contribuyentes y releases | Publicada v0.9.0 | Identidades con .mailmap, énfasis y navegación por autor; releases de GitHub en una lista compacta y su detalle central con notas y adjuntos, indicador del release estable más reciente, caché sin conexión, recuperación de acceso y descargas explícitas. Las etiquetas Git locales permanecen en Referencias. PR #24 fusionada el 2026-11-23; tag y GitHub Release v0.9.0 publicados. |
 | v0.10 | Múltiples proveedores, vista previa Markdown y crear/conectar repositorios | Publicada v0.10.0 | Excepción aprobada de tres capacidades (ver registro). (A) Separar Git local de capacidades del proveedor; GitLab.com como primera ampliación para repositorios ya abiertos; una cuenta GitHub y una GitLab con credenciales y cachés aislados; releases, tags y descarga de adjuntos de solo lectura donde el API lo soporte. (B) Vista previa Markdown (`.md`/`.markdown`) en commits, historial por archivo, cambios locales y stash, con resaltado de sintaxis en bloques de código; sin HTML, imágenes ni recursos remotos; solo enlaces HTTPS absolutos con clic. (C) Crear y conectar repositorios: inicializar carpetas locales sin commit; crear remotos solo en GitHub (cuenta u organización, privado por defecto); conectar proyectos sin `origin`; primer push explícito. Fuera: GitLab self-managed, varias cuentas, clonar/crear/conectar en GitLab, Bitbucket y Azure DevOps. Planes en [docs/plan](docs/plan/2026-11-29-v0.10-implementacion.md) y [docs/plan](docs/plan/2026-12-09-v0.11-implementacion.md); ADR 0016, 0017 y 0019. |
+| v0.10.2 | Integrar conexión y primer push en el proyecto abierto | Planificada | Parche objetivo previo a v0.11. [Plan y matriz](docs/plan/2026-12-20-v0.10.2-implementacion.md). |
 | v0.11 | Escrituras locales seguras: stash y ramas locales | Planificada | Primero la base de escrituras que falta (registro de recuperación, identidad por SHA y rechazo ante cambios externos; el bloqueo por directorio Git común ya existe). Después stash completo: guardar todos los cambios, aplicar con simulación previa, aplicar y quitar, descartar con deshacer, y guardar y cambiar de rama. Luego crear, renombrar y eliminar ramas locales con protecciones y deshacer. Todo con libgit2, sin red. Plan en [docs/plan](docs/plan/2026-12-16-v0.11-implementacion.md); ADR 0020 y 0021. Ver [registro de alcance](#registro-de-cambios-de-alcance). |
 | v0.12 | Tags, remotos, fetch y diferencias | Planificada | Crear tags; gestionar remotos (incluido reemplazar `origin`); fetch explícito; diferencias local/upstream. Antes de implementar, el plan de la versión define guardias y recuperación de cada operación. Ver [registro de alcance](#registro-de-cambios-de-alcance). |
 | v0.13 | Preparar archivos y crear commits | Planificada | Preparar/retirar archivos completos, título/descripción, borradores por proyecto, hooks y firma, recuperación de errores y actualización del gráfico. |
@@ -64,7 +65,7 @@ tag `v0.10.0` y [GitHub Release](https://github.com/dcardenasl/GitCanvas/release
 con instaladores para Windows, macOS y Linux. El E2E nativo corrió en CI en las tres
 plataformas.
 
-La siguiente entrega es v0.11, escrituras locales seguras (stash y ramas locales). Evidencia
+El tag v0.10.1 se publicó sobre `c1b00e0` (PR #29). La [revisión posterior](docs/verification/v0.10.1.md) detectó que los controles del proyecto abierto siguen sin acceso desde la aplicación. Sigue el parche correctivo y después v0.11. Evidencia
 anterior: [v0.9](docs/verification/v0.9.md), [plan v0.9](docs/plan/2026-11-16-v0.9-implementacion.md)
 y [ADR 0015](docs/adr/0015-release-inspection-view.md).
 
@@ -171,6 +172,7 @@ independiente del futuro alcance y de la posición del carril.
   capacidades de esta versión: la creación remota depende de capacidades y permisos del
   proveedor, no reintenta ni duplica repositorios tras un fallo local y no ejecuta el primer
   push automáticamente (plan v0.11 y ADR 0019).
+- **Parche v0.10.2 (objetivo):** completar ADR 0019 en la pestaña activa. Verificar desde la aplicación la conexión inicial y el primer push con seguimiento antes de v0.11.
 - **v0.11:** definir guardias y recuperación de cada operación antes de exponerla.
   Respetar worktrees y operaciones concurrentes; borrar ramas o alterar remotos no
   se deduce de un clic de navegación. No incluir merge/rebase por inferencia.
@@ -195,7 +197,8 @@ independiente del futuro alcance y de la posición del carril.
     la preparación de v0.13.
   - Reutiliza la observación del reflog y el fingerprint de v0.7: tras cada escritura
     el listado se actualiza sin invalidar el gráfico.
-- **v0.13:** aplicar el contrato de commits del plan de 2026-10-08: Git del sistema,
+- **v0.12:** reutilizar la lectura de estado y los controles del parche. Separar añadir un `origin` ausente de reemplazarlo explícitamente. Tras cambiar un remoto, refrescar destino y seguimiento e invalidar confirmaciones anteriores.
+- **v0.13:** comprobar que el primer commit habilita el primer push sin ejecutarlo. Después, aplicar el contrato de commits del plan de 2026-10-08: Git del sistema,
   hooks/firma, índice completo, validación HEAD/índice, borradores y conciliación de
   resultados indeterminados. Exclusión de escrituras por directorio Git común antes
   de habilitar operaciones; adelantarla cuando una entrega anterior la requiera.
@@ -269,6 +272,17 @@ Sin versión ni implementación comprometida:
 - Preparación por líneas y amend: posteriores al flujo de commits por archivos.
 
 ## Registro de cambios de alcance
+
+### 2026-12-20 — Corrección de conexión y primer push antes de v0.11
+
+David decidió adelantar un parche de la serie v0.10 para quien abre un proyecto sin
+`origin` o sin seguimiento. El flujo anunciado quedó inaccesible en v0.10.0 y v0.10.1.
+Se completa ahora el [ADR 0019](docs/adr/0019-repository-creation-and-connection.md)
+sin mezclar red con las escrituras locales de v0.11 ni esperar a v0.12. Una confirmación
+obsoleta podría publicar la rama equivocada. Se exige comprobar destino y rama al enviar
+y verificar el recorrido desde la aplicación. Reemplazar remotos sigue en v0.12 y crear
+commits en v0.13. Sin renumeración. v0.10.2 es el objetivo de planificación, sujeto al
+flujo de release. [Plan](docs/plan/2026-12-20-v0.10.2-implementacion.md).
 
 ### 2026-12-17: patch v0.10.1 para rediseñar Nuevo repositorio antes de v0.11
 

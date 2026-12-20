@@ -5,7 +5,7 @@
 > [`ARCHIVES.md`](ARCHIVES.md). Secuencia de versiones:
 > [roadmap](ROADMAP.md).
 
-**Estado al 2026-12-18:** v0.4–v0.10.0 publicadas; patch v0.10.1 cerrado en `dev` para release (cola archivada en `ARCHIVES.md`). v0.11 (escrituras locales seguras: stash y ramas locales) tiene plan y cola a la espera de aprobación.
+**Estado al 2026-12-20.** Publicada v0.10.1. David priorizó un parche correctivo antes de v0.11. El plan de escrituras locales y los ADR 0020 y 0021 siguen pendientes de aprobación.
 
 **Estado de trabajo:** rama `dev`. Se preservan sin seguimiento `docs/audits/evidence/`,
 `docs/media/`, `install-backups/` y `tools/demo/record-v05*`; no agregarlos a commits. No
@@ -13,7 +13,18 @@ crear tags ni publicar como parte de la implementación; los bumps son del flujo
 
 ## Siguiente paso
 
-El patch **v0.10.1** está cerrado en `dev` para su publicación mediante `dcl-release` ([verificación v0.10.1](docs/verification/v0.10.1.md)). Después sigue **v0.11** (escrituras locales seguras: stash y ramas locales), cuyo [plan](docs/plan/2026-12-16-v0.11-implementacion.md) y ADR 0020 y 0021 esperan aprobación antes de `EL-1`. Tags, remotos, fetch y diferencias pasan a v0.12; preparar archivos y crear commits a v0.13.
+Empezar por **RP-1** del [parche de conexión y primer push](docs/plan/2026-12-20-v0.10.2-implementacion.md). Después se retoma el [plan local de v0.11](docs/plan/2026-12-16-v0.11-implementacion.md) cuando David lo apruebe.
+
+### v0.10.2 — Conexión y primer push en el proyecto abierto
+
+Objetivo de planificación. El [plan](docs/plan/2026-12-20-v0.10.2-implementacion.md) detalla archivos, pruebas y criterios por tarea.
+
+- [x] **RP-0 — Registrar el diagnóstico y planificar el parche.** Revisión del tag en [v0.10.1](docs/verification/v0.10.1.md). Pasaron las 19 pruebas de documentación. → `docs(plan): plan the remote connection and first push fix [RP-0]`
+- [ ] **RP-1 — Leer el destino y el seguimiento del proyecto autorizado.** Casos 1–3. → `fix(core): expose the active branch and sanitized push destination [RP-1]`
+- [ ] **RP-2 — Validar la rama y el destino al confirmar el primer push.** Depende de RP-1. Casos 4–7. → `fix(core): guard first push against stale branch and remote state [RP-2]`
+- [ ] **RP-3 — Integrar conexión, primer push y envío habitual en AppShell.** Depende de RP-2. Casos 1–9. → `fix(ui): connect remotes and publish untracked branches from the active tab [RP-3]`
+- [ ] **RP-4 — Probar la aplicación y verificar el efecto en Git.** Depende de RP-3. Casos 1–10. → `test(e2e): verify remote setup and first push from the workspace [RP-4]`
+- [ ] **RP-5 — Documentar la corrección, la evidencia y los límites.** Depende de RP-4. Caso 10. → `docs(verification): record remote setup and first push coverage [RP-5]`
 
 ## Gates abiertos y seguimiento histórico
 
@@ -111,7 +122,7 @@ Plan: [docs/plan/2026-12-16-v0.11-implementacion.md](docs/plan/2026-12-16-v0.11-
 ### Entregas posteriores
 
 v0.9 contribuyentes/releases → v0.10 proveedores, Markdown y crear/conectar repositorios →
-v0.11 escrituras locales seguras (base de escrituras,
+parche de conexión y primer push → v0.11 escrituras locales seguras (base de escrituras,
 stash y ramas locales) → v0.12 tags, remotos, fetch y diferencias → v0.13 preparar/crear commits. Objetivos de
 planificación, sin fechas ni bumps. Desglosar cada entrega al prepararla siguiendo el
 roadmap y los acuerdos existentes. Crear o retirar worktrees sigue reservado sin versión.
