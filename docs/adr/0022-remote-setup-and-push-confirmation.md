@@ -2,8 +2,8 @@
 
 ## Status
 
-Proposed — 2026-12-20. Technical proposal for [RP-1 through RP-4](../plan/2026-12-20-v0.10.2-implementacion.md).
-The patch priority is agreed. This proposal implements [ADR 0019](0019-repository-creation-and-connection.md)
+Accepted — 2026-12-20. David approved this decision and the plan for [RP-1 through RP-4](../plan/2026-12-20-v0.10.2-implementacion.md).
+This decision extends [ADR 0019](0019-repository-creation-and-connection.md)
 and preserves [ADR 0006](0006-workspace.md) worktree isolation.
 
 ## Context

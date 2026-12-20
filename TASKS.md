@@ -5,7 +5,7 @@
 > [`ARCHIVES.md`](ARCHIVES.md). Secuencia de versiones:
 > [roadmap](ROADMAP.md).
 
-**Estado al 2026-12-20.** Publicada v0.10.1. David priorizó un parche correctivo antes de v0.11. El plan de escrituras locales y los ADR 0020 y 0021 siguen pendientes de aprobación.
+**Estado al 2026-12-20.** Publicada v0.10.1. David aprobó el plan del parche v0.10.2 y el ADR 0022 antes de v0.11. El plan de escrituras locales y los ADR 0020 y 0021 siguen pendientes de aprobación.
 
 **Estado de trabajo:** rama `dev`. Se preservan sin seguimiento `docs/audits/evidence/`,
 `docs/media/`, `install-backups/` y `tools/demo/record-v05*`; no agregarlos a commits. No
@@ -17,7 +17,7 @@ Empezar por **RP-1** del [parche de conexión y primer push](docs/plan/2026-12-2
 
 ### Parche v0.10.2 — Conexión y primer push en el proyecto abierto
 
-Objetivo de planificación. Leer la [guía por tarea](docs/plan/2026-12-20-v0.10.2-implementacion.md#tareas-y-dependencias) y el [ADR 0022 propuesto](docs/adr/0022-remote-setup-and-push-confirmation.md). Una fila por ciclo. Ejecutar los pasos internos en orden.
+Plan aprobado el 2026-12-20. Leer la [guía por tarea](docs/plan/2026-12-20-v0.10.2-implementacion.md#tareas-y-dependencias) y el [ADR 0022 aceptado](docs/adr/0022-remote-setup-and-push-confirmation.md). Una fila por ciclo. Ejecutar los pasos internos en orden.
 
 - [x] **RP-0 — Registrar el diagnóstico y planificar el parche.** Revisión del tag en [v0.10.1](docs/verification/v0.10.1.md). Pasaron las 19 pruebas de documentación. → `docs(plan): plan the remote connection and first push fix [RP-0]`
 - [ ] **RP-1 — Leer el destino y el seguimiento del proyecto autorizado.** Casos 1–3, 5 y 7. → `fix(core): expose the active branch and sanitized push destination [RP-1]`

@@ -282,7 +282,8 @@ sin mezclar red con las escrituras locales de v0.11 ni esperar a v0.12. Una conf
 obsoleta podría publicar la rama equivocada. Se exige comprobar destino y rama al enviar
 y verificar el recorrido desde la aplicación. Reemplazar remotos sigue en v0.12 y crear
 commits en v0.13. Sin renumeración. v0.10.2 es el objetivo de planificación, sujeto al
-flujo de release. [Plan](docs/plan/2026-12-20-v0.10.2-implementacion.md).
+flujo de release. David aprobó el [plan del parche](docs/plan/2026-12-20-v0.10.2-implementacion.md)
+y el [ADR 0022](docs/adr/0022-remote-setup-and-push-confirmation.md) el 2026-12-20.
 
 ### 2026-12-17: patch v0.10.1 para rediseñar Nuevo repositorio antes de v0.11
 
