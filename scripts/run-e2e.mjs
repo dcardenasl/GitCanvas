@@ -14,6 +14,10 @@ if (cargoHome) {
     .filter(Boolean)
     .join(path.delimiter);
 }
+if (process.platform === "win32") {
+  // Git Bash does not reliably translate the PATH exported by PowerShell.
+  env.GITCANVAS_NODE_DIR = path.dirname(process.execPath);
+}
 
 function run(command, args) {
   const result = spawnSync(command, args, {

@@ -12,6 +12,12 @@
 # "first launch" the bridge actually needs. See TASKS.md R-3.1.
 set -Eeuo pipefail
 
+# On Windows the workflow starts this script through Git Bash from PowerShell.
+# Convert Node's Windows install path explicitly so node and npx stay visible.
+if [[ -n "${GITCANVAS_NODE_DIR:-}" ]] && command -v cygpath >/dev/null 2>&1; then
+    export PATH="$(cygpath -u "${GITCANVAS_NODE_DIR}"):${PATH}"
+fi
+
 ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "${ROOT_DIR}"
 
