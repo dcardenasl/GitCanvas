@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use git2::{Config, ErrorCode, Repository, RepositoryInitOptions};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use specta::Type;
 use url::Url;
 
@@ -99,7 +99,7 @@ pub enum RemoteBlockReason {
 }
 
 /// Immutable destination snapshot that later push confirmation must match.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, Type)]
 pub struct PushPlan {
     /// Canonical repository root.
     pub root: String,
@@ -118,7 +118,7 @@ pub struct PushPlan {
 }
 
 /// Push mode captured in a plan.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize, Type)]
 #[serde(tag = "kind")]
 pub enum PushMode {
     /// Publish a branch without existing tracking configuration.

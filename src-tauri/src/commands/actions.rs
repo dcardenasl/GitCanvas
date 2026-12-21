@@ -5,7 +5,7 @@
 //! confirmed and unconfirmed paths cannot drift apart.
 
 use gitcanvas_core::{
-    actions::{self, CheckoutOutcome, PullOutcome, PushOutcome},
+    actions::{self, CheckoutOutcome, ConfirmedPushOutcome, PullOutcome},
     error::AppError,
     write_lock::with_repository_write_lock,
 };
@@ -14,6 +14,7 @@ use super::{
     repo_access::{with_repo, AllowedRepos},
     runtime::write,
 };
+use gitcanvas_core::repo_setup::PushPlan;
 
 /// Checks out a local branch, refusing by default when work would be lost.
 #[tauri::command]
@@ -54,12 +55,13 @@ pub async fn pull_fast_forward(
 #[specta::specta]
 pub async fn push_current_branch(
     path: String,
+    plan: PushPlan,
     allowed: tauri::State<'_, AllowedRepos>,
-) -> Result<PushOutcome, AppError> {
+) -> Result<ConfirmedPushOutcome, AppError> {
     let allowed = allowed.inner().clone();
     write("push_current_branch", move || {
         with_repo(&allowed, &path, |active| {
-            with_repository_write_lock(active, || actions::push_current_branch(active))
+            with_repository_write_lock(active, || actions::push_confirmed(active, &plan))
         })
     })
     .await

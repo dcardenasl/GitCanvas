@@ -5,6 +5,7 @@ import { ErrorMessage } from "../ErrorMessage";
 import { ConfirmDialog } from "./ConfirmDialog";
 import type { NoticeContent } from "../../state/gitActionState";
 import type { GitActions } from "../../state/gitActions";
+import type { PushPlan } from "../../bindings";
 
 import "./Actions.css";
 
@@ -12,6 +13,7 @@ import "./Actions.css";
 export interface ActionsProps {
   readonly actions: GitActions;
   readonly currentBranch: string | null;
+  readonly pushPlan?: PushPlan | null;
 }
 
 /** How many conflicting paths the discard dialog lists before summarising. */
@@ -51,7 +53,11 @@ function NoticeText({ content }: { readonly content: NoticeContent }) {
 }
 
 /** Pull and push buttons, and the confirmations and notices every action uses. */
-export function Actions({ actions, currentBranch }: ActionsProps) {
+export function Actions({
+  actions,
+  currentBranch,
+  pushPlan = null,
+}: ActionsProps) {
   const { t } = useTranslation("git");
   const { notice, blocked, busy } = actions;
 
@@ -68,8 +74,10 @@ export function Actions({ actions, currentBranch }: ActionsProps) {
       <button
         type="button"
         className="button"
-        disabled={busy || currentBranch === null}
-        onClick={actions.requestPush}
+        disabled={busy || currentBranch === null || pushPlan === null}
+        onClick={() => {
+          if (pushPlan !== null) actions.requestPush(pushPlan);
+        }}
       >
         {actions.pushing ? t("push.busy") : t("push.label")}
       </button>
@@ -97,7 +105,7 @@ export function Actions({ actions, currentBranch }: ActionsProps) {
         </div>
       )}
 
-      {actions.confirmingPush && currentBranch !== null && (
+      {actions.confirmingPush && (
         <ConfirmDialog
           title={t("push.dialogTitle")}
           body={
@@ -105,7 +113,10 @@ export function Actions({ actions, currentBranch }: ActionsProps) {
               <Trans
                 t={t}
                 i18nKey="push.dialogBody"
-                values={{ branch: currentBranch }}
+                values={{
+                  branch:
+                    actions.pendingPushPlan?.branch ?? currentBranch ?? "",
+                }}
                 components={{ strong: <strong /> }}
               />
             </p>

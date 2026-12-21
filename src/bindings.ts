@@ -125,7 +125,7 @@ export const commands = {
 	/**  Fetches and fast-forwards the current branch, reporting anything else. */
 	pullFastForward: (path: string) => typedError<PullOutcome, AppError>(__TAURI_INVOKE("pull_fast_forward", { path })),
 	/**  Pushes the current branch to its remote. */
-	pushCurrentBranch: (path: string) => typedError<PushOutcome, AppError>(__TAURI_INVOKE("push_current_branch", { path })),
+	pushCurrentBranch: (path: string, plan: PushPlan) => typedError<ConfirmedPushOutcome, AppError>(__TAURI_INVOKE("push_current_branch", { path, plan })),
 	/**  Turns a folder into a repository with no commits and authorizes it. */
 	initRepository: (path: string) => typedError<InitOutcome, AppError>(__TAURI_INVOKE("init_repository", { path })),
 	/**  Adds `origin` to a repository that has none; reports the existing one otherwise. */
@@ -141,7 +141,7 @@ export const commands = {
 	 */
 	createGithubRepository: (path: string, owner: RepositoryOwner, name: string, isPrivate: boolean) => typedError<CreateRepositoryOutcome, CreateRepositoryError>(__TAURI_INVOKE("create_github_repository", { path, owner, name, isPrivate })),
 	/**  Pushes the current branch to `origin` and makes it the upstream. */
-	pushFirst: (path: string) => typedError<PushOutcome, AppError>(__TAURI_INVOKE("push_first", { path })),
+	pushFirst: (path: string, plan: PushPlan) => typedError<ConfirmedPushOutcome, AppError>(__TAURI_INVOKE("push_first", { path, plan })),
 	/**  Queries release metadata through the independent network-transfer gate. */
 	getReleases: (path: string) => typedError<ReleaseListIpc, AppError>(__TAURI_INVOKE("get_releases", { path })),
 	/**  Selects the release provider from repository remotes without making a network request. */
@@ -455,6 +455,38 @@ export type CommitTreeRequest = {
 	/**  Offset into the directory's sorted direct children. */
 	offset: number,
 };
+
+/**
+ *  The outcome of a push confirmed against a [`PushPlan`].
+ *
+ *  Kept apart from [`PushOutcome`] so current consumers keep compiling until the
+ *  IPC contract migrates.
+ */
+export type ConfirmedPushOutcome =
+/**  The remote accepted the branch and local state is consistent. */
+({ Pushed: {
+	/**  Name of the branch sent. */
+	branch: string,
+	/**  Name of the remote that received it. */
+	remote: string,
+} }) & { PushedTrackingNotSaved?: never; RejectedNonFastForward?: never } |
+/**
+ *  The remote accepted the branch but the upstream could not be recorded
+ *  locally. The push already happened and must not be retried.
+ */
+({ PushedTrackingNotSaved: {
+	/**  Name of the branch sent. */
+	branch: string,
+	/**  Name of the remote that received it. */
+	remote: string,
+	/**  Why the local tracking configuration could not be written. */
+	reason: string,
+} }) & { Pushed?: never; RejectedNonFastForward?: never } |
+/**  Refused: the remote has commits the local branch does not. */
+({ RejectedNonFastForward: {
+	/**  Name of the branch the remote rejected. */
+	branch: string,
+} }) & { Pushed?: never; PushedTrackingNotSaved?: never };
 
 /**  The result of connecting a repository to a remote. */
 export type ConnectOutcome =
@@ -1000,19 +1032,6 @@ export type PushMode =
 { kind: "First" } |
 /**  Send to the branch's configured upstream. */
 { kind: "Tracked" };
-
-/**  The outcome of a push attempt. */
-export type PushOutcome =
-/**  Successfully pushed the checked-out branch. */
-{ kind: "Pushed";
-/**  Name of the branch sent. */
-branch: string;
-/**  Name of the remote that received it. */
-remote: string } |
-/**  Refused: the remote has commits the local branch does not. */
-{ kind: "RejectedNonFastForward";
-/**  Name of the branch the remote rejected. */
-branch: string };
 
 /**  Immutable destination snapshot that later push confirmation must match. */
 export type PushPlan = {

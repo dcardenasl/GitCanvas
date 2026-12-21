@@ -19,6 +19,7 @@ import { openProjectAt } from "../../state/openProject";
 import { PreferencesMenu } from "../PreferencesMenu";
 import { Resizer } from "../Resizer";
 import { Actions } from "../Toolbar";
+import { RemoteControls } from "../Toolbar/Toolbar";
 import { INSPECTOR, SIDEBAR, useLayout } from "../../state/layout";
 import { useLiveRepository } from "../../state/liveRepository";
 import { Sidebar } from "../Sidebar";
@@ -41,11 +42,12 @@ import {
   tabOf,
 } from "../../state/workspace";
 import { useGitActions } from "../../state/gitActions";
+import { useRemoteSetup } from "../../state/repoSetup";
 import { useProjectCache } from "../../state/projectCache";
 import { useNativeMenu } from "../../state/nativeMenu";
 import { useOpenRepositoriesSync } from "../../state/openRepositories";
 import { useVerifyActiveProject } from "../../state/verifyProject";
-import { invalidateLive } from "../../state/queryKeys";
+import { invalidateLive, queryKeys } from "../../state/queryKeys";
 
 import { UnreachableProject } from "./UnreachableProject";
 import { HistoryView } from "./HistoryView";
@@ -118,6 +120,7 @@ export function AppShell() {
   useStashRuntime(readableRoot, watcher.status.kind === "degraded");
   const currentBranch = useCurrentBranch(readableRoot);
   const gitActions = useGitActions(repository?.path ?? null);
+  const remoteSetup = useRemoteSetup(readableRoot);
   const sidebarPinned = useNavigation((navigation) => navigation.sidebarPinned);
   const sidebarTemporaryOpen = useNavigation(
     (navigation) => navigation.sidebarTemporaryOpen,
@@ -378,7 +381,38 @@ export function AppShell() {
           <div className="toolbar__spacer" />
           <PreferencesMenu />
           {project !== null && (
-            <Actions actions={gitActions} currentBranch={currentBranch} />
+            <>
+              <Actions
+                actions={gitActions}
+                currentBranch={currentBranch}
+                pushPlan={
+                  remoteSetup.data?.offer.kind === "Ready"
+                    ? remoteSetup.data.offer.plan
+                    : null
+                }
+              />
+              <RemoteControls
+                path={project.path}
+                originUrl={
+                  remoteSetup.data?.origin.kind === "Present"
+                    ? remoteSetup.data.origin.url
+                    : null
+                }
+                canConnect={remoteSetup.data?.origin.kind === "Absent"}
+                onChanged={() => {
+                  for (const queryKey of [
+                    queryKeys.remoteSetup(project.path),
+                    queryKeys.refs(project.path),
+                    queryKeys.history(project.path),
+                    ["commit", project.path],
+                    ["release-source", project.path],
+                    ["releases", project.path],
+                    ["cached-releases", project.path],
+                  ])
+                    void queryClient.invalidateQueries({ queryKey });
+                }}
+              />
+            </>
           )}
         </header>
       </div>
@@ -604,6 +638,15 @@ export function AppShell() {
             }}
             onCompleted={(path) => {
               setNewRepoOpen(false);
+              for (const queryKey of [
+                queryKeys.remoteSetup(path),
+                queryKeys.refs(path),
+                queryKeys.history(path),
+                ["release-source", path],
+                ["releases", path],
+                ["cached-releases", path],
+              ])
+                void queryClient.invalidateQueries({ queryKey });
               void openProjectAt(path);
             }}
           />

@@ -1,16 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Trans, useTranslation } from "react-i18next";
+import { useTranslation } from "react-i18next";
 
 import { hasGithubToken, listGithubRepositories } from "../../lib/ipc";
 import { queryKeys } from "../../state/queryKeys";
-import {
-  pushOffer,
-  useConnectOrigin,
-  usePushFirst,
-} from "../../state/repoSetup";
+import { useConnectOrigin } from "../../state/repoSetup";
 import { ErrorMessage } from "../ErrorMessage";
-import { ConfirmDialog } from "./ConfirmDialog";
 import "./RemoteControls.css";
 
 /** What the remote controls need to know about the open repository. */
@@ -18,10 +13,8 @@ export interface RemoteControlsProps {
   readonly path: string;
   /** URL of `origin`, or `null` when the repository has none. */
   readonly originUrl: string | null;
-  /** Whether the current branch has at least one commit. */
-  readonly hasCommits: boolean;
-  /** The current branch, or `null` when HEAD is detached. */
-  readonly branch: string | null;
+  /** A missing read or failed read must not be treated as an absent origin. */
+  readonly canConnect?: boolean;
   /** Called after `origin` is connected so the owner can refresh its reads. */
   readonly onChanged?: () => void;
 }
@@ -42,6 +35,7 @@ function ConnectRemoteDialog({
   const [modeOverride, setModeOverride] = useState<ConnectMode | null>(null);
   const [search, setSearch] = useState("");
   const [url, setUrl] = useState("");
+  const [existingOrigin, setExistingOrigin] = useState<string | null>(null);
   const connect = useConnectOrigin(path);
 
   const signedIn = useQuery({
@@ -78,8 +72,9 @@ function ConnectRemoteDialog({
     const trimmed = address.trim();
     if (trimmed === "" || connect.isPending) return;
     connect.mutate(trimmed, {
-      onSuccess: () => {
-        onConnected();
+      onSuccess: (outcome) => {
+        if (outcome.status === "Connected") onConnected();
+        else setExistingOrigin(outcome.url);
       },
     });
   }
@@ -97,6 +92,11 @@ function ConnectRemoteDialog({
       <h2 id="connect-remote-title" className="confirm__title">
         {t("connect.dialogTitle")}
       </h2>
+      {existingOrigin !== null && (
+        <p role="status">
+          {t("connect.originExists", { url: existingOrigin })}
+        </p>
+      )}
       <div className="remote-dialog__body">
         {githubEnabled && (
           <div className="remote-dialog__tabs" role="group">
@@ -248,25 +248,15 @@ function ConnectRemoteDialog({
 export function RemoteControls({
   path,
   originUrl,
-  hasCommits,
-  branch,
+  canConnect = true,
   onChanged,
 }: RemoteControlsProps) {
   const { t } = useTranslation("repoSetup");
   const [connecting, setConnecting] = useState(false);
-  const [confirming, setConfirming] = useState(false);
-  const [notice, setNotice] = useState<"pushed" | "rejected" | null>(null);
-  const [pushedTo, setPushedTo] = useState<{ branch: string; remote: string }>({
-    branch: "",
-    remote: "",
-  });
-  const push = usePushFirst(path);
-
-  const offer = pushOffer(originUrl, hasCommits);
 
   return (
     <div className="remote-controls">
-      {originUrl === null ? (
+      {originUrl === null && canConnect ? (
         <button
           type="button"
           className="button"
@@ -292,69 +282,6 @@ export function RemoteControls({
           onConnected={() => {
             setConnecting(false);
             onChanged?.();
-          }}
-        />
-      )}
-
-      {offer === "needsCommit" && <p role="status">{t("push.needsCommit")}</p>}
-      {offer === "ready" && branch !== null && (
-        <button
-          type="button"
-          className="button"
-          disabled={push.isPending}
-          onClick={() => {
-            setConfirming(true);
-          }}
-        >
-          {push.isPending ? t("push.busy") : t("push.button")}
-        </button>
-      )}
-
-      {push.error !== null && (
-        <div role="alert">
-          <ErrorMessage error={push.error} />
-        </div>
-      )}
-      {notice === "pushed" && <p role="status">{t("push.pushed", pushedTo)}</p>}
-      {notice === "rejected" && (
-        <p role="alert">{t("push.rejected", pushedTo)}</p>
-      )}
-
-      {confirming && branch !== null && originUrl !== null && (
-        <ConfirmDialog
-          title={t("push.confirmTitle")}
-          body={
-            <p>
-              <Trans
-                t={t}
-                i18nKey="push.confirmBody"
-                values={{ branch, url: originUrl }}
-                components={{ strong: <strong /> }}
-              />
-            </p>
-          }
-          confirmLabel={t("push.confirm")}
-          onCancel={() => {
-            setConfirming(false);
-          }}
-          onConfirm={() => {
-            setConfirming(false);
-            setNotice(null);
-            push.mutate(undefined, {
-              onSuccess: (outcome) => {
-                if (outcome.kind === "Pushed") {
-                  setPushedTo({
-                    branch: outcome.branch,
-                    remote: outcome.remote,
-                  });
-                  setNotice("pushed");
-                  onChanged?.();
-                } else {
-                  setPushedTo({ branch: outcome.branch, remote: "" });
-                  setNotice("rejected");
-                }
-              },
-            });
           }}
         />
       )}

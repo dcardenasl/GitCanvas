@@ -6,7 +6,6 @@ import type {
   ConnectOutcome,
   CreateRepositoryOutcome,
   InitOutcome,
-  PushOutcome,
   RepositoryOwner,
   RepositoryOwners,
   RemoteSetup,
@@ -87,24 +86,6 @@ export function summaryTarget(
   return `${owner.kind === "Account" ? account : owner.login}/${name}`;
 }
 
-/** What the first-push control may do for a repository (CR-D5, CR-D6). */
-export type PushOffer =
-  /** There is no `origin` to push to; connecting one comes first. */
-  | "noOrigin"
-  /** `origin` exists but the branch has no commit: explain, do not offer. */
-  | "needsCommit"
-  /** Offer the push, behind a confirmation. */
-  | "ready";
-
-/** Decides the first-push offer from what the repository has. */
-export function pushOffer(
-  originUrl: string | null,
-  hasCommits: boolean,
-): PushOffer {
-  if (originUrl === null) return "noOrigin";
-  return hasCommits ? "ready" : "needsCommit";
-}
-
 /** A backend failure of a creation, with the address to connect if any. */
 export class CreateRepositoryFailure extends Error {
   readonly kind: AppError["kind"];
@@ -148,11 +129,6 @@ export function connectOrigin(
   url: string,
 ): Promise<ConnectOutcome> {
   return unwrap(commands.connectOrigin(path, url));
-}
-
-/** Pushes the current branch to `origin` and sets its upstream. */
-export function pushFirst(path: string): Promise<PushOutcome> {
-  return unwrap(commands.pushFirst(path));
 }
 
 /** Reads the current authorized repository's safe push destination snapshot. */
@@ -246,14 +222,6 @@ export function useConnectOrigin(path: string) {
       typeof request === "string"
         ? connectOrigin(path, request)
         : connectOrigin(request.path, request.url),
-    retry: false,
-  });
-}
-
-/** The first push as a mutation. */
-export function usePushFirst(path: string) {
-  return useMutation({
-    mutationFn: () => pushFirst(path),
     retry: false,
   });
 }

@@ -1,4 +1,5 @@
 import type { DirtyPath } from "../bindings";
+import type { PushPlan } from "../bindings";
 
 /**
  * What an action left to say, as a code and its parameters.
@@ -55,7 +56,7 @@ export interface GitActionState {
   /** A checkout waiting for the person to accept discarding local changes. */
   readonly blocked: BlockedCheckout | null;
   /** Whether a push is waiting for the person's explicit confirmation. */
-  readonly confirmingPush: boolean;
+  readonly pendingPushPlan: PushPlan | null;
 }
 
 /** A project nothing has been done in. */
@@ -63,7 +64,7 @@ export const IDLE_GIT_ACTIONS: GitActionState = {
   running: null,
   notice: null,
   blocked: null,
-  confirmingPush: false,
+  pendingPushPlan: null,
 };
 
 /** A change to a project's git action state. */

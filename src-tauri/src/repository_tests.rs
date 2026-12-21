@@ -1040,10 +1040,18 @@ fn git_action_commands_return_repository_busy_without_side_effects() {
         .unwrap()
         .set_upstream(Some("origin/main"))
         .unwrap();
+    let plan = match gitcanvas_core::repo_setup::get_remote_setup(&active)
+        .unwrap()
+        .offer
+    {
+        gitcanvas_core::repo_setup::RemoteOffer::Ready { plan } => plan,
+        offer => panic!("expected a push plan, got {offer:?}"),
+    };
 
     let webview = test_webview();
     let path = local_dir.path().to_str().unwrap();
     invoke(&webview, "open_repository", json!({"path": path})).unwrap();
+    assert!(invoke(&webview, "push_current_branch", json!({"path": path})).is_err());
     let busy = with_repository_write_lock(&active, || {
         let checkout = invoke(
             &webview,
@@ -1052,9 +1060,22 @@ fn git_action_commands_return_repository_busy_without_side_effects() {
         )
         .unwrap_err();
         let pull = invoke(&webview, "pull_fast_forward", json!({"path": path})).unwrap_err();
-        let push = invoke(&webview, "push_current_branch", json!({"path": path})).unwrap_err();
+        let push = invoke(
+            &webview,
+            "push_current_branch",
+            json!({"path": path, "plan": plan}),
+        )
+        .unwrap_err();
+        let mut first_plan = plan.clone();
+        first_plan.mode = gitcanvas_core::repo_setup::PushMode::First;
+        let first_push = invoke(
+            &webview,
+            "push_first",
+            json!({"path": path, "plan": first_plan}),
+        )
+        .unwrap_err();
 
-        for error in [&checkout, &pull, &push] {
+        for error in [&checkout, &pull, &push, &first_push] {
             assert_eq!(error["kind"], "RepositoryBusy");
         }
         assert_eq!(local.head().unwrap().shorthand().unwrap(), "main");
@@ -1069,13 +1090,80 @@ fn git_action_commands_return_repository_busy_without_side_effects() {
     });
     busy.unwrap();
 
+    for stale in [
+        {
+            let mut value = plan.clone();
+            value.root.push_str("-other");
+            value
+        },
+        {
+            let mut value = plan.clone();
+            value.branch = "other".to_owned();
+            value
+        },
+        {
+            let mut value = plan.clone();
+            value.tip = "0".repeat(40);
+            value
+        },
+        {
+            let mut value = plan.clone();
+            value.mode = gitcanvas_core::repo_setup::PushMode::First;
+            value
+        },
+        {
+            let mut value = plan.clone();
+            value.remote = "other".to_owned();
+            value
+        },
+        {
+            let mut value = plan.clone();
+            value.target_ref = "refs/heads/other".to_owned();
+            value
+        },
+        {
+            let mut value = plan.clone();
+            value.push_url = "https://example.com/other.git".to_owned();
+            value
+        },
+    ] {
+        let rejected = invoke(
+            &webview,
+            "push_current_branch",
+            json!({"path": path, "plan": stale}),
+        );
+        assert!(rejected.is_err(), "stale plan was accepted");
+        assert_eq!(
+            Repository::open_bare(remote_dir.path())
+                .unwrap()
+                .refname_to_id("refs/heads/main")
+                .unwrap(),
+            main_id
+        );
+    }
+    let mut wrong_mode = plan.clone();
+    wrong_mode.mode = gitcanvas_core::repo_setup::PushMode::First;
+    assert!(invoke(
+        &webview,
+        "push_first",
+        json!({"path": path, "plan": wrong_mode}),
+    )
+    .is_err());
+
     assert_eq!(
         invoke(&webview, "pull_fast_forward", json!({"path": path})).unwrap()["kind"],
         "UpToDate"
     );
     assert_eq!(
-        invoke(&webview, "push_current_branch", json!({"path": path})).unwrap()["kind"],
-        "Pushed"
+        invoke(
+            &webview,
+            "push_current_branch",
+            json!({"path": path, "plan": plan}),
+        )
+        .unwrap()
+        .get("Pushed")
+        .is_some(),
+        true
     );
     assert_eq!(
         invoke(

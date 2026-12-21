@@ -9,13 +9,13 @@
 //! path, so the rules below are testable without a running application.
 
 use gitcanvas_core::{
-    actions::{self, PushOutcome},
+    actions::{self, ConfirmedPushOutcome},
     error::AppError,
     github::{
         api::GitHubClient,
         create::{CreatedRepository, CreationOutcome, RepositoryOwner, RepositoryOwners},
     },
-    repo_setup::{self, ConnectOutcome, InitOutcome, RemoteSetup},
+    repo_setup::{self, ConnectOutcome, InitOutcome, PushPlan, RemoteSetup},
     repository::ActiveRepo,
     write_lock::with_repository_write_lock,
 };
@@ -93,9 +93,13 @@ fn get_remote_setup_at(allowed: &AllowedRepos, path: &str) -> Result<RemoteSetup
 }
 
 /// Pushes the current branch of an authorized repository and sets its upstream.
-fn push_first_at(allowed: &AllowedRepos, path: &str) -> Result<PushOutcome, AppError> {
+fn push_first_at(
+    allowed: &AllowedRepos,
+    path: &str,
+    plan: &PushPlan,
+) -> Result<ConfirmedPushOutcome, AppError> {
     with_repo(allowed, path, |active| {
-        with_repository_write_lock(active, || actions::push_first(active))
+        with_repository_write_lock(active, || actions::push_confirmed(active, plan))
     })
 }
 
@@ -207,10 +211,11 @@ pub async fn create_github_repository(
 #[specta::specta]
 pub async fn push_first(
     path: String,
+    plan: PushPlan,
     allowed: tauri::State<'_, AllowedRepos>,
-) -> Result<PushOutcome, AppError> {
+) -> Result<ConfirmedPushOutcome, AppError> {
     let allowed = allowed.inner().clone();
-    write("push_first", move || push_first_at(&allowed, &path)).await
+    write("push_first", move || push_first_at(&allowed, &path, &plan)).await
 }
 
 #[cfg(test)]
@@ -272,7 +277,19 @@ mod tests {
             .find_remote("origin")
             .is_err());
 
-        let push = push_first_at(&allowed, path);
+        let push = push_first_at(
+            &allowed,
+            path,
+            &gitcanvas_core::repo_setup::PushPlan {
+                root: path.to_owned(),
+                mode: gitcanvas_core::repo_setup::PushMode::First,
+                branch: "main".to_owned(),
+                tip: "0".repeat(40),
+                remote: "origin".to_owned(),
+                target_ref: "refs/heads/main".to_owned(),
+                push_url: URL.to_owned(),
+            },
+        );
         assert!(matches!(push, Err(AppError::InvalidRepository(_))));
 
         let requests = Cell::new(0);

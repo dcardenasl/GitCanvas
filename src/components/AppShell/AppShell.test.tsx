@@ -11,6 +11,7 @@ import type {
   FileHistoryPage,
   HistoryPage,
 } from "../../bindings";
+import type * as Bindings from "../../bindings";
 import { fileHistoryPage, fileHistoryRow } from "../../test/fileHistory";
 import { renderWithQueryClient } from "../../test/test-utils";
 
@@ -21,6 +22,7 @@ const getFileHistory = vi.fn<() => Promise<FileHistoryPage>>();
 const getBranches = vi.fn<() => Promise<BranchInfo[]>>();
 const getStartupRepository =
   vi.fn<() => Promise<{ path: string; name: string } | null>>();
+const getRemoteSetup = vi.fn<() => Promise<unknown>>();
 const watchRepository = vi.fn<(request: unknown) => Promise<null>>();
 const syncOpenRepositories = vi.fn<(request: unknown) => Promise<null>>();
 const openRepository =
@@ -152,11 +154,50 @@ vi.mock("../../lib/ipc", () => ({
   checkoutBranch: () => Promise.resolve(null),
   pullFastForward: () => Promise.resolve(null),
   pushCurrentBranch: () => Promise.resolve(null),
+  pushFirst: () => Promise.resolve(null),
+  getRemoteSetup: () => getRemoteSetup(),
   watchRepository: (request: unknown) => watchRepository(request),
   unwatchRepository: () => Promise.resolve(null),
   onRepositoryChanged: () => Promise.resolve(() => undefined),
   IpcError: class extends Error {},
 }));
+
+vi.mock("../../bindings", async (importOriginal) => {
+  const actual = await importOriginal<typeof Bindings>();
+  return {
+    ...actual,
+    commands: {
+      ...actual.commands,
+      getRemoteSetup: async () => ({
+        status: "ok",
+        data: await getRemoteSetup(),
+      }),
+      connectOrigin: vi.fn(() => {
+        getRemoteSetup.mockResolvedValue({
+          root: "/tmp/repo",
+          head: { kind: "Branch", branch: "feature/login", tip: COMMIT.id },
+          origin: { kind: "Present", url: "https://example.com/repo.git" },
+          offer: {
+            kind: "Ready",
+            plan: {
+              root: "/tmp/repo",
+              mode: { kind: "First" },
+              branch: "feature/login",
+              tip: COMMIT.id,
+              remote: "origin",
+              target_ref: "refs/heads/feature/login",
+              push_url: "https://example.com/repo.git",
+            },
+          },
+        });
+        return Promise.resolve({
+          status: "ok",
+          data: { status: "Connected", url: "https://example.com/repo.git" },
+        });
+      }),
+    },
+  };
+});
 
 const { AppShell } = await import("./AppShell");
 const { useWorkspace } = await import("../../state/workspace");
@@ -218,6 +259,23 @@ function expectGridOrder(
 
 beforeEach(() => {
   vi.clearAllMocks();
+  getRemoteSetup.mockResolvedValue({
+    root: "/tmp/repo",
+    head: { kind: "Branch", branch: "feature/login", tip: COMMIT.id },
+    origin: { kind: "Present", url: "https://example.com/repo.git" },
+    offer: {
+      kind: "Ready",
+      plan: {
+        root: "/tmp/repo",
+        mode: { kind: "Tracked" },
+        branch: "feature/login",
+        tip: COMMIT.id,
+        remote: "origin",
+        target_ref: "refs/heads/feature/login",
+        push_url: "https://example.com/repo.git",
+      },
+    },
+  });
   getCommit.mockResolvedValue(COMMIT);
   getCommits.mockResolvedValue({
     commits: [COMMIT],
@@ -369,7 +427,7 @@ describe("AppShell file history", () => {
 });
 
 describe("AppShell push confirmation", () => {
-  it("names the checked-out branch, not the repository folder", async () => {
+  it("offers connection from the shell when repository metadata has no origin", async () => {
     getBranches.mockResolvedValue([
       {
         name: "feature/login",
@@ -382,20 +440,73 @@ describe("AppShell push confirmation", () => {
         symbolic_target: null,
       },
     ]);
+    getRemoteSetup.mockResolvedValue({
+      root: "/tmp/repo",
+      head: { kind: "Branch", branch: "feature/login", tip: COMMIT.id },
+      origin: { kind: "Absent" },
+      offer: { kind: "Blocked", reason: { kind: "NoOrigin" } },
+    });
     renderShell();
 
-    const push = await screen.findByRole("button", {
-      name: "Enviar cambios",
+    expect(
+      await screen.findByRole("button", { name: "Conectar remoto" }),
+    ).toBeInstanceOf(HTMLElement);
+    expect(
+      screen.getByRole("button", { name: "Enviar cambios" }),
+    ).toHaveProperty("disabled", true);
+  });
+
+  it("enables first push only after a successful connection re-read", async () => {
+    getBranches.mockResolvedValue([
+      {
+        name: "feature/login",
+        full_name: "refs/heads/feature/login",
+        target: COMMIT.id,
+        upstream: null,
+        symbolic_target: null,
+        is_remote: false,
+        is_head: true,
+        is_symbolic: false,
+      },
+    ]);
+    getRemoteSetup.mockResolvedValue({
+      root: "/tmp/repo",
+      head: { kind: "Branch", branch: "feature/login", tip: COMMIT.id },
+      origin: { kind: "Absent" },
+      offer: { kind: "Blocked", reason: { kind: "NoOrigin" } },
     });
+    const user = userEvent.setup();
+    renderShell();
+    const push = await screen.findByRole("button", { name: "Enviar cambios" });
+    expect(push).toHaveProperty("disabled", true);
+    await user.click(screen.getByRole("button", { name: "Conectar remoto" }));
+    await user.type(
+      screen.getByRole("textbox", {
+        name: /Dirección del remoto/,
+        hidden: true,
+      }),
+      "https://example.com/repo.git",
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Conectar", hidden: true }),
+    );
     await waitFor(() => {
       expect(push).toHaveProperty("disabled", false);
     });
-    await userEvent.click(push);
+  });
 
-    const confirmation = await screen.findByRole("dialog", { hidden: true });
-    expect(within(confirmation).getByText("feature/login")).toBeInstanceOf(
-      HTMLElement,
-    );
+  it("does not offer connection when remote metadata cannot be read", async () => {
+    getRemoteSetup.mockRejectedValue(new Error("offline"));
+    renderShell();
+    await waitFor(() => {
+      expect(getRemoteSetup).toHaveBeenCalled();
+    });
+    expect(
+      screen.queryByRole("button", { name: "Conectar remoto" }),
+    ).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Enviar cambios" }),
+    ).toHaveProperty("disabled", true);
   });
 
   it("keeps push disabled while no branch is checked out", async () => {

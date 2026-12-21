@@ -10,6 +10,7 @@
     "modeManual": "Manual URL (HTTPS or SSH)",
     "originLabel": "Remote origin",
     "originNote": "Changing the remote arrives in a later version.",
+    "originExists": "This repository already has origin configured as {{url}}. It was not changed.",
     "searchLabel": "Search GitHub repositories",
     "searchPlaceholder": "Filter by name…",
     "submit": "Connect",

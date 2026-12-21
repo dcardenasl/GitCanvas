@@ -432,7 +432,7 @@ fn push_refspec(
 ///
 /// Kept apart from [`PushOutcome`] so current consumers keep compiling until the
 /// IPC contract migrates.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
 pub enum ConfirmedPushOutcome {
     /// The remote accepted the branch and local state is consistent.
     Pushed {

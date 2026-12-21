@@ -19,7 +19,6 @@ const mocks = vi.hoisted(() => ({
   githubRepositoryOwners: vi.fn(),
   createGithubRepository: vi.fn(),
   connectOrigin: vi.fn(),
-  pushFirst: vi.fn(),
 }));
 
 vi.mock("../../bindings", async () => {
@@ -29,7 +28,6 @@ vi.mock("../../bindings", async () => {
 });
 
 const { NewRepositoryDialog } = await import("./NewRepositoryDialog");
-const { RemoteControls } = await import("../Toolbar/Toolbar");
 
 const PATH = "/work/mi-proyecto";
 const CLONE_URL = "https://github.com/ana/mi-proyecto.git";
@@ -76,10 +74,6 @@ describe("repository setup flow", () => {
       status: "ok",
       data: { status: "Connected", url: CLONE_URL },
     });
-    mocks.pushFirst.mockResolvedValue({
-      status: "ok",
-      data: { kind: "Pushed", branch: "main", remote: "origin" },
-    });
     const onCompleted = vi.fn();
     renderWithQueryClient(
       <NewRepositoryDialog
@@ -103,27 +97,47 @@ describe("repository setup flow", () => {
     await waitFor(() => {
       expect(onCompleted).toHaveBeenCalledWith(PATH);
     });
-    cleanup();
-
-    renderWithQueryClient(
-      <RemoteControls
-        path={PATH}
-        originUrl={CLONE_URL}
-        hasCommits
-        branch="main"
-      />,
-    );
-    await user.click(screen.getByRole("button", { name: "First push" }));
-    await user.click(screen.getByRole("button", { name: "Push" }));
-
-    expect((await screen.findByRole("status")).textContent).toContain(
-      "main pushed to origin",
-    );
     expect(mocks.initRepository).toHaveBeenCalledTimes(1);
     expect(mocks.createGithubRepository).toHaveBeenCalledTimes(1);
     expect(mocks.connectOrigin).toHaveBeenCalledTimes(1);
-    expect(mocks.pushFirst).toHaveBeenCalledTimes(1);
-    expect(mocks.pushFirst).toHaveBeenCalledWith(PATH);
+  });
+
+  it("does not complete when a concurrent origin already exists", async () => {
+    const user = userEvent.setup();
+    mocks.createGithubRepository.mockResolvedValue({
+      status: "ok",
+      data: { status: "AlreadyExists", clone_url: CLONE_URL },
+    });
+    mocks.connectOrigin.mockResolvedValue({
+      status: "ok",
+      data: { status: "OriginExists", url: "https://example.com/kept.git" },
+    });
+    const onCompleted = vi.fn();
+    renderWithQueryClient(
+      <NewRepositoryDialog
+        initialPath={PATH}
+        onClose={vi.fn()}
+        onCompleted={onCompleted}
+      />,
+    );
+
+    await user.click(
+      screen.getByRole("radio", { name: /Local \+ publish to GitHub/ }),
+    );
+    await user.click(
+      await screen.findByRole("button", {
+        name: "Create and connect on GitHub",
+      }),
+    );
+    await user.click(
+      await screen.findByRole("button", { name: "Connect this repository" }),
+    );
+
+    expect(await screen.findByRole("status")).toBeTruthy();
+    expect(onCompleted).not.toHaveBeenCalled();
+    expect(mocks.initRepository).toHaveBeenCalledTimes(1);
+    expect(mocks.createGithubRepository).toHaveBeenCalledTimes(1);
+    expect(mocks.connectOrigin).toHaveBeenCalledTimes(1);
   });
 });
 
