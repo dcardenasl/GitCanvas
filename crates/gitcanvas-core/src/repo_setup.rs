@@ -15,6 +15,321 @@ const FALLBACK_BRANCH: &str = "main";
 /// The only remote this module writes.
 const ORIGIN: &str = "origin";
 
+/// A safe snapshot of the active repository state used to decide remote actions.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+pub struct RemoteSetup {
+    /// Canonical authorized working-tree root.
+    pub root: String,
+    /// The currently checked out HEAD state.
+    pub head: RemoteHead,
+    /// The configured origin, when it can be shown safely.
+    pub origin: RemoteOrigin,
+    /// Whether a push can be offered from the current state.
+    pub offer: RemoteOffer,
+}
+
+/// The active HEAD state.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+#[serde(tag = "kind")]
+pub enum RemoteHead {
+    /// HEAD points at an unborn local branch.
+    Unborn {
+        /// Initial branch name when HEAD is symbolic.
+        branch: Option<String>,
+    },
+    /// HEAD points directly at a commit.
+    Detached {
+        /// Full commit id targeted by HEAD.
+        tip: String,
+    },
+    /// HEAD points at a local branch and commit.
+    Branch {
+        /// Checked out local branch name.
+        branch: String,
+        /// Full commit id targeted by the branch.
+        tip: String,
+    },
+}
+
+/// Safe display state for origin.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+#[serde(tag = "kind")]
+pub enum RemoteOrigin {
+    /// No origin URL or push URL is configured.
+    Absent,
+    /// Origin exists and has a safe display URL.
+    Present {
+        /// Sanitized origin URL.
+        url: String,
+    },
+    /// Origin exists but cannot be represented without leaking unsafe data.
+    Unavailable,
+}
+
+/// Whether the current branch can be pushed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+#[serde(tag = "kind")]
+pub enum RemoteOffer {
+    /// A specific prerequisite prevents a safe push.
+    Blocked {
+        /// Why the push is unavailable.
+        reason: RemoteBlockReason,
+    },
+    /// A complete snapshot for a push confirmation.
+    Ready {
+        /// Complete plan to show before a push.
+        plan: PushPlan,
+    },
+}
+
+/// A typed reason that no push can be offered.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+#[serde(tag = "kind")]
+pub enum RemoteBlockReason {
+    /// There is no commit to send.
+    NeedsCommit,
+    /// HEAD is detached and has no branch name.
+    DetachedHead,
+    /// No origin is configured.
+    NoOrigin,
+    /// Branch tracking configuration is incomplete or ambiguous.
+    InvalidTracking,
+    /// Remote destination cannot be safely resolved.
+    UnsafeDestination,
+}
+
+/// Immutable destination snapshot that later push confirmation must match.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+pub struct PushPlan {
+    /// Canonical repository root.
+    pub root: String,
+    /// Whether this is the first push or an existing tracked push.
+    pub mode: PushMode,
+    /// Checked out local branch.
+    pub branch: String,
+    /// Full commit id to send.
+    pub tip: String,
+    /// Remote name.
+    pub remote: String,
+    /// Full branch reference on the destination.
+    pub target_ref: String,
+    /// Effective push destination without embedded credentials.
+    pub push_url: String,
+}
+
+/// Push mode captured in a plan.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+#[serde(tag = "kind")]
+pub enum PushMode {
+    /// Publish a branch without existing tracking configuration.
+    First,
+    /// Send to the branch's configured upstream.
+    Tracked,
+}
+
+/// Reads the active repository's branch, origin and effective push destination.
+/// Unsafe or ambiguous configuration is represented as a blocked offer.
+pub fn get_remote_setup(active: &ActiveRepo) -> Result<RemoteSetup, AppError> {
+    let repository = active.open()?;
+    let root = active
+        .path()
+        .to_str()
+        .ok_or_else(|| AppError::InvalidRepository("Repository path must be valid Unicode".into()))?
+        .to_owned();
+    let head = match repository.head() {
+        Ok(head) if head.is_branch() => {
+            let branch = head
+                .shorthand()
+                .map_err(|error| AppError::Git(error.message().to_owned()))?
+                .to_owned();
+            match head.target() {
+                Some(tip) => RemoteHead::Branch {
+                    branch,
+                    tip: tip.to_string(),
+                },
+                None => RemoteHead::Unborn {
+                    branch: Some(branch),
+                },
+            }
+        }
+        Ok(head) => match head.target() {
+            Some(tip) => RemoteHead::Detached {
+                tip: tip.to_string(),
+            },
+            None => return Err(AppError::Git("HEAD has no target".into())),
+        },
+        Err(error) if error.code() == ErrorCode::UnbornBranch => {
+            let branch = repository
+                .find_reference("HEAD")
+                .ok()
+                .and_then(|head| head.symbolic_target().ok().flatten().map(str::to_owned))
+                .and_then(|target| target.strip_prefix("refs/heads/").map(str::to_owned));
+            RemoteHead::Unborn { branch }
+        }
+        Err(error) => return Err(AppError::Git(error.message().to_owned())),
+    };
+    let origin = match repository.find_remote(ORIGIN) {
+        Ok(remote) => {
+            let url = remote.url().unwrap_or_default();
+            match safe_remote_address(url) {
+                Some(url) => RemoteOrigin::Present { url },
+                None => RemoteOrigin::Unavailable,
+            }
+        }
+        Err(error) if error.code() == ErrorCode::NotFound => RemoteOrigin::Absent,
+        Err(error) => return Err(AppError::Git(error.message().to_owned())),
+    };
+    let offer = match &head {
+        RemoteHead::Unborn { .. } => RemoteOffer::Blocked {
+            reason: RemoteBlockReason::NeedsCommit,
+        },
+        RemoteHead::Detached { .. } => RemoteOffer::Blocked {
+            reason: RemoteBlockReason::DetachedHead,
+        },
+        RemoteHead::Branch { branch, tip } => {
+            let config = repository.config()?;
+            let remote_key = format!("branch.{branch}.remote");
+            let merge_key = format!("branch.{branch}.merge");
+            let remote_name = single_config_value(&config, &remote_key)?;
+            let target_ref = single_config_value(&config, &merge_key)?;
+            match (remote_name, target_ref) {
+                (None, None) if matches!(origin, RemoteOrigin::Absent) => RemoteOffer::Blocked {
+                    reason: RemoteBlockReason::NoOrigin,
+                },
+                (None, None) => make_push_plan(
+                    &repository,
+                    &root,
+                    branch,
+                    tip,
+                    ORIGIN,
+                    &format!("refs/heads/{branch}"),
+                    PushMode::First,
+                ),
+                (Some(remote_name), Some(target_ref))
+                    if !remote_name.is_empty() && valid_branch_ref(&target_ref) =>
+                {
+                    make_push_plan(
+                        &repository,
+                        &root,
+                        branch,
+                        tip,
+                        &remote_name,
+                        &target_ref,
+                        PushMode::Tracked,
+                    )
+                }
+                _ => RemoteOffer::Blocked {
+                    reason: RemoteBlockReason::InvalidTracking,
+                },
+            }
+        }
+    };
+    Ok(RemoteSetup {
+        root,
+        head,
+        origin,
+        offer,
+    })
+}
+
+fn single_config_value(config: &Config, key: &str) -> Result<Option<String>, AppError> {
+    let mut entries = match config.multivar(key, None) {
+        Ok(entries) => entries,
+        Err(error) if error.code() == ErrorCode::NotFound => return Ok(None),
+        Err(error) => return Err(AppError::Git(error.message().to_owned())),
+    };
+    let Some(entry) = entries.next() else {
+        return Ok(None);
+    };
+    let entry = entry.map_err(|error| AppError::Git(error.message().to_owned()))?;
+    let value = entry
+        .value()
+        .map_err(|error| AppError::Git(error.message().to_owned()))?
+        .to_owned();
+    if entries.next().is_some() {
+        return Ok(Some(String::new()));
+    }
+    Ok(Some(value))
+}
+
+fn make_push_plan(
+    repository: &Repository,
+    root: &str,
+    branch: &str,
+    tip: &str,
+    remote_name: &str,
+    target_ref: &str,
+    mode: PushMode,
+) -> RemoteOffer {
+    let result = (|| {
+        let remote = repository.find_remote(remote_name).ok()?;
+        let url = remote
+            .pushurl()
+            .ok()
+            .flatten()
+            .or_else(|| remote.url().ok())?;
+        let push_url = safe_remote_address(url)?;
+        Some(PushPlan {
+            root: root.to_owned(),
+            mode,
+            branch: branch.to_owned(),
+            tip: tip.to_owned(),
+            remote: remote_name.to_owned(),
+            target_ref: target_ref.to_owned(),
+            push_url,
+        })
+    })();
+    result.map_or(
+        RemoteOffer::Blocked {
+            reason: RemoteBlockReason::UnsafeDestination,
+        },
+        |plan| RemoteOffer::Ready { plan },
+    )
+}
+
+fn valid_branch_ref(value: &str) -> bool {
+    value.starts_with("refs/heads/") && git2::Reference::is_valid_name(value)
+}
+
+fn safe_remote_address(value: &str) -> Option<String> {
+    if value.chars().any(|c| c.is_control() || c.is_whitespace()) {
+        return None;
+    }
+    if let Ok(mut parsed) = Url::parse(value) {
+        if matches!(parsed.scheme(), "http" | "https") {
+            parsed.set_password(None).ok()?;
+            parsed.set_username("").ok()?;
+            parsed.set_query(None);
+            parsed.set_fragment(None);
+            return Some(parsed.into());
+        }
+        if parsed.scheme() == "ssh" {
+            if parsed.password().is_some() {
+                return None;
+            }
+            parsed.set_query(None);
+            parsed.set_fragment(None);
+            return Some(parsed.into());
+        }
+        if parsed.password().is_some()
+            || !parsed.username().is_empty()
+            || parsed.query().is_some()
+            || parsed.fragment().is_some()
+        {
+            return None;
+        }
+        return Some(parsed.into());
+    }
+    if value.starts_with("git@") && value.split_once(':').is_some() {
+        Some(value.to_owned())
+    } else if Path::new(value).is_absolute() || value.starts_with("./") || value.starts_with("../")
+    {
+        Some(value.to_owned())
+    } else {
+        None
+    }
+}
+
 /// The result of initializing a repository.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
 pub struct InitOutcome {

@@ -28,6 +28,7 @@ function seedLiveQueries(client: QueryClient): void {
     queryKeys.history(PATH),
     queryKeys.refs(PATH),
     queryKeys.repositoryWorktrees(PATH),
+    queryKeys.remoteSetup(PATH),
     queryKeys.worktree(PATH, SNAPSHOT_REQUEST),
     queryKeys.worktreeFileDiff(PATH, FILE_DIFF_REQUEST),
     queryKeys.worktreeFingerprint(PATH),
@@ -46,6 +47,7 @@ describe("queryKeys and invalidateLive", () => {
       false,
       "r1",
     );
+    const remoteSetup = queryKeys.remoteSetup(PATH);
     const other = queryKeys.image(
       OTHER_PATH,
       "worktree:staged",
@@ -55,10 +57,12 @@ describe("queryKeys and invalidateLive", () => {
       "r1",
     );
     client.setQueryData(key, { payload: "repo" });
+    client.setQueryData(remoteSetup, { payload: "setup" });
     client.setQueryData(other, { payload: "other" });
     expect(key[1]).toBe(PATH);
     removeProjectQueries(client, PATH);
     expect(client.getQueryData(key)).toBeUndefined();
+    expect(client.getQueryData(remoteSetup)).toBeUndefined();
     expect(client.getQueryData(other)).toEqual({ payload: "other" });
     client.clear();
   });
@@ -68,8 +72,10 @@ describe("queryKeys and invalidateLive", () => {
     seedLiveQueries(client);
     const immutableDiff = queryKeys.commitDiff(PATH, "commit", null, null);
     const otherRepository = queryKeys.history(OTHER_PATH);
+    const otherRemoteSetup = queryKeys.remoteSetup(OTHER_PATH);
     client.setQueryData(immutableDiff, { seeded: true });
     client.setQueryData(otherRepository, { seeded: true });
+    client.setQueryData(otherRemoteSetup, { seeded: true });
 
     await invalidateLive(client, PATH, "metadata");
 
@@ -83,11 +89,15 @@ describe("queryKeys and invalidateLive", () => {
       client.getQueryState(queryKeys.repositoryWorktrees(PATH))?.isInvalidated,
     ).toBe(true);
     expect(
+      client.getQueryState(queryKeys.remoteSetup(PATH))?.isInvalidated,
+    ).toBe(true);
+    expect(
       client.getQueryState(queryKeys.worktree(PATH, SNAPSHOT_REQUEST))
         ?.isInvalidated,
     ).toBe(false);
     expect(client.getQueryState(immutableDiff)?.isInvalidated).toBe(false);
     expect(client.getQueryState(otherRepository)?.isInvalidated).toBe(false);
+    expect(client.getQueryState(otherRemoteSetup)?.isInvalidated).toBe(false);
     client.clear();
   });
 
@@ -127,7 +137,7 @@ describe("queryKeys and invalidateLive", () => {
     for (const key of [
       queryKeys.history(PATH),
       queryKeys.refs(PATH),
-      queryKeys.refs(PATH),
+      queryKeys.remoteSetup(PATH),
       queryKeys.worktree(PATH, SNAPSHOT_REQUEST),
       queryKeys.worktreeFileDiff(PATH, FILE_DIFF_REQUEST),
       queryKeys.worktreeFingerprint(PATH),
@@ -147,9 +157,9 @@ describe("queryKeys and invalidateLive", () => {
     expect(client.getQueryState(queryKeys.history(PATH))?.isInvalidated).toBe(
       false,
     );
-    expect(client.getQueryState(queryKeys.refs(PATH))?.isInvalidated).toBe(
-      false,
-    );
+    expect(
+      client.getQueryState(queryKeys.remoteSetup(PATH))?.isInvalidated,
+    ).toBe(false);
     expect(client.getQueryState(queryKeys.refs(PATH))?.isInvalidated).toBe(
       false,
     );

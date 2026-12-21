@@ -1,14 +1,20 @@
 // @vitest-environment jsdom
-import { cleanup, screen, waitFor } from "@testing-library/react";
+import { cleanup, renderHook, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { changeLanguage } from "../i18n";
-import { renderWithQueryClient } from "../test/test-utils";
+import { invalidateLive } from "./queryKeys";
+import {
+  createQueryClientWrapper,
+  createTestQueryClient,
+  renderWithQueryClient,
+} from "../test/test-utils";
 
 const mocks = vi.hoisted(() => ({
   connectOrigin: vi.fn(),
   pushFirst: vi.fn(),
+  getRemoteSetup: vi.fn(),
 }));
 const ipcMocks = vi.hoisted(() => ({
   hasGithubToken: vi.fn(),
@@ -23,6 +29,7 @@ const {
   chooseOwner,
   isValidRepositoryName,
   pushOffer,
+  useRemoteSetup,
   resolveSelectedOwner,
   suggestRepositoryName,
   summaryTarget,
@@ -50,6 +57,43 @@ afterEach(async () => {
 });
 
 describe("repository setup rules", () => {
+  it("does not read remote setup until a repository root is available", () => {
+    renderHook(() => useRemoteSetup(null), {
+      wrapper: createQueryClientWrapper(),
+    });
+    expect(mocks.getRemoteSetup).not.toHaveBeenCalled();
+  });
+
+  it("refreshes only the active root and hides its previous setup after an error", async () => {
+    const client = createTestQueryClient();
+    const setup = {
+      root: "/repo",
+      head: { kind: "Branch", branch: "main", tip: "a".repeat(40) },
+      origin: { kind: "Present", url: "https://example.com/repo.git" },
+      offer: { kind: "Blocked", reason: { kind: "UnsafeDestination" } },
+    };
+    mocks.getRemoteSetup.mockResolvedValue({ status: "ok", data: setup });
+    const { result } = renderHook(() => useRemoteSetup("/repo"), {
+      wrapper: createQueryClientWrapper(client),
+    });
+    await waitFor(() => {
+      expect(result.current.data).toEqual(setup);
+    });
+    expect(mocks.getRemoteSetup).toHaveBeenCalledWith("/repo");
+
+    mocks.getRemoteSetup.mockResolvedValue({
+      status: "error",
+      error: { kind: "Git", message: "refresh failed" },
+    });
+    await invalidateLive(client, "/repo", "metadata");
+    await waitFor(() => {
+      expect(result.current.isError).toBe(true);
+    });
+    expect(result.current.data).toBeUndefined();
+    expect(mocks.getRemoteSetup).toHaveBeenCalledTimes(2);
+    client.clear();
+  });
+
   it("proposes the folder name and checks names conservatively", () => {
     expect(suggestRepositoryName("/a/b/mi-proyecto")).toBe("mi-proyecto");
     for (const bad of ["..", ".", "a b", "x.git", "", "a".repeat(101)]) {

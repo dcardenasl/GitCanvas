@@ -9,9 +9,11 @@ import type {
   PushOutcome,
   RepositoryOwner,
   RepositoryOwners,
+  RemoteSetup,
 } from "../bindings";
 import { errorMessage } from "../lib/errors";
 import { projectName } from "./projectNames";
+import { queryKeys } from "./queryKeys";
 
 /** Longest repository name the dialog accepts (CR-D9). */
 export const MAX_NAME_LENGTH = 100;
@@ -151,6 +153,24 @@ export function connectOrigin(
 /** Pushes the current branch to `origin` and sets its upstream. */
 export function pushFirst(path: string): Promise<PushOutcome> {
   return unwrap(commands.pushFirst(path));
+}
+
+/** Reads the current authorized repository's safe push destination snapshot. */
+export function useRemoteSetup(root: string | null) {
+  const query = useQuery<RemoteSetup>({
+    queryKey: queryKeys.remoteSetup(root),
+    queryFn: () => {
+      if (root === null) throw new Error("Repository root is required");
+      return unwrap(commands.getRemoteSetup(root));
+    },
+    enabled: root !== null,
+    staleTime: 0,
+    retry: false,
+    refetchOnWindowFocus: false,
+  });
+  // React Query retains data after a failed refetch. A destination snapshot
+  // must stop being actionable as soon as it can no longer be refreshed.
+  return query.isError ? { ...query, data: undefined } : query;
 }
 
 /** Asks once to create the repository; never retried here. */
