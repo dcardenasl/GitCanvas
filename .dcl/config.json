@@ -34,7 +34,9 @@
   "verificacion_fuera_sandbox": [
     "npm test && PATH=\"$HOME/.cargo/bin:$PATH\" cargo test --workspace",
     "npm test",
-    "PATH=\"$HOME/.cargo/bin:$PATH\" cargo test --workspace"
+    "PATH=\"$HOME/.cargo/bin:$PATH\" cargo test --workspace",
+    "GITCANVAS_E2E_FIXTURE_KIND=remote-setup npx wdio run ./wdio.conf.ts --spec e2e/remote-setup.spec.ts",
+    "npm run test:e2e"
   ],
   "changelog": "CHANGELOG.md",
   "readme_latest": true,
