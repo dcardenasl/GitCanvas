@@ -2,8 +2,13 @@
 import { act, cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useState } from "react";
 
-import type { PullOutcome } from "../../bindings";
+import type {
+  ConfirmedPushOutcome,
+  PullOutcome,
+  PushPlan,
+} from "../../bindings";
 import { changeLanguage } from "../../i18n";
 import { createIpcMocks, renderWithQueryClient } from "../../test/test-utils";
 
@@ -11,8 +16,10 @@ const mockIpc = createIpcMocks([
   "checkoutBranch",
   "pullFastForward",
   "pushCurrentBranch",
+  "pushFirst",
 ] as const);
-const { checkoutBranch, pullFastForward, pushCurrentBranch } = mockIpc;
+const { checkoutBranch, pullFastForward, pushCurrentBranch, pushFirst } =
+  mockIpc;
 
 vi.mock("../../lib/ipc", () => mockIpc);
 
@@ -22,13 +29,31 @@ const { openTestProject, resetWorkspace } =
   await import("../../test/workspace");
 
 const OTHER = { path: "/tmp/another-repo", name: "another-repo" };
+const PLAN: PushPlan = {
+  root: "/tmp/repo",
+  mode: { kind: "Tracked" },
+  branch: "dev",
+  tip: "a".repeat(40),
+  remote: "origin",
+  target_ref: "refs/heads/dev",
+  push_url: "https://example.com/r.git",
+};
 
 /** Wires the actions the way the shell does, plus a control that switches branch. */
 function Harness({ path = "/tmp/repo" }: { readonly path?: string }) {
+  const [plan, setPlan] = useState(PLAN);
   const actions = useGitActions(path);
   return (
     <>
-      <Actions actions={actions} currentBranch="dev" />
+      <Actions actions={actions} currentBranch="dev" pushPlan={plan} />
+      <button
+        type="button"
+        onClick={() => {
+          setPlan({ ...PLAN, tip: "b".repeat(40) });
+        }}
+      >
+        change plan
+      </button>
       <button
         type="button"
         onClick={() => {
@@ -117,10 +142,8 @@ describe("Actions", () => {
 
   it("pushes once the confirmation is accepted", async () => {
     pushCurrentBranch.mockResolvedValue({
-      kind: "Pushed",
-      branch: "dev",
-      remote: "origin",
-    });
+      Pushed: { branch: "dev", remote: "origin" },
+    } satisfies ConfirmedPushOutcome);
     renderActions();
 
     await userEvent.click(
@@ -131,15 +154,69 @@ describe("Actions", () => {
     );
 
     await waitFor(() => {
-      expect(pushCurrentBranch).toHaveBeenCalledWith("/tmp/repo");
+      expect(pushCurrentBranch).toHaveBeenCalledWith("/tmp/repo", PLAN);
     });
+  });
+
+  it("sends the plan captured when confirmation opened even after refreshed props", async () => {
+    pushCurrentBranch.mockResolvedValue({
+      Pushed: { branch: "dev", remote: "origin" },
+    });
+    renderActions();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Enviar cambios" }),
+    );
+    await userEvent.click(screen.getByRole("button", { name: "change plan" }));
+    await userEvent.click(
+      screen.getByRole("button", { name: "Enviar", hidden: true }),
+    );
+    await waitFor(() => {
+      expect(pushCurrentBranch).toHaveBeenCalledWith("/tmp/repo", PLAN);
+    });
+  });
+
+  it("does not dispatch a confirmation after its repository loses the active tab", async () => {
+    renderActions();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Enviar cambios" }),
+    );
+    openTestProject(OTHER);
+    await userEvent.click(
+      screen.getByRole("button", { name: "Enviar", hidden: true }),
+    );
+    expect(pushCurrentBranch).not.toHaveBeenCalled();
+    expect(pushFirst).not.toHaveBeenCalled();
+  });
+
+  it("dispatches a captured first-push plan only to pushFirst", async () => {
+    const firstPlan = { ...PLAN, mode: { kind: "First" as const } };
+    function FirstHarness() {
+      const actions = useGitActions("/tmp/repo");
+      return (
+        <Actions actions={actions} currentBranch="dev" pushPlan={firstPlan} />
+      );
+    }
+    pushFirst.mockResolvedValue({
+      Pushed: { branch: "dev", remote: "origin" },
+    });
+    renderWithQueryClient(<FirstHarness />);
+    await userEvent.click(
+      screen.getByRole("button", { name: "Enviar cambios" }),
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: "Enviar", hidden: true }),
+    );
+    await waitFor(() => {
+      expect(pushFirst).toHaveBeenCalledWith("/tmp/repo", firstPlan);
+    });
+    expect(pushFirst).toHaveBeenCalledTimes(1);
+    expect(pushCurrentBranch).not.toHaveBeenCalled();
   });
 
   it("explains a rejected push instead of retrying with force", async () => {
     pushCurrentBranch.mockResolvedValue({
-      kind: "RejectedNonFastForward",
-      branch: "dev",
-    });
+      RejectedNonFastForward: { branch: "dev" },
+    } satisfies ConfirmedPushOutcome);
     renderActions();
 
     await userEvent.click(
@@ -331,6 +408,7 @@ describe("Actions", () => {
         ["history", "/tmp/repo"],
         ["refs", "/tmp/repo"],
         ["repository-worktrees", "/tmp/repo"],
+        ["remote-setup", "/tmp/repo"],
         ["worktree", "/tmp/repo"],
         ["worktree-file-diff", "/tmp/repo"],
         ["worktree-fingerprint", "/tmp/repo"],

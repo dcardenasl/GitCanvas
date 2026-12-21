@@ -28,17 +28,20 @@
   ],
   "comandos": {
     "rapido": "npm test && npm run lint",
-    "completo": "npm test && cargo test --workspace",
+    "completo": "npm test && PATH=\"$HOME/.cargo/bin:$PATH\" cargo test --workspace",
     "build": "npm run tauri build"
   },
   "verificacion_fuera_sandbox": [
-    "npm test && cargo test --workspace",
+    "npm test && PATH=\"$HOME/.cargo/bin:$PATH\" cargo test --workspace",
     "npm test",
-    "cargo test --workspace"
+    "PATH=\"$HOME/.cargo/bin:$PATH\" cargo test --workspace",
+    "GITCANVAS_E2E_FIXTURE_KIND=remote-setup npx wdio run ./wdio.conf.ts --spec e2e/remote-setup.spec.ts",
+    "npm run test:e2e",
+    "npx vitest run src/docs"
   ],
   "changelog": "CHANGELOG.md",
   "readme_latest": true,
-  "kit_version": "0.3",
+  "kit_version": "0.4",
   "regenerables": [
     "node_modules",
     "target",

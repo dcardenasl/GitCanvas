@@ -12,6 +12,12 @@
 # "first launch" the bridge actually needs. See TASKS.md R-3.1.
 set -Eeuo pipefail
 
+# On Windows the workflow starts this script through Git Bash from PowerShell.
+# Convert Node's Windows install path explicitly so node and npx stay visible.
+if [[ -n "${GITCANVAS_NODE_DIR:-}" ]] && command -v cygpath >/dev/null 2>&1; then
+    export PATH="$(cygpath -u "${GITCANVAS_NODE_DIR}"):${PATH}"
+fi
+
 ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "${ROOT_DIR}"
 
@@ -58,6 +64,10 @@ for spec in e2e/*.spec.ts; do
     echo "==> ${spec}"
     if [[ "${spec}" == "e2e/local-changes.spec.ts" ]]; then
         if ! GITCANVAS_E2E_FIXTURE_KIND=local-changes npx wdio run ./wdio.conf.ts --spec "${spec}"; then
+            status=1
+        fi
+    elif [[ "${spec}" == "e2e/remote-setup.spec.ts" ]]; then
+        if ! GITCANVAS_E2E_FIXTURE_KIND=remote-setup npx wdio run ./wdio.conf.ts --spec "${spec}"; then
             status=1
         fi
     elif [[ "${spec}" == "e2e/graph-performance.spec.ts" ]]; then

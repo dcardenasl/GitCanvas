@@ -1,7 +1,13 @@
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
 
-import { checkoutBranch, pullFastForward, pushCurrentBranch } from "../lib/ipc";
+import {
+  checkoutBranch,
+  pullFastForward,
+  pushCurrentBranch,
+  pushFirst,
+} from "../lib/ipc";
+import type { PushPlan } from "../bindings";
 import {
   IDLE_GIT_ACTIONS,
   type BlockedCheckout,
@@ -25,9 +31,10 @@ export interface GitActions {
   readonly notice: Notice | null;
   readonly clearNotice: () => void;
   readonly confirmingPush: boolean;
+  readonly pendingPushPlan: PushPlan | null;
   readonly blocked: BlockedCheckout | null;
   pull: () => void;
-  requestPush: () => void;
+  requestPush: (plan: PushPlan) => void;
   confirmPush: () => void;
   cancelPush: () => void;
   /** Switches branch, asking first if work would be lost. */
@@ -72,6 +79,7 @@ async function run<Outcome>(
   // Not open, or already busy: either way there is nothing to start.
   const tab = tabOf(useWorkspace.getState(), root);
   if (
+    useWorkspace.getState().activeRoot !== root ||
     tab?.verification.status !== "verified" ||
     tab.gitActions.running !== null
   )
@@ -91,6 +99,9 @@ async function run<Outcome>(
       ...problem({ code: "failed", error })(state),
       running: null,
     }));
+    // A failed response may follow a remote write; refresh the snapshot before
+    // allowing another confirmation to be prepared.
+    void invalidateLive(queryClient, root);
   }
 }
 
@@ -100,7 +111,13 @@ export function createGitActionCommands(
   queryClient: QueryClient,
 ): Omit<
   GitActions,
-  "busy" | "pulling" | "pushing" | "notice" | "confirmingPush" | "blocked"
+  | "busy"
+  | "pulling"
+  | "pushing"
+  | "notice"
+  | "confirmingPush"
+  | "pendingPushPlan"
+  | "blocked"
 > {
   const update = (transition: GitTransition) => {
     useWorkspace.getState().updateGitActions(root, transition);
@@ -129,30 +146,41 @@ export function createGitActionCommands(
               refresh: true,
             },
     );
-  const push = () =>
+  const push = (plan: PushPlan) =>
     run(
       root,
       queryClient,
       "push",
-      (state) => ({ ...state, confirmingPush: false }),
-      () => pushCurrentBranch(root),
+      (state) => ({ ...state, pendingPushPlan: null }),
+      () =>
+        plan.mode.kind === "First"
+          ? pushFirst(root, plan)
+          : pushCurrentBranch(root, plan),
       (outcome): Settled =>
-        outcome.kind === "RejectedNonFastForward"
+        "RejectedNonFastForward" in outcome
           ? {
               transition: problem({
                 code: "pushRejected",
-                branch: outcome.branch,
+                branch: outcome.RejectedNonFastForward.branch,
               }),
               refresh: false,
             }
-          : {
-              transition: info({
-                code: "pushed",
-                branch: outcome.branch,
-                remote: outcome.remote,
-              }),
-              refresh: true,
-            },
+          : "Pushed" in outcome
+            ? {
+                transition: info({
+                  code: "pushed",
+                  branch: outcome.Pushed.branch,
+                  remote: outcome.Pushed.remote,
+                }),
+                refresh: true,
+              }
+            : {
+                transition: problem({
+                  code: "failed",
+                  error: new Error(outcome.PushedTrackingNotSaved.reason),
+                }),
+                refresh: true,
+              },
     );
 
   return {
@@ -196,14 +224,16 @@ export function createGitActionCommands(
         },
       );
     },
-    requestPush: () => {
-      update((state) => ({ ...state, confirmingPush: true }));
+    requestPush: (plan) => {
+      // A plan is a snapshot; confirmation never re-reads and silently changes it.
+      update((state) => ({ ...state, pendingPushPlan: plan }));
     },
     confirmPush: () => {
-      void push();
+      const plan = gitActionsOf(useWorkspace.getState(), root)?.pendingPushPlan;
+      if (plan !== null && plan !== undefined) void push(plan);
     },
     cancelPush: () => {
-      update((state) => ({ ...state, confirmingPush: false }));
+      update((state) => ({ ...state, pendingPushPlan: null }));
     },
     checkout: (branch) => {
       void checkout(branch, false, (state) => ({ ...state, notice: null }));
@@ -249,7 +279,8 @@ export function useGitActions(path: string | null): GitActions {
     pulling: state.running === "pull",
     pushing: state.running === "push",
     notice: state.notice,
-    confirmingPush: state.confirmingPush,
+    confirmingPush: state.pendingPushPlan !== null,
+    pendingPushPlan: state.pendingPushPlan,
     blocked: state.blocked,
     ...commands,
   };

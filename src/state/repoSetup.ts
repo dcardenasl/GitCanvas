@@ -6,12 +6,13 @@ import type {
   ConnectOutcome,
   CreateRepositoryOutcome,
   InitOutcome,
-  PushOutcome,
   RepositoryOwner,
   RepositoryOwners,
+  RemoteSetup,
 } from "../bindings";
 import { errorMessage } from "../lib/errors";
 import { projectName } from "./projectNames";
+import { queryKeys } from "./queryKeys";
 
 /** Longest repository name the dialog accepts (CR-D9). */
 export const MAX_NAME_LENGTH = 100;
@@ -85,24 +86,6 @@ export function summaryTarget(
   return `${owner.kind === "Account" ? account : owner.login}/${name}`;
 }
 
-/** What the first-push control may do for a repository (CR-D5, CR-D6). */
-export type PushOffer =
-  /** There is no `origin` to push to; connecting one comes first. */
-  | "noOrigin"
-  /** `origin` exists but the branch has no commit: explain, do not offer. */
-  | "needsCommit"
-  /** Offer the push, behind a confirmation. */
-  | "ready";
-
-/** Decides the first-push offer from what the repository has. */
-export function pushOffer(
-  originUrl: string | null,
-  hasCommits: boolean,
-): PushOffer {
-  if (originUrl === null) return "noOrigin";
-  return hasCommits ? "ready" : "needsCommit";
-}
-
 /** A backend failure of a creation, with the address to connect if any. */
 export class CreateRepositoryFailure extends Error {
   readonly kind: AppError["kind"];
@@ -148,9 +131,22 @@ export function connectOrigin(
   return unwrap(commands.connectOrigin(path, url));
 }
 
-/** Pushes the current branch to `origin` and sets its upstream. */
-export function pushFirst(path: string): Promise<PushOutcome> {
-  return unwrap(commands.pushFirst(path));
+/** Reads the current authorized repository's safe push destination snapshot. */
+export function useRemoteSetup(root: string | null) {
+  const query = useQuery<RemoteSetup>({
+    queryKey: queryKeys.remoteSetup(root),
+    queryFn: () => {
+      if (root === null) throw new Error("Repository root is required");
+      return unwrap(commands.getRemoteSetup(root));
+    },
+    enabled: root !== null,
+    staleTime: 0,
+    retry: false,
+    refetchOnWindowFocus: false,
+  });
+  // React Query retains data after a failed refetch. A destination snapshot
+  // must stop being actionable as soon as it can no longer be refreshed.
+  return query.isError ? { ...query, data: undefined } : query;
 }
 
 /** Asks once to create the repository; never retried here. */
@@ -226,14 +222,6 @@ export function useConnectOrigin(path: string) {
       typeof request === "string"
         ? connectOrigin(path, request)
         : connectOrigin(request.path, request.url),
-    retry: false,
-  });
-}
-
-/** The first push as a mutation. */
-export function usePushFirst(path: string) {
-  return useMutation({
-    mutationFn: () => pushFirst(path),
     retry: false,
   });
 }

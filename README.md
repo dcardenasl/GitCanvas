@@ -92,22 +92,18 @@ GitCanvas is the opposite trade: focused on reading history well.
 > The interface is available in English and Spanish. It follows the system language by
 > default and can be switched from the toolbar.
 
-## Latest: 0.10 — providers, Markdown preview and new repositories
+## Latest: 0.10.2 — connect and push from your workspace
 
 <p align="center">
-  <img src="docs/assets/demo-releases.gif" alt="GitCanvas showing a compact release list, its Markdown notes and downloadable assets" width="800">
+  <img src="docs/assets/remote-setup-first-push.gif" alt="GitCanvas opening the remote connection dialog, reviewing the first push and publishing the current branch" width="800">
 </p>
 
-The release list and its Markdown notes, shown above, now work for GitLab.com too.
-
-GitLab.com joins GitHub for releases, tags and asset downloads on repositories you already
-opened, with one account per provider and separate credentials and caches. Markdown files
-(`.md`, `.markdown`) can be previewed in commits, file history, local changes and stashes,
-with syntax highlighting in code blocks; images, HTML and remote resources stay inert and
-only absolute HTTPS links open. You can also start a repository from the app: initialize a
-folder, create an empty private GitHub repository in your account or an organization, or
-connect a folder with no `origin` to an existing remote, then push explicitly. Earlier
-releases and the full list of changes are in the [changelog](CHANGELOG.md).
+Connect a remote from an opened repository with no `origin`, then review and explicitly
+publish its committed branch when it has no upstream. The first push sends only that branch
+and saves tracking after the remote accepts it. The demo uses temporary local repositories;
+live GitHub creation and push remain unverified (see the
+[verification](docs/verification/v0.10.2.md)). Earlier features and changes are in the
+[changelog](CHANGELOG.md).
 
 ## Install
 
@@ -200,9 +196,12 @@ Documented on purpose rather than discovered later:
 - GitHub and GitLab.com releases and explicit tag fetching require an HTTPS remote on
   that provider. SSH remotes, GitLab self-managed, other providers and several accounts per
   provider are not supported in v0.10. Creating a remote repository works only on GitHub.
+- Connecting an existing project and its first push have only been tested with temporary
+  local repositories. Creating, connecting and pushing against a live GitHub account or
+  CITTVM remain unverified (`CR-G2`).
 - The v0.10 GitLab flow has not been smoke-tested against the real gitlab.com, the Markdown
   preview has not been measured for performance in a production build, and the Windows and
-  Linux behavior of v0.10 is unverified. These gates stay open in `TASKS.md`.
+  Linux behavior of the current release is unverified. These gates stay open in `TASKS.md`.
 - The v0.9 authors/releases flow has macOS/WebKit E2E coverage against a local synthetic
   GitHub API and reviewed English/Spanish, light/dark screenshots. The installed macOS
   0.9.0 candidate was also tested with the live v0.8.0 GitHub release, including its

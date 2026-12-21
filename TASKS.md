@@ -5,7 +5,7 @@
 > [`ARCHIVES.md`](ARCHIVES.md). Secuencia de versiones:
 > [roadmap](ROADMAP.md).
 
-**Estado al 2026-12-18:** v0.4–v0.10.0 publicadas; patch v0.10.1 cerrado en `dev` para release (cola archivada en `ARCHIVES.md`). v0.11 (escrituras locales seguras: stash y ramas locales) tiene plan y cola a la espera de aprobación.
+**Estado al 2026-12-21.** v0.10.2 está en cierre de release tras completar RP-0 a RP-5. El plan de escrituras locales y los ADR 0020 y 0021 siguen pendientes de aprobación.
 
 **Estado de trabajo:** rama `dev`. Se preservan sin seguimiento `docs/audits/evidence/`,
 `docs/media/`, `install-backups/` y `tools/demo/record-v05*`; no agregarlos a commits. No
@@ -13,7 +13,7 @@ crear tags ni publicar como parte de la implementación; los bumps son del flujo
 
 ## Siguiente paso
 
-El patch **v0.10.1** está cerrado en `dev` para su publicación mediante `dcl-release` ([verificación v0.10.1](docs/verification/v0.10.1.md)). Después sigue **v0.11** (escrituras locales seguras: stash y ramas locales), cuyo [plan](docs/plan/2026-12-16-v0.11-implementacion.md) y ADR 0020 y 0021 esperan aprobación antes de `EL-1`. Tags, remotos, fetch y diferencias pasan a v0.12; preparar archivos y crear commits a v0.13.
+Preparar el plan de la siguiente versión, v0.11, a partir de sus ADR y cuando David apruebe el alcance.
 
 ## Gates abiertos y seguimiento histórico
 
@@ -90,6 +90,11 @@ bloquean el desarrollo de v0.9.
       en Linux). No se relajan lints ni políticas para esta entrega.
       → `docs: close the workspace series and record the v0.3.0 verification`
 
+- [ ] **V010-VERIFY-CR-G2-REMOTE-SETUP — Conexión y primer push con GitHub real.**
+      **Pendiente, sin evidencia:** creación/conexión y primer push contra cuenta GitHub real y CITTVM. La demo nativa y E2E usan repositorios temporales; no prueban un servicio real.
+- [ ] **V010-VERIFY-REMOTE-SETUP-PREVIOUS — Comparar el recorrido con v0.10.1.**
+      **Pendiente, sin evidencia:** ejecutar en la versión anterior el caso 10 y registrar visualmente la ausencia de los controles. La revisión de v0.10.1 documenta el defecto, pero no es una comparación nativa.
+
 ### v0.11: Escrituras locales seguras
 
 Plan: [docs/plan/2026-12-16-v0.11-implementacion.md](docs/plan/2026-12-16-v0.11-implementacion.md). ADR 0020 y 0021 en `Proposed` hasta que David apruebe el plan. La cola empieza solo después de esa aprobación.
@@ -111,7 +116,7 @@ Plan: [docs/plan/2026-12-16-v0.11-implementacion.md](docs/plan/2026-12-16-v0.11-
 ### Entregas posteriores
 
 v0.9 contribuyentes/releases → v0.10 proveedores, Markdown y crear/conectar repositorios →
-v0.11 escrituras locales seguras (base de escrituras,
+parche de conexión y primer push → v0.11 escrituras locales seguras (base de escrituras,
 stash y ramas locales) → v0.12 tags, remotos, fetch y diferencias → v0.13 preparar/crear commits. Objetivos de
 planificación, sin fechas ni bumps. Desglosar cada entrega al prepararla siguiendo el
 roadmap y los acuerdos existentes. Crear o retirar worktrees sigue reservado sin versión.

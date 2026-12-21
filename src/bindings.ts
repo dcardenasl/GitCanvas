@@ -125,11 +125,13 @@ export const commands = {
 	/**  Fetches and fast-forwards the current branch, reporting anything else. */
 	pullFastForward: (path: string) => typedError<PullOutcome, AppError>(__TAURI_INVOKE("pull_fast_forward", { path })),
 	/**  Pushes the current branch to its remote. */
-	pushCurrentBranch: (path: string) => typedError<PushOutcome, AppError>(__TAURI_INVOKE("push_current_branch", { path })),
+	pushCurrentBranch: (path: string, plan: PushPlan) => typedError<ConfirmedPushOutcome, AppError>(__TAURI_INVOKE("push_current_branch", { path, plan })),
 	/**  Turns a folder into a repository with no commits and authorizes it. */
 	initRepository: (path: string) => typedError<InitOutcome, AppError>(__TAURI_INVOKE("init_repository", { path })),
 	/**  Adds `origin` to a repository that has none; reports the existing one otherwise. */
 	connectOrigin: (path: string, url: string) => typedError<ConnectOutcome, AppError>(__TAURI_INVOKE("connect_origin", { path, url })),
+	/**  Reads the current branch and safe remote destination for the active project. */
+	getRemoteSetup: (path: string) => typedError<RemoteSetup, AppError>(__TAURI_INVOKE("get_remote_setup", { path })),
 	/**  Lists where the stored token can create a repository. Nothing is kept. */
 	githubRepositoryOwners: () => typedError<RepositoryOwners, AppError>(__TAURI_INVOKE("github_repository_owners")),
 	/**
@@ -139,7 +141,7 @@ export const commands = {
 	 */
 	createGithubRepository: (path: string, owner: RepositoryOwner, name: string, isPrivate: boolean) => typedError<CreateRepositoryOutcome, CreateRepositoryError>(__TAURI_INVOKE("create_github_repository", { path, owner, name, isPrivate })),
 	/**  Pushes the current branch to `origin` and makes it the upstream. */
-	pushFirst: (path: string) => typedError<PushOutcome, AppError>(__TAURI_INVOKE("push_first", { path })),
+	pushFirst: (path: string, plan: PushPlan) => typedError<ConfirmedPushOutcome, AppError>(__TAURI_INVOKE("push_first", { path, plan })),
 	/**  Queries release metadata through the independent network-transfer gate. */
 	getReleases: (path: string) => typedError<ReleaseListIpc, AppError>(__TAURI_INVOKE("get_releases", { path })),
 	/**  Selects the release provider from repository remotes without making a network request. */
@@ -453,6 +455,38 @@ export type CommitTreeRequest = {
 	/**  Offset into the directory's sorted direct children. */
 	offset: number,
 };
+
+/**
+ *  The outcome of a push confirmed against a [`PushPlan`].
+ *
+ *  Kept apart from [`PushOutcome`] so current consumers keep compiling until the
+ *  IPC contract migrates.
+ */
+export type ConfirmedPushOutcome =
+/**  The remote accepted the branch and local state is consistent. */
+({ Pushed: {
+	/**  Name of the branch sent. */
+	branch: string,
+	/**  Name of the remote that received it. */
+	remote: string,
+} }) & { PushedTrackingNotSaved?: never; RejectedNonFastForward?: never } |
+/**
+ *  The remote accepted the branch but the upstream could not be recorded
+ *  locally. The push already happened and must not be retried.
+ */
+({ PushedTrackingNotSaved: {
+	/**  Name of the branch sent. */
+	branch: string,
+	/**  Name of the remote that received it. */
+	remote: string,
+	/**  Why the local tracking configuration could not be written. */
+	reason: string,
+} }) & { Pushed?: never; RejectedNonFastForward?: never } |
+/**  Refused: the remote has commits the local branch does not. */
+({ RejectedNonFastForward: {
+	/**  Name of the branch the remote rejected. */
+	branch: string,
+} }) & { Pushed?: never; PushedTrackingNotSaved?: never };
 
 /**  The result of connecting a repository to a remote. */
 export type ConnectOutcome =
@@ -992,18 +1026,30 @@ remote: string } |
 /**  The branch has no upstream to pull from. */
 { kind: "NoUpstream" };
 
-/**  The outcome of a push attempt. */
-export type PushOutcome =
-/**  Successfully pushed the checked-out branch. */
-{ kind: "Pushed";
-/**  Name of the branch sent. */
-branch: string;
-/**  Name of the remote that received it. */
-remote: string } |
-/**  Refused: the remote has commits the local branch does not. */
-{ kind: "RejectedNonFastForward";
-/**  Name of the branch the remote rejected. */
-branch: string };
+/**  Push mode captured in a plan. */
+export type PushMode =
+/**  Publish a branch without existing tracking configuration. */
+{ kind: "First" } |
+/**  Send to the branch's configured upstream. */
+{ kind: "Tracked" };
+
+/**  Immutable destination snapshot that later push confirmation must match. */
+export type PushPlan = {
+	/**  Canonical repository root. */
+	root: string,
+	/**  Whether this is the first push or an existing tracked push. */
+	mode: PushMode,
+	/**  Checked out local branch. */
+	branch: string,
+	/**  Full commit id to send. */
+	tip: string,
+	/**  Remote name. */
+	remote: string,
+	/**  Full branch reference on the destination. */
+	target_ref: string,
+	/**  Effective push destination without embedded credentials. */
+	push_url: string,
+};
 
 /**  Why a stored workspace was set aside. */
 export type RecoveryKind =
@@ -1107,6 +1153,70 @@ export type ReleaseSource =
 	/**  Namespace and project path, preserving its original case. */
 	path: string,
 } }) & { github?: never };
+
+/**  A typed reason that no push can be offered. */
+export type RemoteBlockReason =
+/**  There is no commit to send. */
+{ kind: "NeedsCommit" } |
+/**  HEAD is detached and has no branch name. */
+{ kind: "DetachedHead" } |
+/**  No origin is configured. */
+{ kind: "NoOrigin" } |
+/**  Branch tracking configuration is incomplete or ambiguous. */
+{ kind: "InvalidTracking" } |
+/**  Remote destination cannot be safely resolved. */
+{ kind: "UnsafeDestination" };
+
+/**  The active HEAD state. */
+export type RemoteHead =
+/**  HEAD points at an unborn local branch. */
+{ kind: "Unborn";
+/**  Initial branch name when HEAD is symbolic. */
+branch: string | null } |
+/**  HEAD points directly at a commit. */
+{ kind: "Detached";
+/**  Full commit id targeted by HEAD. */
+tip: string } |
+/**  HEAD points at a local branch and commit. */
+{ kind: "Branch";
+/**  Checked out local branch name. */
+branch: string;
+/**  Full commit id targeted by the branch. */
+tip: string };
+
+/**  Whether the current branch can be pushed. */
+export type RemoteOffer =
+/**  A specific prerequisite prevents a safe push. */
+{ kind: "Blocked";
+/**  Why the push is unavailable. */
+reason: RemoteBlockReason } |
+/**  A complete snapshot for a push confirmation. */
+{ kind: "Ready";
+/**  Complete plan to show before a push. */
+plan: PushPlan };
+
+/**  Safe display state for origin. */
+export type RemoteOrigin =
+/**  No origin URL or push URL is configured. */
+{ kind: "Absent" } |
+/**  Origin exists and has a safe display URL. */
+{ kind: "Present";
+/**  Sanitized origin URL. */
+url: string } |
+/**  Origin exists but cannot be represented without leaking unsafe data. */
+{ kind: "Unavailable" };
+
+/**  A safe snapshot of the active repository state used to decide remote actions. */
+export type RemoteSetup = {
+	/**  Canonical authorized working-tree root. */
+	root: string,
+	/**  The currently checked out HEAD state. */
+	head: RemoteHead,
+	/**  The configured origin, when it can be shown safely. */
+	origin: RemoteOrigin,
+	/**  Whether a push can be offered from the current state. */
+	offer: RemoteOffer,
+};
 
 export type RepositoryChangedEvent = {
 	path: string,

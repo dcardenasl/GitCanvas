@@ -12,7 +12,7 @@ use std::{cell::RefCell, rc::Rc};
 
 use git2::{
     build::CheckoutBuilder, AnnotatedCommit, AutotagOption, BranchType, ErrorCode, FetchOptions,
-    PushOptions, RemoteCallbacks, Repository, StatusOptions,
+    PushOptions, Remote, RemoteCallbacks, Repository, StatusOptions,
 };
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -20,6 +20,7 @@ use specta::Type;
 use crate::{
     error::AppError,
     provider::credentials::{self, OperationScope},
+    repo_setup::{get_remote_setup, PushMode, PushPlan, RemoteOffer},
     repository::ActiveRepo,
 };
 
@@ -331,7 +332,8 @@ pub fn push_current_branch(active: &ActiveRepo) -> Result<PushOutcome, AppError>
     }
 
     let refspec = format!("{head_name}:{target_ref}");
-    push_refspec(&repo, &refspec, branch_name, remote_name)
+    let mut remote = repo.find_remote(&remote_name)?;
+    push_refspec(&mut remote, &refspec, branch_name, remote_name)
 }
 
 /// Pushes the current branch to `origin` under its own name and then makes that
@@ -356,7 +358,14 @@ pub fn push_first(active: &ActiveRepo) -> Result<PushOutcome, AppError> {
     let (branch_name, head_name) = current_branch(&repo, "push")?;
 
     let refspec = format!("{head_name}:{head_name}");
-    let outcome = push_refspec(&repo, &refspec, branch_name.clone(), "origin".to_owned())?;
+    let mut remote = repo.find_remote("origin")?;
+    let outcome = push_refspec(
+        &mut remote,
+        &refspec,
+        branch_name.clone(),
+        "origin".to_owned(),
+    )?;
+    drop(remote);
 
     if matches!(outcome, PushOutcome::Pushed { .. }) {
         let mut config = repo.config()?;
@@ -368,13 +377,11 @@ pub fn push_first(active: &ActiveRepo) -> Result<PushOutcome, AppError> {
 
 /// Sends one refspec and reads back what the remote did with it.
 fn push_refspec(
-    repo: &Repository,
+    remote: &mut Remote<'_>,
     refspec: &str,
     branch_name: String,
     remote_name: String,
 ) -> Result<PushOutcome, AppError> {
-    let mut remote = repo.find_remote(&remote_name)?;
-
     let refusal: Rc<RefCell<Option<String>>> = Rc::default();
     let mut callbacks = remote_callbacks(OperationScope::Push);
     callbacks.push_update_reference({
@@ -419,6 +426,112 @@ fn push_refspec(
             "the remote refused the push: {message}"
         ))),
     }
+}
+
+/// The outcome of a push confirmed against a [`PushPlan`].
+///
+/// Kept apart from [`PushOutcome`] so current consumers keep compiling until the
+/// IPC contract migrates.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
+pub enum ConfirmedPushOutcome {
+    /// The remote accepted the branch and local state is consistent.
+    Pushed {
+        /// Name of the branch sent.
+        branch: String,
+        /// Name of the remote that received it.
+        remote: String,
+    },
+    /// The remote accepted the branch but the upstream could not be recorded
+    /// locally. The push already happened and must not be retried.
+    PushedTrackingNotSaved {
+        /// Name of the branch sent.
+        branch: String,
+        /// Name of the remote that received it.
+        remote: String,
+        /// Why the local tracking configuration could not be written.
+        reason: String,
+    },
+    /// Refused: the remote has commits the local branch does not.
+    RejectedNonFastForward {
+        /// Name of the branch the remote rejected.
+        branch: String,
+    },
+}
+
+/// Pushes exactly what `plan` describes, after checking it is still current.
+///
+/// The plan is rejected, with no write anywhere, when the root, HEAD, branch,
+/// tracking, remote, target ref or push URL differ from what the plan captured.
+/// For a first push the upstream is written only after the remote accepted the
+/// update; a rejection or error leaves both tracking keys untouched. A tracked
+/// push never edits configuration.
+///
+/// # Errors
+///
+/// Returns [`AppError::Conflict`] when the plan is stale, and otherwise fails as
+/// [`push_current_branch`] does. A local failure after the remote accepted the
+/// update is not an error: it is [`ConfirmedPushOutcome::PushedTrackingNotSaved`].
+pub fn push_confirmed(
+    active: &ActiveRepo,
+    plan: &PushPlan,
+) -> Result<ConfirmedPushOutcome, AppError> {
+    push_confirmed_with(active, plan, record_tracking)
+}
+
+/// [`push_confirmed`] with the post-push tracking writer injected, so tests can
+/// simulate a local write failure after remote acceptance.
+#[doc(hidden)]
+pub fn push_confirmed_with(
+    active: &ActiveRepo,
+    plan: &PushPlan,
+    record: impl FnOnce(&Repository, &PushPlan) -> Result<(), git2::Error>,
+) -> Result<ConfirmedPushOutcome, AppError> {
+    let repo = active.open()?;
+    // Resolve the destination once; the validation below proves this very handle
+    // still matches the plan, and the transmission reuses it.
+    let mut remote = repo.find_remote(&plan.remote).map_err(|_| stale_plan())?;
+
+    match get_remote_setup(active)?.offer {
+        RemoteOffer::Ready { plan: current } if current == *plan => {}
+        _ => return Err(stale_plan()),
+    }
+    let head_name = format!("refs/heads/{}", plan.branch);
+    let refspec = format!("{head_name}:{}", plan.target_ref);
+    let outcome = push_refspec(
+        &mut remote,
+        &refspec,
+        plan.branch.clone(),
+        plan.remote.clone(),
+    )?;
+    drop(remote);
+
+    Ok(match outcome {
+        PushOutcome::RejectedNonFastForward { branch } => {
+            ConfirmedPushOutcome::RejectedNonFastForward { branch }
+        }
+        PushOutcome::Pushed { branch, remote } => {
+            match (plan.mode == PushMode::First).then(|| record(&repo, plan)) {
+                Some(Err(error)) => ConfirmedPushOutcome::PushedTrackingNotSaved {
+                    branch,
+                    remote,
+                    reason: error.message().to_owned(),
+                },
+                _ => ConfirmedPushOutcome::Pushed { branch, remote },
+            }
+        }
+    })
+}
+
+fn stale_plan() -> AppError {
+    AppError::Conflict(
+        "the push destination changed since it was confirmed; review it and try again".to_owned(),
+    )
+}
+
+fn record_tracking(repo: &Repository, plan: &PushPlan) -> Result<(), git2::Error> {
+    let mut config = repo.config()?;
+    config.set_str(&format!("branch.{}.remote", plan.branch), &plan.remote)?;
+    config.set_str(&format!("branch.{}.merge", plan.branch), &plan.target_ref)
 }
 
 #[cfg(test)]

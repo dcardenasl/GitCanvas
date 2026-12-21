@@ -207,9 +207,55 @@ const FORWARDS: [string, () => Promise<unknown>, string, unknown[]][] = [
   ],
   [
     "pushCurrentBranch",
-    () => ipc.pushCurrentBranch(PATH),
+    () =>
+      ipc.pushCurrentBranch(PATH, {
+        root: PATH,
+        mode: { kind: "Tracked" },
+        branch: "main",
+        tip: "a".repeat(40),
+        remote: "origin",
+        target_ref: "refs/heads/main",
+        push_url: "https://example.com/r.git",
+      }),
     "pushCurrentBranch",
-    [PATH],
+    [
+      PATH,
+      {
+        root: PATH,
+        mode: { kind: "Tracked" },
+        branch: "main",
+        tip: "a".repeat(40),
+        remote: "origin",
+        target_ref: "refs/heads/main",
+        push_url: "https://example.com/r.git",
+      },
+    ],
+  ],
+  [
+    "pushFirst",
+    () =>
+      ipc.pushFirst(PATH, {
+        root: PATH,
+        mode: { kind: "First" },
+        branch: "main",
+        tip: "a".repeat(40),
+        remote: "origin",
+        target_ref: "refs/heads/main",
+        push_url: "https://example.com/r.git",
+      }),
+    "pushFirst",
+    [
+      PATH,
+      {
+        root: PATH,
+        mode: { kind: "First" },
+        branch: "main",
+        tip: "a".repeat(40),
+        remote: "origin",
+        target_ref: "refs/heads/main",
+        push_url: "https://example.com/r.git",
+      },
+    ],
   ],
   [
     "getFileContent",

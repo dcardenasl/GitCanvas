@@ -97,6 +97,7 @@ fn specta_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             commands::actions::push_current_branch,
             commands::repo_setup::init_repository,
             commands::repo_setup::connect_origin,
+            commands::repo_setup::get_remote_setup,
             commands::repo_setup::github_repository_owners,
             commands::repo_setup::create_github_repository,
             commands::repo_setup::push_first,

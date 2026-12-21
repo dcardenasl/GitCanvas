@@ -22,13 +22,15 @@ import type {
   CommitImageRequest,
   WorktreeImageRequest,
   StashImageRequest,
+  PushPlan,
 } from "../../bindings";
 
 export type {
   CheckoutOutcome,
   DirtyPath,
   PullOutcome,
-  PushOutcome,
+  ConfirmedPushOutcome,
+  PushPlan,
   CloneProgressEvent,
   GitHubRepository,
   CommitDiff,
@@ -140,8 +142,11 @@ export const checkoutBranch = (path: string, branch: string, force: boolean) =>
 export const pullFastForward = (path: string) =>
   result(commands.pullFastForward(path));
 /** Pushes the current branch to its remote. */
-export const pushCurrentBranch = (path: string) =>
-  result(commands.pushCurrentBranch(path));
+export const pushCurrentBranch = (path: string, plan: PushPlan) =>
+  result(commands.pushCurrentBranch(path, plan));
+/** Pushes a newly connected branch to its captured origin destination. */
+export const pushFirst = (path: string, plan: PushPlan) =>
+  result(commands.pushFirst(path, plan));
 
 /** Reads a file's full contents as it stands at a commit. */
 export const getFileContent = (path: string, request: FileContentRequest) =>

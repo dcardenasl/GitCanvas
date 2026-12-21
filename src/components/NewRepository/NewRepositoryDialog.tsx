@@ -147,8 +147,13 @@ export function NewRepositoryDialog({
       { path: folderPath, owner: resolvedOwner, name, isPrivate },
       {
         onSuccess: (outcome) => {
-          if (outcome.status === "Created") onCompleted(folderPath);
-          else setExisting(outcome.clone_url);
+          if (outcome.status === "AlreadyExists") {
+            setExisting(outcome.clone_url);
+          } else if (outcome.origin.status === "Connected") {
+            onCompleted(folderPath);
+          } else {
+            setExisting(outcome.origin.url);
+          }
         },
       },
     );
@@ -159,8 +164,9 @@ export function NewRepositoryDialog({
     connect.mutate(
       { path: folderPath, url },
       {
-        onSuccess: () => {
-          onCompleted(folderPath);
+        onSuccess: (outcome) => {
+          if (outcome.status === "Connected") onCompleted(folderPath);
+          else setExisting(outcome.url);
         },
       },
     );

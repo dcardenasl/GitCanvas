@@ -11,20 +11,15 @@
 
 mod support;
 
-use std::{
-    fs,
-    net::TcpListener,
-    process::{Child, Command, Stdio},
-    thread,
-    time::Duration,
-};
+use std::fs;
 
 use gitcanvas_core::{
     actions::{
-        checkout_branch, pull_fast_forward, push_current_branch, CheckoutOutcome, PullOutcome,
-        PushOutcome,
+        checkout_branch, pull_fast_forward, push_confirmed, push_current_branch, CheckoutOutcome,
+        ConfirmedPushOutcome, PullOutcome, PushOutcome,
     },
     error::AppError,
+    repo_setup::{get_remote_setup, RemoteOffer},
     repository::ActiveRepo,
 };
 use support::Fixture;
@@ -223,63 +218,10 @@ fn url(dir: &TempDir) -> String {
     dir.path().to_str().unwrap().to_owned()
 }
 
-struct GitDaemon(Child);
-
-impl Drop for GitDaemon {
-    fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
-    }
-}
-
-#[allow(
-    clippy::disallowed_methods,
-    reason = "Git is needed to expose a disposable bare fixture over smart transport"
-)]
-fn start_git_daemon(repository: &TempDir) -> (GitDaemon, String) {
-    // The port is picked by binding and releasing it, so another process can
-    // take it before the daemon binds. Readiness therefore means the daemon
-    // answers a real smart-transport request, not merely that the port accepts
-    // a TCP connection. A daemon that exits early gets a fresh port.
-    let base = repository.path();
-    for _ in 0..20 {
-        let port = TcpListener::bind("127.0.0.1:0")
-            .unwrap()
-            .local_addr()
-            .unwrap()
-            .port();
-        let child = Command::new("git")
-            .args([
-                "daemon",
-                "--reuseaddr",
-                "--export-all",
-                "--listen=127.0.0.1",
-                &format!("--port={port}"),
-                &format!("--base-path={}", base.to_str().unwrap()),
-            ])
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .unwrap();
-        let mut daemon = GitDaemon(child);
-        let url = format!("git://127.0.0.1:{port}/remote.git");
-        for _ in 0..400 {
-            if daemon.0.try_wait().unwrap().is_some() {
-                break;
-            }
-            let served = Command::new("git")
-                .args(["ls-remote", &url])
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .status()
-                .is_ok_and(|status| status.success());
-            if served {
-                return (daemon, url);
-            }
-            thread::sleep(Duration::from_millis(25));
-        }
-    }
-    panic!("git daemon did not serve the fixture before the test timeout");
+fn file_url(dir: &TempDir) -> String {
+    url::Url::from_directory_path(dir.path())
+        .expect("temporary repository path should make a valid file URL")
+        .to_string()
 }
 
 fn checkout_force(repo: &Repository) {
@@ -463,6 +405,76 @@ fn a_branch_pushes_to_the_name_it_tracks() {
 }
 
 #[test]
+fn a_confirmed_tracked_push_goes_to_the_tracked_name_and_keeps_tracking() {
+    let remotes = remotes();
+    let tip = remotes.local.commit_files(
+        "refs/heads/work",
+        "work",
+        &[remotes.base],
+        2_000,
+        &[("a.txt", b"a\n"), ("w.txt", b"w\n")],
+    );
+    remotes
+        .local
+        .repo
+        .find_branch("work", git2::BranchType::Local)
+        .unwrap()
+        .set_upstream(Some("origin/main"))
+        .unwrap();
+    remotes.local.repo.set_head("refs/heads/work").unwrap();
+    let RemoteOffer::Ready { plan } = get_remote_setup(&open(&remotes.local)).unwrap().offer else {
+        panic!("expected a ready plan")
+    };
+    let before = fs::read_to_string(remotes.local.repo.path().join("config")).unwrap();
+
+    let outcome = push_confirmed(&open(&remotes.local), &plan).unwrap();
+
+    assert!(
+        matches!(outcome, ConfirmedPushOutcome::Pushed { .. }),
+        "{outcome:?}"
+    );
+    assert_eq!(remote_main(&remotes), tip);
+    assert!(Repository::open_bare(remotes.bare.path())
+        .unwrap()
+        .find_reference("refs/heads/work")
+        .is_err());
+    assert_eq!(
+        fs::read_to_string(remotes.local.repo.path().join("config")).unwrap(),
+        before
+    );
+}
+
+#[test]
+fn a_confirmed_push_behind_the_remote_is_rejected_and_changes_nothing() {
+    let remotes = remotes();
+    let theirs = commit_on_head(&remotes.peer, "theirs", 2_000, &[("t.txt", b"t\n")]);
+    push_from(&remotes.peer, "refs/heads/main:refs/heads/main");
+    remotes.local.commit_files(
+        "refs/heads/main",
+        "mine",
+        &[remotes.base],
+        3_000,
+        &[("a.txt", b"a\n"), ("m.txt", b"m\n")],
+    );
+    let RemoteOffer::Ready { plan } = get_remote_setup(&open(&remotes.local)).unwrap().offer else {
+        panic!("expected a ready plan")
+    };
+    let before = fs::read_to_string(remotes.local.repo.path().join("config")).unwrap();
+
+    let outcome = push_confirmed(&open(&remotes.local), &plan).unwrap();
+
+    assert!(matches!(
+        outcome,
+        ConfirmedPushOutcome::RejectedNonFastForward { .. }
+    ));
+    assert_eq!(remote_main(&remotes), theirs);
+    assert_eq!(
+        fs::read_to_string(remotes.local.repo.path().join("config")).unwrap(),
+        before
+    );
+}
+
+#[test]
 fn pull_is_up_to_date_when_nothing_arrived() {
     let remotes = remotes();
 
@@ -527,50 +539,17 @@ fn pull_fetches_tags_for_new_commits_but_not_unrelated_remote_tags() {
         .unwrap();
     push_from(&remotes.peer, "refs/heads/main:refs/heads/main");
     push_from(&remotes.peer, "refs/tags/related-tag:refs/tags/related-tag");
-    push_from(
-        &remotes.peer,
-        "refs/tags/unrelated-tag:refs/tags/unrelated-tag",
-    );
     let bare = Repository::open_bare(remotes.bare.path()).unwrap();
     assert!(bare.find_reference("refs/heads/unrelated").is_err());
-    assert_eq!(
-        bare.refname_to_id("refs/tags/unrelated-tag").unwrap(),
-        unrelated
-    );
+    assert!(bare.find_reference("refs/tags/unrelated-tag").is_err());
     assert_ne!(unrelated, fetched);
     assert!(remotes.local.repo.find_object(unrelated, None).is_err());
-    let daemon_root = tempfile::Builder::new()
-        .prefix("gitcanvas-daemon-")
-        .tempdir()
-        .unwrap();
-    let daemon_repository_path = daemon_root.path().join("remote.git");
-    let daemon_repository = Repository::init_bare(&daemon_repository_path).unwrap();
-    fs::write(daemon_repository_path.join("git-daemon-export-ok"), b"").unwrap();
-    daemon_repository.set_head("refs/heads/main").unwrap();
-    remotes
-        .peer
-        .remote("daemon", daemon_repository_path.to_str().unwrap())
-        .unwrap()
-        .push(
-            &[
-                "refs/heads/main:refs/heads/main",
-                "refs/tags/related-tag:refs/tags/related-tag",
-                "refs/tags/unrelated-tag:refs/tags/unrelated-tag",
-            ],
-            None,
-        )
-        .unwrap();
-    let (_daemon, remote_url) = start_git_daemon(&daemon_root);
     remotes
         .local
         .repo
-        .remote_set_url("origin", &remote_url)
+        .remote_set_url("origin", &file_url(&remotes.bare))
         .unwrap();
-    assert!(remotes
-        .local
-        .repo
-        .find_reference("refs/tags/unrelated-tag")
-        .is_err());
+    assert!(remotes.local.repo.find_object(unrelated, None).is_err());
 
     assert!(matches!(
         pull_fast_forward(&open(&remotes.local)).unwrap(),

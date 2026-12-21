@@ -24,6 +24,7 @@ export const queryKeys = {
   commit: (repositoryPath: string | null, commitId: string | null) =>
     ["commit", repositoryPath, commitId] as const,
   refs: (repositoryPath: string | null) => ["refs", repositoryPath] as const,
+  remoteSetup: (root: string | null) => ["remote-setup", root] as const,
   stashes: (root: string | null, search?: string, selected?: string | null) =>
     search === undefined
       ? (["stash-list", root] as const)
@@ -129,6 +130,7 @@ function liveKeys(repositoryPath: string, scope: LiveQueryScope): QueryKey[] {
     queryKeys.history(repositoryPath),
     queryKeys.refs(repositoryPath),
     queryKeys.repositoryWorktrees(repositoryPath),
+    queryKeys.remoteSetup(repositoryPath),
   ];
   const worktree: QueryKey[] = [
     queryKeys.worktree(repositoryPath),

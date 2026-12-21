@@ -181,6 +181,11 @@ function removeOwnedFixture(fixture: OwnedFixture): void {
   }
 }
 
+/** Local bare repository the remote-setup spec points `origin` at. */
+function remoteSetupBare(repository: string): string {
+  return path.join(repository, ".git", "e2e-remote.git");
+}
+
 /** Build a temporary fixture before the app starts, then remove it on failure. */
 function createFixtureRepository(
   kind:
@@ -193,6 +198,7 @@ function createFixtureRepository(
     | "stash"
     | "authors-releases"
     | "gitlab-releases"
+    | "remote-setup"
     | "mv19",
 ): OwnedFixture {
   const repository = fs.mkdtempSync(path.join(os.tmpdir(), "gitcanvas-e2e-"));
@@ -536,6 +542,23 @@ function createFixtureRepository(
       return { repository: fs.realpathSync(repository), token };
     }
 
+    if (kind === "remote-setup") {
+      // No origin and no account: the app starts without a remote. The bare
+      // target lives inside `.git`, outside the working tree, so it is removed
+      // with the fixture and never appears as untracked content.
+      fs.writeFileSync(path.join(repository, "base.txt"), "base\n");
+      git("add", "base.txt");
+      git("commit", "-m", "remote setup base");
+      git("branch", "secondary");
+      git("tag", "-a", "witness", "HEAD", "-m", "witness tag");
+      execFileSync(
+        "git",
+        ["init", "--bare", "-b", "main", remoteSetupBare(repository)],
+        { stdio: "pipe" },
+      );
+      return { repository: fs.realpathSync(repository), token };
+    }
+
     if (kind === "workspace") {
       fs.writeFileSync(path.join(repository, "base.txt"), "base\n");
       git("add", "base.txt");
@@ -597,6 +620,7 @@ if (
   fixtureKind !== "stash" &&
   fixtureKind !== "authors-releases" &&
   fixtureKind !== "gitlab-releases" &&
+  fixtureKind !== "remote-setup" &&
   fixtureKind !== "mv19"
 ) {
   throw new Error(`Unsupported E2E fixture kind: ${fixtureKind}`);
@@ -630,6 +654,8 @@ if (ownedFixture !== null) {
   process.env[FIXTURE_TOKEN_ENV] = ownedFixture.token;
 }
 export const e2eRepository = fixture;
+/** Bare repository of the remote-setup fixture (inside its `.git`). */
+export const e2eRemoteBare = remoteSetupBare(fixture);
 export const e2eApiBaseUrl = process.env.GITCANVAS_E2E_API_BASE_URL ?? null;
 
 // The default history fixture also has one real linked worktree. Create it only
