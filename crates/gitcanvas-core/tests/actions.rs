@@ -218,6 +218,12 @@ fn url(dir: &TempDir) -> String {
     dir.path().to_str().unwrap().to_owned()
 }
 
+fn file_url(dir: &TempDir) -> String {
+    url::Url::from_directory_path(dir.path())
+        .expect("temporary repository path should make a valid file URL")
+        .to_string()
+}
+
 fn checkout_force(repo: &Repository) {
     repo.checkout_head(Some(git2::build::CheckoutBuilder::default().force()))
         .unwrap();
@@ -541,7 +547,7 @@ fn pull_fetches_tags_for_new_commits_but_not_unrelated_remote_tags() {
     remotes
         .local
         .repo
-        .remote_set_url("origin", &format!("file://{}", url(&remotes.bare)))
+        .remote_set_url("origin", &file_url(&remotes.bare))
         .unwrap();
     assert!(remotes.local.repo.find_object(unrelated, None).is_err());
 
