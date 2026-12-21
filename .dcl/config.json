@@ -28,13 +28,13 @@
   ],
   "comandos": {
     "rapido": "npm test && npm run lint",
-    "completo": "npm test && cargo test --workspace",
+    "completo": "npm test && PATH=\"$HOME/.cargo/bin:$PATH\" cargo test --workspace",
     "build": "npm run tauri build"
   },
   "verificacion_fuera_sandbox": [
-    "npm test && cargo test --workspace",
+    "npm test && PATH=\"$HOME/.cargo/bin:$PATH\" cargo test --workspace",
     "npm test",
-    "cargo test --workspace"
+    "PATH=\"$HOME/.cargo/bin:$PATH\" cargo test --workspace"
   ],
   "changelog": "CHANGELOG.md",
   "readme_latest": true,
