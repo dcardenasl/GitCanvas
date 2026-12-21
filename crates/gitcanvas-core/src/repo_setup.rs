@@ -129,6 +129,11 @@ pub enum PushMode {
 
 /// Reads the active repository's branch, origin and effective push destination.
 /// Unsafe or ambiguous configuration is represented as a blocked offer.
+///
+/// # Errors
+///
+/// Returns an error if opening the authorized repository fails, its path is not valid
+/// Unicode, or Git cannot read a valid HEAD state.
 pub fn get_remote_setup(active: &ActiveRepo) -> Result<RemoteSetup, AppError> {
     let repository = active.open()?;
     let root = active
@@ -320,9 +325,10 @@ fn safe_remote_address(value: &str) -> Option<String> {
         }
         return Some(parsed.into());
     }
-    if value.starts_with("git@") && value.split_once(':').is_some() {
-        Some(value.to_owned())
-    } else if Path::new(value).is_absolute() || value.starts_with("./") || value.starts_with("../")
+    if (value.starts_with("git@") && value.split_once(':').is_some())
+        || Path::new(value).is_absolute()
+        || value.starts_with("./")
+        || value.starts_with("../")
     {
         Some(value.to_owned())
     } else {
