@@ -1,7 +1,7 @@
 {
   "name": "gitcanvas",
   "private": true,
-  "version": "0.10.1",
+  "version": "0.10.2",
   "license": "MIT",
   "packageManager": "npm@10.9.8",
   "type": "module",
@@ -28,6 +28,7 @@
     "test:e2e": "npm run build && npm run test:e2e:run",
     "test:e2e:run": "PATH=\"$HOME/.cargo/bin:$PATH\" cargo build --release --features e2e,tauri/custom-protocol && bash scripts/run-e2e.sh",
     "record:demo": "node tools/demo/record-demo.mjs",
+    "record:demo:remote-setup": "node tools/demo/record-remote-setup.mjs",
     "record:demo:vertical": "node tools/demo/create-vertical-demo.mjs"
   },
   "dependencies": {

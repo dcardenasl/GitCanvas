@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted — 2026-12-20. David approved this decision and the plan for [RP-1 through RP-4](../plan/2026-12-20-v0.10.2-implementacion.md).
+Accepted and implemented — 2026-12-21. Published in v0.10.2. David approved this decision and the plan for [RP-1 through RP-4](../plan/2026-12-20-v0.10.2-implementacion.md).
 This decision extends [ADR 0019](0019-repository-creation-and-connection.md)
 and preserves [ADR 0006](0006-workspace.md) worktree isolation.
 

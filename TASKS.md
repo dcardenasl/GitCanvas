@@ -5,7 +5,7 @@
 > [`ARCHIVES.md`](ARCHIVES.md). Secuencia de versiones:
 > [roadmap](ROADMAP.md).
 
-**Estado al 2026-12-20.** Publicada v0.10.1. David aprobó el plan del parche v0.10.2 y el ADR 0022 antes de v0.11. El plan de escrituras locales y los ADR 0020 y 0021 siguen pendientes de aprobación.
+**Estado al 2026-12-21.** v0.10.2 está en cierre de release tras completar RP-0 a RP-5. El plan de escrituras locales y los ADR 0020 y 0021 siguen pendientes de aprobación.
 
 **Estado de trabajo:** rama `dev`. Se preservan sin seguimiento `docs/audits/evidence/`,
 `docs/media/`, `install-backups/` y `tools/demo/record-v05*`; no agregarlos a commits. No
@@ -13,13 +13,7 @@ crear tags ni publicar como parte de la implementación; los bumps son del flujo
 
 ## Siguiente paso
 
-Empezar por **RP-1** del [parche de conexión y primer push](docs/plan/2026-12-20-v0.10.2-implementacion.md). Después se retoma el [plan local de v0.11](docs/plan/2026-12-16-v0.11-implementacion.md) cuando David lo apruebe.
-
-### v0.10: Parche v0.10.2 — Conexión y primer push en el proyecto abierto
-
-Plan aprobado el 2026-12-20. Leer la [guía por tarea](docs/plan/2026-12-20-v0.10.2-implementacion.md#tareas-y-dependencias) y el [ADR 0022 aceptado](docs/adr/0022-remote-setup-and-push-confirmation.md). Una fila por ciclo. Ejecutar los pasos internos en orden.
-
-- [x] **RP-0 — Registrar el diagnóstico y planificar el parche.** Revisión del tag en [v0.10.1](docs/verification/v0.10.1.md). Pasaron las 19 pruebas de documentación. → `docs(plan): plan the remote connection and first push fix [RP-0]`
+Preparar el plan de la siguiente versión, v0.11, a partir de sus ADR y cuando David apruebe el alcance.
 
 ## Gates abiertos y seguimiento histórico
 
@@ -95,6 +89,11 @@ bloquean el desarrollo de v0.9.
       transitivos permitidos por la política existente (incluido glib, dependiente de Tauri
       en Linux). No se relajan lints ni políticas para esta entrega.
       → `docs: close the workspace series and record the v0.3.0 verification`
+
+- [ ] **V010-VERIFY-CR-G2-REMOTE-SETUP — Conexión y primer push con GitHub real.**
+      **Pendiente, sin evidencia:** creación/conexión y primer push contra cuenta GitHub real y CITTVM. La demo nativa y E2E usan repositorios temporales; no prueban un servicio real.
+- [ ] **V010-VERIFY-REMOTE-SETUP-PREVIOUS — Comparar el recorrido con v0.10.1.**
+      **Pendiente, sin evidencia:** ejecutar en la versión anterior el caso 10 y registrar visualmente la ausencia de los controles. La revisión de v0.10.1 documenta el defecto, pero no es una comparación nativa.
 
 ### v0.11: Escrituras locales seguras
 

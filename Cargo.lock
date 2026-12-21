@@ -1492,7 +1492,7 @@ dependencies = [
 
 [[package]]
 name = "gitcanvas"
-version = "0.10.1"
+version = "0.10.2"
 dependencies = [
  "filetime",
  "git2",
@@ -1522,7 +1522,7 @@ dependencies = [
 
 [[package]]
 name = "gitcanvas-core"
-version = "0.10.1"
+version = "0.10.2"
 dependencies = [
  "base64 0.21.7",
  "filetime",
