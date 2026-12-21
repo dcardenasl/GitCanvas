@@ -60,6 +60,10 @@ for spec in e2e/*.spec.ts; do
         if ! GITCANVAS_E2E_FIXTURE_KIND=local-changes npx wdio run ./wdio.conf.ts --spec "${spec}"; then
             status=1
         fi
+    elif [[ "${spec}" == "e2e/remote-setup.spec.ts" ]]; then
+        if ! GITCANVAS_E2E_FIXTURE_KIND=remote-setup npx wdio run ./wdio.conf.ts --spec "${spec}"; then
+            status=1
+        fi
     elif [[ "${spec}" == "e2e/graph-performance.spec.ts" ]]; then
         if ! GITCANVAS_E2E_FIXTURE_KIND=graph-performance npx wdio run ./wdio.conf.ts --spec "${spec}"; then
             status=1
