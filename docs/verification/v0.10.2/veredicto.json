@@ -1,0 +1,38 @@
+{
+  "tarea": "v0.10.2",
+  "resultado": "aprobada",
+  "criterios": [
+    {
+      "id": "alcance-tecnico",
+      "paso": true,
+      "evidencia": "RP-1 a RP-5 integradas en dev hasta 0dc563df50db1f300ecabf7dd94c2da44dedcfaa. QA independiente confirmó el baseline, las cinco filas QA y la matriz de diez casos."
+    },
+    {
+      "id": "verificacion-tecnica",
+      "paso": true,
+      "evidencia": "Tras integrar RP-5, npm test && PATH=\"$HOME/.cargo/bin:$PATH\" cargo test --workspace finalizó PASS: JS 113 archivos/1097 pruebas, Tauri 95, core unitario 188 con 1 ignored e integración sin fallos; tres pruebas ignored en total."
+    },
+    {
+      "id": "honestidad-documental",
+      "paso": true,
+      "evidencia": "docs/verification/v0.10.2.md registra baseline, RP-5, comando, resultados, gates pendientes, comparación con v0.10.1 pendiente, aviso sessionId y distribución/tag/publicación sin realizar. doc-check pasó con avisos preexistentes R8 y DCL-REG-5."
+    }
+  ],
+  "riesgos_detectados": [
+    {
+      "categoria": "otro",
+      "descripcion": "La aprobación se limita a implementación y honestidad documental. No autoriza publicación: siguen pendientes GitLab, CR-G2 GitHub real/CITTVM, plataformas, lector de pantalla, capturas visuales y rendimiento; el E2E actual consta cerrado.",
+      "severidad": "media"
+    },
+    {
+      "categoria": "otro",
+      "descripcion": "No se aportaron salidas de release-check, comprobación de manifiestos ni los nueve pasos de cierre. No se certifica el cierre de release ni la ausencia de gates vencidos.",
+      "severidad": "media"
+    },
+    {
+      "categoria": "otro",
+      "descripcion": "Permanecen los avisos TASKS R8, DCL-REG-5 y sessionId de RP-4, y la comparación del caso 10 con v0.10.1 pendiente.",
+      "severidad": "baja"
+    }
+  ]
+}
