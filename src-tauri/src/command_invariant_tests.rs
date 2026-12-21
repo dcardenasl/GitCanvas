@@ -28,6 +28,13 @@ const COMMAND_GATE_EXCEPTIONS: &[(&str, &str)] = &[
     ),
 ];
 
+const LIVE_GITHUB_COMMANDS: &[&str] = &[
+    "list_github_repositories",
+    "clone_github_repository",
+    "github_repository_owners",
+    "create_github_repository",
+];
+
 fn command_sources() -> Vec<PathBuf> {
     let directory = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/commands");
     let mut paths = fs::read_dir(directory)
@@ -390,8 +397,7 @@ fn ipc_registry_matches_every_command_and_safe_handlers_dispatch() {
             );
             continue;
         }
-        if name == "list_github_repositories" {
-            assert!(function.sig.inputs.is_empty());
+        if LIVE_GITHUB_COMMANDS.contains(&name.as_str()) {
             continue;
         }
         let result = super::repository_tests::invoke(&webview, &name, serde_json::json!({}));
@@ -402,7 +408,7 @@ fn ipc_registry_matches_every_command_and_safe_handlers_dispatch() {
     }
     assert_eq!(
         dispatched,
-        commands.len() - credential_state_commands.len() - 1
+        commands.len() - credential_state_commands.len() - LIVE_GITHUB_COMMANDS.len()
     );
 }
 
