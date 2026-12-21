@@ -36,7 +36,8 @@
     "npm test",
     "PATH=\"$HOME/.cargo/bin:$PATH\" cargo test --workspace",
     "GITCANVAS_E2E_FIXTURE_KIND=remote-setup npx wdio run ./wdio.conf.ts --spec e2e/remote-setup.spec.ts",
-    "npm run test:e2e"
+    "npm run test:e2e",
+    "npx vitest run src/docs"
   ],
   "changelog": "CHANGELOG.md",
   "readme_latest": true,
