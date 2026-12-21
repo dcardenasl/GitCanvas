@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Remote setup and first push** — an opened repository without an `origin` can now connect one, and a branch with commits but no upstream can be published once after an explicit confirmation, from the workspace itself. The connection never replaces an existing origin, the push sends only the confirmed branch and its tracking is saved only after the remote accepts it. Covered with local temporary repositories and the native macOS E2E; creation and push against a real GitHub account (CR-G2) remain unverified.
+
 ## [0.10.1] — 2026-12-18
 
 ### Fixed

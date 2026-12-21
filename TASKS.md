@@ -20,7 +20,6 @@ Empezar por **RP-1** del [parche de conexión y primer push](docs/plan/2026-12-2
 Plan aprobado el 2026-12-20. Leer la [guía por tarea](docs/plan/2026-12-20-v0.10.2-implementacion.md#tareas-y-dependencias) y el [ADR 0022 aceptado](docs/adr/0022-remote-setup-and-push-confirmation.md). Una fila por ciclo. Ejecutar los pasos internos en orden.
 
 - [x] **RP-0 — Registrar el diagnóstico y planificar el parche.** Revisión del tag en [v0.10.1](docs/verification/v0.10.1.md). Pasaron las 19 pruebas de documentación. → `docs(plan): plan the remote connection and first push fix [RP-0]`
-- [ ] **RP-5 — Documentar la corrección, la evidencia y los límites.** Plan: [v0.10.2](docs/plan/2026-12-20-v0.10.2-implementacion.md#rp-5-verificación-y-documentación). Depende de RP-4. Archivos: `docs/verification/v0.10.2.md`, `README.md`, `CHANGELOG.md`. Aceptación: (1) La verificación identifica SHA, plataforma, casos, suites y gates no verificados, separando core, IPC, AppShell, Tauri y GitHub real. Pruebas: `npx vitest run src/docs`. (2) README y Unreleased describen la corrección una sola vez y no declaran cerrado CR-G2 sin prueba real autorizada. Pruebas: `npx vitest run src/docs` y `python3 .dcl/dcl.py doc-check`. → `docs(verification): record remote setup and first push coverage [RP-5]`
 
 ## Gates abiertos y seguimiento histórico
 

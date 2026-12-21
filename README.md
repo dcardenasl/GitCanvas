@@ -109,6 +109,12 @@ folder, create an empty private GitHub repository in your account or an organiza
 connect a folder with no `origin` to an existing remote, then push explicitly. Earlier
 releases and the full list of changes are in the [changelog](CHANGELOG.md).
 
+**Unreleased fix.** In an opened repository without an `origin`, you can now connect a
+remote from the workspace, and publish a branch that has commits but no upstream after an
+explicit confirmation. An existing origin is never replaced. This was verified against
+local temporary repositories and the macOS native tests; real GitHub creation and push
+are still unverified (see the [verification](docs/verification/v0.10.2.md)).
+
 ## Install
 
 Download the installer for your system from the
