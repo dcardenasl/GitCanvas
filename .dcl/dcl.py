@@ -661,12 +661,34 @@ def _jobs_requeridos(wf: Path) -> list[list[str]]:
                 grupos.append([m.group(1)])
         elif sang > base and grupos:
             m = re.match(r"\s*name\s*:\s*['\"]?([^'\"#]+?)['\"]?\s*(#.*)?$", linea)
-            if m and "${{" not in m.group(1) and len(grupos[-1]) == 1:
-                grupos[-1].append(m.group(1))
+            if m and len(grupos[-1]) == 1:
+                if "${{" not in m.group(1):
+                    grupos[-1].append(m.group(1))
+                else:
+                    plantilla = _plantilla_job(m.group(1))
+                    if plantilla is not None:
+                        grupos[-1].append(plantilla)
     return grupos
 
 
+class _PlantillaJob(str):
+    """`name` de job con `${{ }}`: calza con los checks que contienen su texto fijo completo, en orden."""
+
+    rx: "re.Pattern[str]"
+
+
+def _plantilla_job(nombre: str):
+    trozos = re.split(r"\$\{\{.*?\}\}", nombre)
+    if not "".join(trozos).strip():
+        return None  # sin texto fijo no calza con cualquiera: queda solo la clave del job
+    p = _PlantillaJob(nombre)
+    p.rx = re.compile(r"(?:.* / )?" + ".+?".join(re.escape(t) for t in trozos) + r"(?: \(.*\))?", re.S)
+    return p
+
+
 def _coincide_job(check: str, nombre: str) -> bool:
+    if isinstance(nombre, _PlantillaJob):
+        return nombre.rx.fullmatch(check) is not None
     return check == nombre or check.startswith(nombre + " (") or check.endswith(" / " + nombre) or (" / " + nombre + " (") in check
 
 
