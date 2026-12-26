@@ -283,19 +283,9 @@ def doc_check(root: Path, cfg: dict) -> Report:
     # R2: TASKS sin cola de versiones publicadas; IDs unicos
     tasks_text = strip_comments(read(root / d["tasks"]))
     if (root / d["tasks"]).exists():
-        # A corrective patch may continue the published minor while its own
-        # patch release is planned in ROADMAP (for example v0.10.2 after v0.10).
-        # The task heading stays at the minor level for the runner; keep its
-        # queue until that planned patch is released and archived.
-        planned_patches = set()
-        for line in strip_comments(read(rm_path)).splitlines():
-            patch = re.match(r"^\|\s*v(\d+)\.(\d+)\.\d+\s*\|.*?\|\s*Planificada\b", line, re.I)
-            if patch:
-                planned_patches.add((int(patch.group(1)), int(patch.group(2))))
         for lvl, h in headings(tasks_text):
             m = re.match(r"^v(\d+)\.(\d+)\b", h)
-            if (m and (int(m.group(1)), int(m.group(2))) in pub_set
-                    and (int(m.group(1)), int(m.group(2))) not in planned_patches):
+            if m and (int(m.group(1)), int(m.group(2))) in pub_set:
                 rep.err("R2", f"{d['tasks']}: la cola de v{m.group(1)}.{m.group(2)} sigue ahí pero está Publicada (debe ir a {d['archives']})")
         ids: dict[str, int] = {}
         id_re = re.compile(r"^\s*- \[[ xX~]\] \*\*([A-Za-z][A-Za-z0-9._-]*?)(?:: |\s+[\u2014\u2013-]\s+|\*\*)")
@@ -555,6 +545,44 @@ def _release_check_base_version(root: Path, version: str, rep: Report) -> None:
                         "son ejes distintos y comparten número; el proyecto lleva su propio SemVer")
 
 
+def _release_check_workflow_reintento(root: Path, rep: Report) -> None:
+    """RC7: un release que no arranca con el push del tag debe poder relanzarse sobre el mismo tag sin mover el tag
+    ni tocar main. Si `release.yml` existe, admite `workflow_dispatch` con la entrada `tag` y la usa."""
+    wf = root / ".github" / "workflows" / "release.yml"
+    if not wf.is_file():
+        return
+    lineas = read(wf).splitlines()
+
+    def sangria(linea: str) -> int:
+        return len(linea) - len(linea.lstrip())
+
+    def bloque(inicio: int) -> list[str]:
+        """Líneas con más sangría que la clave de `inicio` (su cuerpo)."""
+        base = sangria(lineas[inicio])
+        cuerpo = []
+        for linea in lineas[inicio + 1:]:
+            if linea.strip() and not linea.lstrip().startswith("#") and sangria(linea) <= base:
+                break
+            cuerpo.append(linea)
+        return cuerpo
+
+    despacho = [i for i, l in enumerate(lineas) if re.match(r"^\s*workflow_dispatch\s*:", l) or re.search(r"\bworkflow_dispatch\b.*\]", l)]
+    entrada_tag = False
+    if despacho:
+        cuerpo = bloque(despacho[0])
+        for j, l in enumerate(cuerpo):
+            if re.match(r"^\s*inputs\s*:", l):
+                sub = bloque(despacho[0] + 1 + j)
+                entrada_tag = any(re.match(r"^\s*tag\s*:", s) for s in sub)
+    if not despacho or not entrada_tag:
+        rep.err("RC7", ".github/workflows/release.yml no admite `workflow_dispatch` con la entrada `tag`: un release que no "
+                       "arranca con el push del tag no se puede relanzar sobre el mismo tag (declara `workflow_dispatch.inputs.tag`)")
+        return
+    if not re.search(r"(github\.event\.inputs\.tag|inputs\.tag)\b", "\n".join(lineas)):
+        rep.err("RC7", ".github/workflows/release.yml declara la entrada `tag` pero no la usa (`inputs.tag`): al relanzar "
+                       "construiría otra referencia en lugar del tag existente")
+
+
 def release_check(root: Path, cfg: dict, tag: str, skip_git: bool = False) -> Report:
     rep = Report()
     version = tag[1:] if tag.startswith("v") else tag
@@ -585,6 +613,7 @@ def release_check(root: Path, cfg: dict, tag: str, skip_git: bool = False) -> Re
         check_tasks_registro(root, cfg, tareas)
         for mensaje in tareas.errors:  # solo los errores bloquean; los avisos (p. ej. registro pendiente) no
             rep.err("RC6", mensaje)
+    _release_check_workflow_reintento(root, rep)
     if not skip_git:
         try:
             r = subprocess.run(["git", "-C", str(root), "merge-base", "--is-ancestor", tag, "main"],
@@ -595,6 +624,196 @@ def release_check(root: Path, cfg: dict, tag: str, skip_git: bool = False) -> Re
                 rep.warn("RC3", f"no se pudo comprobar el tag contra main: {r.stderr.strip()[:80]}")
         except FileNotFoundError:
             rep.warn("RC3", "git no disponible")
+    return rep
+
+
+# ------------------------------------------------------------- release-merge
+ESPERA_MERGE_SEG = 600  # contrato del plan release-en-verde, punto 2: como máximo 10 minutos
+
+
+def _gh(args: list[str], root: Path) -> tuple[int, str]:
+    try:
+        r = subprocess.run(["gh", *args], cwd=str(root), capture_output=True, text=True)
+    except FileNotFoundError:
+        return 127, "gh no disponible"
+    return r.returncode, (r.stdout if r.returncode == 0 else (r.stderr or r.stdout))
+
+
+def _jobs_requeridos(wf: Path) -> list[list[str]]:
+    """Un grupo por job del workflow: [clave, name?]. El job existe si algún nombre del grupo aparece entre los checks."""
+    grupos: list[list[str]] = []
+    dentro, base = False, 0
+    for linea in read(wf).splitlines():
+        if not linea.strip() or linea.lstrip().startswith("#"):
+            continue
+        sang = len(linea) - len(linea.lstrip())
+        if re.match(r"^jobs\s*:", linea):
+            dentro = True
+            continue
+        if not dentro:
+            continue
+        if sang == 0:
+            break
+        base = base or sang
+        if sang == base:
+            m = re.match(r"\s*([A-Za-z0-9_-]+)\s*:", linea)
+            if m:
+                grupos.append([m.group(1)])
+        elif sang > base and grupos:
+            m = re.match(r"\s*name\s*:\s*['\"]?([^'\"#]+?)['\"]?\s*(#.*)?$", linea)
+            if m and "${{" not in m.group(1) and len(grupos[-1]) == 1:
+                grupos[-1].append(m.group(1))
+    return grupos
+
+
+def _coincide_job(check: str, nombre: str) -> bool:
+    return check == nombre or check.startswith(nombre + " (") or check.endswith(" / " + nombre) or (" / " + nombre + " (") in check
+
+
+def evaluar_checks(checks: list[dict], requeridos: list[list[str]], skipped_ok: tuple[str, ...] = (),
+                   estados: list[dict] | None = None) -> tuple[str, list[str]]:
+    """Contrato RV punto 2. Devuelve (`ok` | `espera` | `bloquea`, motivos).
+
+    `checks` son los check-runs y `estados` los estados de commit (`context` y `state`) del SHA exacto. Bloquean:
+    cero checks, fallo, cancelado y `skipped` no declarado; de un estado de commit, `failure` y `error`. Esperan: lo
+    pendiente y los jobs de `quality` que aún no existen (al vencer el plazo tampoco fusionan). Solo `success` (o un
+    `skipped` declarado) es verde."""
+    estados = estados or []
+    if not checks and not estados:
+        return "espera", ["no hay ningún check ni estado sobre el commit"]
+    bloqueos, esperas = [], []
+    for e in estados:
+        nombre, st = e.get("context", "?"), e.get("state")
+        if st == "success":
+            continue
+        if st == "pending":
+            esperas.append(f"{nombre}: estado pendiente")
+        else:
+            bloqueos.append(f"{nombre}: estado {st or 'sin resultado'}")
+    for c in checks:
+        nombre, estado, concl = c.get("name", "?"), c.get("status"), c.get("conclusion")
+        if estado != "completed":
+            esperas.append(f"{nombre}: {estado or 'pendiente'}")
+        elif concl == "success":
+            continue
+        elif concl == "skipped":
+            if nombre not in skipped_ok:
+                bloqueos.append(f"{nombre}: skipped no declarado")
+        else:
+            bloqueos.append(f"{nombre}: {concl or 'sin resultado'}")
+    nombres = [c.get("name", "") for c in checks]
+    for grupo in requeridos:
+        if not any(_coincide_job(n, g) for n in nombres for g in grupo):
+            esperas.append(f"falta el job de quality `{grupo[-1]}`")
+    if bloqueos:
+        return "bloquea", bloqueos
+    if esperas:
+        return "espera", esperas
+    return "ok", []
+
+
+def release_merge(root: Path, cfg: dict, pr: str, skipped_ok: tuple[str, ...] = (), gh=None, dormir=None, reloj=None,
+                  espera: int = ESPERA_MERGE_SEG, info=None) -> Report:
+    """Fusiona el PR solo con todos los checks y estados de commit del SHA exacto de su head en `success` (plan release-en-verde, punto 2)."""
+    import time as _time
+
+    rep = Report()
+    gh = gh or (lambda a: _gh(a, root))
+    dormir = dormir or _time.sleep
+    reloj = reloj or _time.monotonic
+    info = info or (lambda m: print(m, flush=True))
+    espera = min(espera, ESPERA_MERGE_SEG)
+    wf_nombre = (cfg.get("release_merge") or {}).get("workflow", "quality.yml")
+    wf = root / ".github" / "workflows" / wf_nombre
+    if not wf.is_file():
+        rep.err("RM1", f"no existe .github/workflows/{wf_nombre}: no hay puerta `quality` que comprobar")
+        return rep
+    requeridos = _jobs_requeridos(wf)
+    if not requeridos:
+        rep.err("RM1", f"{wf_nombre} no declara ningún job")
+        return rep
+
+    def json_gh(args):
+        rc, out = gh(args)
+        if rc != 0:
+            raise RuntimeError(f"gh {' '.join(args[:3])}: {out.strip()[:160]}")
+        return json.loads(out or "null")
+
+    try:
+        pr_info = json_gh(["pr", "view", pr, "--json", "headRefOid,headRefName,state"])
+        sha, rama = pr_info["headRefOid"], pr_info["headRefName"]
+        if pr_info.get("state") != "OPEN":
+            rep.err("RM2", f"el PR {pr} no está abierto ({pr_info.get('state')})")
+            return rep
+        repo = json_gh(["repo", "view", "--json", "nameWithOwner"])["nameWithOwner"]
+    except (RuntimeError, KeyError, ValueError) as e:
+        rep.err("RM2", f"no se pudo leer el PR {pr}: {e}")
+        return rep
+    info(f"release-merge: PR {pr} head {sha[:12]}")
+
+    limite = reloj() + espera
+    lanzado, aprobados = False, set()
+    while True:
+        try:
+            paginas = json_gh(["api", f"repos/{repo}/commits/{sha}/check-runs?per_page=100", "--paginate", "--slurp"]) or []
+            checks = [c for pag in paginas if isinstance(pag, dict) for c in pag.get("check_runs", [])]
+            suites = json_gh(["api", f"repos/{repo}/commits/{sha}/check-suites?per_page=100"]) or {}
+            estados = (json_gh(["api", f"repos/{repo}/commits/{sha}/status?per_page=100"]) or {}).get("statuses", [])
+            runs = (json_gh(["api", f"repos/{repo}/actions/runs?head_sha={sha}&per_page=100"]) or {}).get("workflow_runs", [])
+        except (RuntimeError, ValueError) as e:
+            rep.err("RM2", f"no se pudieron leer los checks de {sha[:12]}: {e}")
+            return rep
+        for s in suites.get("check_suites", []):
+            if s.get("latest_check_runs_count") == 0 and s.get("status") == "completed":
+                info(f"release-merge: la suite {(s.get('app') or {}).get('name', '?')} no tiene ningún job; se informa y no cuenta")
+        for r in runs:  # lo pausado se aprueba
+            if r.get("conclusion") == "action_required" and r["id"] not in aprobados:
+                aprobados.add(r["id"])
+                rc, out = gh(["api", "-X", "POST", f"repos/{repo}/actions/runs/{r['id']}/approve"])
+                info(f"release-merge: aprobación de la ejecución {r['id']}: {'ok' if rc == 0 else out.strip()[:120]}")
+        if not lanzado and not any((r.get("path") or "").endswith(wf_nombre) for r in runs):  # lo no disparado se lanza
+            lanzado = True
+            # `workflow_dispatch` solo admite rama o tag como --ref, no un SHA: se fija al SHA comprobando, justo antes,
+            # que la rama sigue en él; las consultas posteriores filtran por ese SHA, así que una ejecución sobre otro
+            # commit nunca cuenta.
+            try:
+                punta = json_gh(["api", f"repos/{repo}/git/ref/heads/{rama}"])["object"]["sha"]
+            except (RuntimeError, KeyError, TypeError, ValueError) as e:
+                rep.err("RM3", f"no se pudo comprobar que {rama} sigue en {sha[:12]} antes de lanzar {wf_nombre}: {e}")
+                return rep
+            if punta != sha:
+                rep.err("RM6", f"la rama {rama} ya no apunta a {sha[:12]} ({punta[:12]}); no se lanza {wf_nombre} ni se fusiona")
+                return rep
+            rc, out = gh(["workflow", "run", wf_nombre, "--ref", rama])
+            if rc != 0:
+                rep.err("RM3", f"{wf_nombre} no se disparó sobre {sha[:12]} y no se pudo lanzar con workflow_dispatch: {out.strip()[:160]}")
+                return rep
+            info(f"release-merge: {wf_nombre} no se había disparado; lanzado con workflow_dispatch sobre {rama} (verificado en {sha[:12]})")
+        estado, motivos = evaluar_checks(checks, requeridos, skipped_ok, estados)
+        if estado == "bloquea":
+            for m in motivos:
+                rep.err("RM4", f"{m} (head {sha[:12]})")
+            return rep
+        if estado == "ok":
+            break
+        if reloj() >= limite:
+            rep.err("RM5", f"tras {espera // 60} min los checks de {sha[:12]} no terminaron en verde; no se fusiona: " + "; ".join(motivos))
+            return rep
+        info("release-merge: espera — " + "; ".join(motivos))
+        dormir(15)
+    try:
+        actual = json_gh(["pr", "view", pr, "--json", "headRefOid"])["headRefOid"]
+    except (RuntimeError, KeyError, ValueError) as e:
+        rep.err("RM2", f"no se pudo releer el head del PR {pr}: {e}")
+        return rep
+    if actual != sha:
+        rep.err("RM6", f"el head del PR cambió ({sha[:12]} a {actual[:12]}) durante la espera; no se fusiona")
+        return rep
+    rc, out = gh(["pr", "merge", pr, "--merge", "--match-head-commit", sha])
+    if rc != 0:
+        rep.err("RM7", f"gh pr merge falló: {out.strip()[:200]}")
+    else:
+        info(f"release-merge: PR {pr} fusionado con --match-head-commit {sha[:12]}")
     return rep
 
 
@@ -1709,6 +1928,7 @@ def remediacion_abierto(root: Path, schema: dict, proyecto: str, tarea: str) -> 
 # aparece en la siguiente comprobación. Única implementación: `src/dcl_os/commits.py` la carga desde aquí.
 COMMIT_CARPETA = "dcl-commits"
 COMMIT_ORIGENES = ("commit-flow", "integrador")
+COMMIT_DECISORES = ("David",)
 
 
 class ErrorCommits(ValueError):
@@ -1737,14 +1957,99 @@ def commit_registrar(root, sha, origen):
     return destino
 
 
+def commit_excepcionar(root, sha, decide, motivo, evidencia):
+    """Registra aprobación explícita sin modificar el origen real del commit."""
+    if not re.fullmatch(r"[0-9a-f]{40}", sha or ""):
+        raise ErrorCommits("el SHA debe tener 40 caracteres")
+    try:
+        _commit_git(root, "merge-base", "--is-ancestor", sha, "dev")
+    except ErrorCommits:
+        raise ErrorCommits("el SHA debe pertenecer a dev")
+    if decide not in COMMIT_DECISORES:
+        raise ErrorCommits("--decide debe ser David")
+    if not isinstance(motivo, str) or not motivo.strip():
+        raise ErrorCommits("el motivo no puede estar vacío")
+    ruta = Path(evidencia or "")
+    if ruta.is_absolute() or not evidencia or ".." in ruta.parts:
+        raise ErrorCommits("la evidencia debe ser una ruta relativa versionada")
+    asunto = _commit_git(root, "log", "-1", "--format=%s", sha)
+    try:
+        blob = _commit_git(root, "rev-parse", f"HEAD:{ruta.as_posix()}")
+        worktree_blob = _commit_git(root, "hash-object", str(Path(root) / ruta))
+    except ErrorCommits:
+        raise ErrorCommits("la evidencia debe existir y estar versionada en HEAD")
+    if blob != worktree_blob:
+        raise ErrorCommits("la evidencia del árbol de trabajo difiere de la versión registrada en HEAD")
+    carpeta = Path(root) / _commit_git(root, "rev-parse", "--git-path", COMMIT_CARPETA)
+    carpeta.mkdir(parents=True, exist_ok=True)
+    destino = carpeta / f"{sha}.json"
+    if destino.exists():
+        actual = json.loads(destino.read_text(encoding="utf-8"))
+        if actual.get("origen") not in COMMIT_ORIGENES and actual.get("origen") != "directo":
+            raise ErrorCommits("el registro existente tiene un origen inválido")
+        origen = actual["origen"]
+    else:
+        origen = "directo"
+    registro = {"sha": sha, "asunto": asunto, "origen": origen, "excepcion": {
+        "decide": decide, "motivo": motivo.strip(), "evidencia": ruta.as_posix(), "evidencia_sha": blob}}
+    destino.write_text(json.dumps(registro, ensure_ascii=False) + "\n", encoding="utf-8")
+    return destino
+
+
 def commit_sin_registro(root, rama="dev", ventana=30):
     """Commits recientes de `rama` sin entrada de registro. Solo lectura."""
     carpeta = Path(root) / _commit_git(root, "rev-parse", "--git-path", COMMIT_CARPETA)
     faltan = []
     for sha in filter(None, _commit_git(root, "rev-list", f"--max-count={ventana}", rama).splitlines()):
-        if not (carpeta / f"{sha}.json").is_file():
+        archivo = carpeta / f"{sha}.json"
+        registro = None
+        if archivo.is_file():
+            try:
+                registro = json.loads(archivo.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                registro = None
+        if registro and isinstance(registro.get("excepcion"), dict):
+            exc = registro["excepcion"]
+            try:
+                actual = _commit_git(root, "rev-parse", f"HEAD:{exc['evidencia']}")
+            except (ErrorCommits, KeyError):
+                actual = ""
+            if (actual == exc.get("evidencia_sha") and registro.get("sha") == sha
+                    and registro.get("origen") == "directo" and exc.get("decide") == "David"
+                    and str(exc.get("motivo", "")).strip()):
+                continue
+            registro = None
+        if not registro:
             faltan.append({"sha": sha, "asunto": _commit_git(root, "log", "-1", "--format=%s", sha)})
     return faltan
+
+
+def commit_clasificar(root, rama="dev", ventana=30):
+    carpeta = Path(root) / _commit_git(root, "rev-parse", "--git-path", COMMIT_CARPETA)
+    excepciones, faltan = [], []
+    for sha in filter(None, _commit_git(root, "rev-list", f"--max-count={ventana}", rama).splitlines()):
+        archivo = carpeta / f"{sha}.json"
+        try:
+            registro = json.loads(archivo.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            faltan.append({"sha": sha, "asunto": _commit_git(root, "log", "-1", "--format=%s", sha)})
+            continue
+        exc = registro.get("excepcion")
+        if isinstance(exc, dict):
+            try:
+                actual = _commit_git(root, "rev-parse", f"HEAD:{exc['evidencia']}")
+            except (ErrorCommits, KeyError):
+                actual = ""
+            if (actual == exc.get("evidencia_sha") and registro.get("sha") == sha
+                    and registro.get("origen") == "directo" and exc.get("decide") == "David"
+                    and str(exc.get("motivo", "")).strip()):
+                excepciones.append({"sha": sha, "asunto": registro.get("asunto", ""), "origen": "directo",
+                                    "decide": exc["decide"], "motivo": exc["motivo"],
+                                    "evidencia": exc["evidencia"], "evidencia_sha": exc["evidencia_sha"]})
+                continue
+        if registro.get("sha") != sha or registro.get("origen") not in COMMIT_ORIGENES:
+            faltan.append({"sha": sha, "asunto": _commit_git(root, "log", "-1", "--format=%s", sha)})
+    return excepciones, faltan
 
 
 # ----------------------------------------------------------------------- main
@@ -1773,7 +2078,7 @@ _TC_ASUNTO = re.compile(rf"^(?P<base>.*?\S)(?P<ids>\s+\[{_TC_ID}\](?:\s*\[{_TC_I
 # que `Nota` exista como id en TASKS.md o ARCHIVES.md.
 _TC_TAREA = re.compile(r"^\s*- \[(?P<m>[ xX~])\] \*\*(?P<id>" + _TC_ID + r"?)(?:: |:\*\*|\s+[—–-]\s+|\*\*)")
 # Palabras que el hook commit-msg bloquea; un id que las contenga no podría citarse.
-_TC_RESERVADAS = ("claude", "anthropic", "co-authored", "generated with")
+_TC_RESERVADAS = ("anthropic", "co-authored", "generated with")
 _TC_ARBOL_VACIO = "4b825dc642cb6eb9a060e54bf8d69288fbbc9904"
 
 
@@ -1801,6 +2106,12 @@ def _tc_ids(texto: str) -> dict[str, bool]:
 def _tc_reservado(i: str) -> bool:
     bajo = i.lower()
     return any(p in bajo for p in _TC_RESERVADAS) or "ai" in re.split(r"[._-]", bajo)
+
+
+def _tc_ref_error(i: str, pos: int | None = None) -> str:
+    if "claude" in i.lower() or _tc_reservado(i):
+        return f"en la posición {pos}" if pos is not None else "con nombre de proveedor"
+    return f"[{i}]"
 
 
 def _tc_indice(root: Path, ruta: str) -> str | None:
@@ -1869,15 +2180,20 @@ def tarea_check(root: Path, cfg: dict, mensaje: Path, amend: bool = False) -> tu
         break
     if not errores:
         vistos: set[str] = set()
-        for i in citados:
+        for pos, i in enumerate(citados, 1):
             if i in vistos:
-                errores.append(f"el id [{i}] está repetido en el asunto")
+                ref = _tc_ref_error(i, pos) if "claude" in i.lower() else f"[{i}]"
+                errores.append(f"el id {ref} está repetido en el asunto")
             vistos.add(i)
             if i not in existentes:
-                errores.append(f"el id [{i}] no existe en {d['tasks']} ni en {d['archives']}")
+                ref = _tc_ref_error(i, pos) if "claude" in i.lower() else f"[{i}]"
+                errores.append(f"el id {ref} no existe en {d['tasks']} ni en {d['archives']}")
         for i in nuevas_marcas:
             if i not in citados:
-                errores.append(f"el diff marca [x] en {i} y el asunto no cita [{i}]")
+                if "claude" in i.lower():
+                    errores.append("el diff marca [x] en una fila con nombre de proveedor y el asunto no cita su id")
+                else:
+                    errores.append(f"el diff marca [x] en {i} y el asunto no cita [{i}]")
     if errores:
         return 1, [f"tarea-check: {e}" for e in errores]
     if citados:
@@ -1896,6 +2212,9 @@ def main(argv=None) -> int:
     p = sub.add_parser("doc-check"); common(p)
     p = sub.add_parser("release-check"); common(p)
     p.add_argument("tag"); p.add_argument("--skip-git", action="store_true")
+    p = sub.add_parser("release-merge", help="fusiona el PR solo si todos los checks y estados de commit de su head terminan en success"); common(p)
+    p.add_argument("pr"); p.add_argument("--skipped-ok", action="append", default=[], help="check que puede terminar en skipped (repetible)")
+    p.add_argument("--espera", type=int, default=ESPERA_MERGE_SEG, help="segundos máximos de espera (tope 600)")
     p = sub.add_parser("workflow-check"); common(p)
     p = sub.add_parser("gate-report"); common(p)
     p.add_argument("--max-age", type=int, default=2); p.add_argument("--json", action="store_true")
@@ -1961,7 +2280,11 @@ def main(argv=None) -> int:
     p = sub.add_parser("commit-registrar", help="registra un commit de commit-flow o del integrador (H10)")
     p.add_argument("--cwd", required=True); p.add_argument("--sha", required=True)
     p.add_argument("--origen", required=True, choices=COMMIT_ORIGENES)
-    p = sub.add_parser("commit-check", help="lista commits recientes sin registro de commit-flow o del integrador (H10)")
+    p = sub.add_parser("commit-excepcionar", help="registra una excepción H10 aprobada por David")
+    p.add_argument("--cwd", default="."); p.add_argument("--sha", required=True)
+    p.add_argument("--decide", required=True); p.add_argument("--motivo", required=True)
+    p.add_argument("--evidencia", required=True)
+    p = sub.add_parser("commit-check", help="clasifica commits H10 registrados, exceptuados y pendientes")
     p.add_argument("--cwd", required=True); p.add_argument("--rama", default="dev"); p.add_argument("--ventana", type=int, default=30)
 
     a = ap.parse_args(argv)
@@ -1973,13 +2296,22 @@ def main(argv=None) -> int:
             return 2
         print(json.dumps({"estado": "registrado", "archivo": str(destino)}, ensure_ascii=False))
         return 0
-    if a.cmd == "commit-check":
+    if a.cmd == "commit-excepcionar":
         try:
-            faltan = commit_sin_registro(Path(a.cwd).resolve(), a.rama, a.ventana)
+            destino = commit_excepcionar(Path(a.cwd).resolve(), a.sha, a.decide, a.motivo, a.evidencia)
         except ErrorCommits as e:
             print(json.dumps({"estado": "fallido", "error": str(e)}, ensure_ascii=False))
             return 2
-        print(json.dumps({"estado": "limpio" if not faltan else "sin_registro", "commits": faltan},
+        print(json.dumps({"estado": "excepcion_registrada", "archivo": str(destino)}, ensure_ascii=False))
+        return 0
+    if a.cmd == "commit-check":
+        try:
+            excepciones, faltan = commit_clasificar(Path(a.cwd).resolve(), a.rama, a.ventana)
+        except ErrorCommits as e:
+            print(json.dumps({"estado": "fallido", "error": str(e)}, ensure_ascii=False))
+            return 2
+        estado = "sin_registro" if faltan else "con_excepciones" if excepciones else "limpio"
+        print(json.dumps({"estado": estado, "excepciones": excepciones, "commits": faltan},
                          ensure_ascii=False, indent=2))
         return 0 if not faltan else 1
     if a.cmd == "tarea-check":
@@ -2109,6 +2441,8 @@ def main(argv=None) -> int:
         return print_report(workflow_check(root, cfg), "workflow-check: el CI solo corre en PR a main y en tags")
     if a.cmd == "release-check":
         return print_report(release_check(root, cfg, a.tag, a.skip_git), f"release-check {a.tag}: todo en orden")
+    if a.cmd == "release-merge":
+        return print_report(release_merge(root, cfg, a.pr, tuple(a.skipped_ok), espera=a.espera), f"release-merge {a.pr}: fusionado")
     if a.cmd == "gate-report":
         rpt = gate_report(root, cfg, a.max_age)
         if a.json:
