@@ -22,6 +22,7 @@
 pub mod actions;
 pub mod authors;
 pub mod blob;
+pub mod branches;
 pub mod commit_tree;
 pub mod diff;
 pub mod error;
