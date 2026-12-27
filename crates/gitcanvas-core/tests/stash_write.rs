@@ -19,9 +19,10 @@ use gitcanvas_core::{
     recovery::{RecoveryKind, RecoveryStore, RECOVERY_REF_PREFIX},
     repository::ActiveRepo,
     stash_write::{
-        apply_stash, drop_stash, pop_stash, save_stash, undo_drop_stash, ApplyRefusal,
-        ApplyStashOutcome, ApplyStashRequest, DropStashOutcome, DropStashRequest, PopStashOutcome,
-        SaveStashOutcome, SaveStashRequest, UndoDropOutcome,
+        apply_stash, branch_from_stash, drop_stash, pop_stash, save_stash, undo_drop_stash,
+        ApplyRefusal, ApplyStashOutcome, ApplyStashRequest, BranchFromStashOrigin,
+        BranchFromStashOutcome, BranchFromStashRequest, DropStashOutcome, DropStashRequest,
+        PopStashOutcome, SaveStashOutcome, SaveStashRequest, UndoDropOutcome,
     },
 };
 use support::Fixture;
@@ -704,5 +705,242 @@ fn pop_records_the_removed_stash() {
         matches!(&outcome, UndoDropOutcome::Restored { id: restored } if *restored == id),
         "{outcome:?}"
     );
+    assert_eq!(newest_id(&fixture), id);
+}
+
+// ---- branch from a stash ---------------------------------------------------
+
+fn branch_request(id: &str, name: &str, origin: BranchFromStashOrigin) -> BranchFromStashRequest {
+    BranchFromStashRequest {
+        index: 0,
+        id: id.to_owned(),
+        name: name.to_owned(),
+        origin,
+    }
+}
+
+/// A stash with `a.txt` staged and `b.txt` unstaged, then `main` moves on so
+/// the stash no longer applies there.
+fn diverged() -> (Fixture, Oid, String) {
+    let (fixture, base) = two_files();
+    fs::write(fixture.dir.path().join("a.txt"), "staged\n").unwrap();
+    fs::write(fixture.dir.path().join("b.txt"), "unstaged\n").unwrap();
+    let mut index = fixture.repo.index().unwrap();
+    index.add_path(Path::new("a.txt")).unwrap();
+    index.write().unwrap();
+    save_stash(&open(&fixture), &request("work", false)).unwrap();
+    let id = newest_id(&fixture);
+    commit_on_main(&fixture, base, &[("a.txt", b"moved\n"), ("b.txt", b"b\n")]);
+    (fixture, base, id)
+}
+
+fn head_name(fixture: &Fixture) -> String {
+    let repo = git2::Repository::open(fixture.dir.path()).unwrap();
+    let head = repo.head().unwrap();
+    head.shorthand().unwrap().to_owned()
+}
+
+fn branch_exists(fixture: &Fixture, name: &str) -> bool {
+    let repo = git2::Repository::open(fixture.dir.path()).unwrap();
+    let found = repo.find_branch(name, git2::BranchType::Local).is_ok();
+    found
+}
+
+#[test]
+fn branch_from_stash_applies_on_the_base_commit() {
+    let (fixture, base, id) = diverged();
+    let (_data, store) = store();
+    assert!(matches!(
+        apply_newest(&fixture),
+        ApplyStashOutcome::Refused { .. }
+    ));
+
+    let outcome = branch_from_stash(
+        &open(&fixture),
+        &store,
+        &branch_request(&id, "rescue", BranchFromStashOrigin::Apply),
+    )
+    .unwrap();
+
+    let BranchFromStashOutcome::Applied {
+        branch,
+        base: target,
+        saved_local,
+        ..
+    } = outcome
+    else {
+        panic!("{outcome:?}");
+    };
+    assert_eq!(branch, "rescue");
+    assert_eq!(target, base.to_string());
+    assert!(saved_local.is_none());
+    assert_eq!(head_name(&fixture), "rescue");
+    let tip = fixture
+        .repo
+        .find_branch("rescue", git2::BranchType::Local)
+        .unwrap()
+        .get()
+        .target()
+        .unwrap();
+    assert_eq!(tip, base);
+    assert_eq!(read(&fixture, "a.txt"), "staged\n");
+    assert_eq!(read(&fixture, "b.txt"), "unstaged\n");
+    assert_eq!(status_of(&fixture, "a.txt"), Status::INDEX_MODIFIED);
+    assert_eq!(status_of(&fixture, "b.txt"), Status::WT_MODIFIED);
+}
+
+#[test]
+fn branch_from_apply_keeps_the_stash() {
+    let (fixture, _, id) = diverged();
+    let (_data, store) = store();
+    let active = open(&fixture);
+
+    let outcome = branch_from_stash(
+        &active,
+        &store,
+        &branch_request(&id, "rescue", BranchFromStashOrigin::Apply),
+    )
+    .unwrap();
+
+    assert!(
+        matches!(outcome, BranchFromStashOutcome::Applied { .. }),
+        "{outcome:?}"
+    );
+    assert_eq!(newest_id(&fixture), id);
+    assert!(store.list(&active).unwrap().entries.is_empty());
+}
+
+#[test]
+fn branch_from_pop_removes_and_records_the_stash() {
+    let (fixture, _, id) = diverged();
+    let (_data, store) = store();
+    let active = open(&fixture);
+
+    let outcome = branch_from_stash(
+        &active,
+        &store,
+        &branch_request(&id, "rescue", BranchFromStashOrigin::Pop),
+    )
+    .unwrap();
+
+    let BranchFromStashOutcome::Popped {
+        id: popped,
+        recovery_id,
+        ..
+    } = outcome
+    else {
+        panic!("{outcome:?}");
+    };
+    assert_eq!(popped, id);
+    assert_eq!(head_name(&fixture), "rescue");
+    assert_eq!(read(&fixture, "a.txt"), "staged\n");
+    assert!(stash_messages(&fixture).is_empty());
+    let entries = store.list(&active).unwrap().entries;
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].sha, id);
+    let undone = undo_drop_stash(&active, &store, &recovery_id).unwrap();
+    assert!(
+        matches!(undone, UndoDropOutcome::Restored { .. }),
+        "{undone:?}"
+    );
+    assert_eq!(newest_id(&fixture), id);
+}
+
+#[test]
+fn branch_from_stash_saves_local_changes_first() {
+    let (fixture, _, id) = diverged();
+    let (_data, store) = store();
+    // A tracked edit and an untracked file that collides with the stash result.
+    fs::write(fixture.dir.path().join("a.txt"), "local\n").unwrap();
+    fs::write(fixture.dir.path().join("c.txt"), "untracked\n").unwrap();
+
+    let outcome = branch_from_stash(
+        &open(&fixture),
+        &store,
+        &branch_request(&id, "rescue", BranchFromStashOrigin::Apply),
+    )
+    .unwrap();
+
+    let BranchFromStashOutcome::Applied { saved_local, .. } = outcome else {
+        panic!("{outcome:?}");
+    };
+    let saved = saved_local.expect("local changes were saved");
+    assert_eq!(head_name(&fixture), "rescue");
+    assert_eq!(read(&fixture, "a.txt"), "staged\n");
+    assert!(!fixture.dir.path().join("c.txt").exists());
+    let messages = stash_messages(&fixture);
+    assert_eq!(messages.len(), 2, "{messages:?}");
+    assert_eq!(newest_id(&fixture), saved);
+}
+
+#[test]
+fn branch_from_stash_refuses_invalid_names() {
+    let (fixture, _, id) = diverged();
+    let (_data, store) = store();
+    let active = open(&fixture);
+    fs::write(fixture.dir.path().join("a.txt"), "local\n").unwrap();
+    let index_path = fixture.dir.path().join(".git").join("index");
+    let before = snapshot(fixture.dir.path(), &index_path);
+
+    for name in ["", "bad name", "a..b", "main"] {
+        let error = branch_from_stash(
+            &active,
+            &store,
+            &branch_request(&id, name, BranchFromStashOrigin::Pop),
+        )
+        .unwrap_err();
+        assert!(
+            matches!(error, AppError::InvalidInput(_) | AppError::Conflict(_)),
+            "{name}: {error:?}"
+        );
+    }
+
+    assert_eq!(snapshot(fixture.dir.path(), &index_path), before);
+    assert_eq!(head_name(&fixture), "main");
+    assert!(!branch_exists(&fixture, "bad name"));
+    assert_eq!(stash_messages(&fixture).len(), 1);
+    assert_eq!(newest_id(&fixture), id);
+    assert!(store.list(&active).unwrap().entries.is_empty());
+}
+
+#[test]
+fn branch_from_stash_keeps_the_stash_on_failure() {
+    let (fixture, _, id) = diverged();
+    let (_data, store) = store();
+    let lock = fixture.dir.path().join(".git").join("index.lock");
+    fs::write(&lock, "held by another process").unwrap();
+
+    let outcome = branch_from_stash(
+        &open(&fixture),
+        &store,
+        &branch_request(&id, "rescue", BranchFromStashOrigin::Pop),
+    )
+    .unwrap();
+
+    let BranchFromStashOutcome::Failed { detail, .. } = outcome else {
+        panic!("{outcome:?}");
+    };
+    assert!(!detail.is_empty());
+    assert_eq!(newest_id(&fixture), id);
+    assert!(store.list(&open(&fixture)).unwrap().entries.is_empty());
+    assert_eq!(fs::read(&lock).unwrap(), b"held by another process");
+
+    // A removal that fails after the apply keeps the stash and says so.
+    fs::remove_file(&lock).unwrap();
+    let (fixture, _, id) = diverged();
+    let data = tempfile::tempdir().unwrap();
+    fs::write(data.path().join("recovery"), "not a directory").unwrap();
+    let broken = RecoveryStore::new(data.path().join("recovery"));
+    let outcome = branch_from_stash(
+        &open(&fixture),
+        &broken,
+        &branch_request(&id, "rescue", BranchFromStashOrigin::Pop),
+    )
+    .unwrap();
+    let BranchFromStashOutcome::NotRemoved { id: kept, .. } = outcome else {
+        panic!("{outcome:?}");
+    };
+    assert_eq!(kept, id);
+    assert_eq!(read(&fixture, "a.txt"), "staged\n");
     assert_eq!(newest_id(&fixture), id);
 }

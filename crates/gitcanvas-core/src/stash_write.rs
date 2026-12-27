@@ -1,4 +1,4 @@
-//! Local stash writes: save, apply, drop and undo a drop.
+//! Local stash writes: save, apply, drop, undo a drop and branch from a stash.
 //!
 //! Everything uses libgit2 only (EL-D2). Nothing is written when there is
 //! nothing to save, when the repository has no commits, or when an apply is
@@ -12,13 +12,14 @@ use std::{
 };
 
 use git2::{
-    build::CheckoutBuilder, Delta, DiffOptions, Index, IndexEntry, IndexTime, MergeOptions, Oid,
-    Repository, Signature, StashFlags, Tree,
+    build::CheckoutBuilder, Branch, BranchType, Delta, DiffOptions, Index, IndexEntry, IndexTime,
+    MergeOptions, Oid, Repository, Signature, StashFlags, Tree,
 };
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
 use crate::{
+    branches::{create_branch, CreateBranchOutcome, CreateBranchRequest},
     error::AppError,
     recovery::{RecoveryKind, RecoveryStore},
     repository::ActiveRepo,
@@ -694,4 +695,253 @@ pub fn pop_stash(
         Ok(DropStashOutcome::Changed) => kept("The stash list changed; the stash was kept".into()),
         Err(error) => kept(format!("The stash could not be removed: {error}")),
     })
+}
+
+/// Which action the user started before choosing to branch from the stash.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub enum BranchFromStashOrigin {
+    /// The user asked to apply: the stash is kept.
+    Apply,
+    /// The user asked to apply and remove: the stash is removed with undo.
+    Pop,
+}
+
+/// A request to create a branch at the base commit of a stash and apply it there.
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[serde(deny_unknown_fields)]
+pub struct BranchFromStashRequest {
+    /// Position of the stash in the list the user saw (0 is the newest).
+    pub index: u32,
+    /// Full id of the stash commit the user saw at that position.
+    pub id: String,
+    /// Name of the new branch, without the `refs/heads/` prefix.
+    pub name: String,
+    /// The action the user started.
+    pub origin: BranchFromStashOrigin,
+}
+
+/// The outcome of branching from a stash.
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[serde(tag = "kind")]
+pub enum BranchFromStashOutcome {
+    /// The branch is active with the stash applied; the stash is kept.
+    Applied {
+        /// Name of the new, now active, branch.
+        branch: String,
+        /// Full id of the stash that was applied.
+        id: String,
+        /// Commit the branch points at.
+        base: String,
+        /// Id of the stash that holds the local changes saved first, if any.
+        saved_local: Option<String>,
+    },
+    /// The branch is active, the stash applied, removed and recorded for undo.
+    Popped {
+        /// Name of the new, now active, branch.
+        branch: String,
+        /// Full id of the removed stash commit.
+        id: String,
+        /// Commit the branch points at.
+        base: String,
+        /// Message of the removed stash.
+        message: String,
+        /// Id of the recovery entry to pass to [`undo_drop_stash`].
+        recovery_id: String,
+        /// Roots of the other worktrees, which share this stash list.
+        shared_with: Vec<String>,
+        /// Set when an unreadable recovery record was set aside.
+        notice: Option<String>,
+        /// Id of the stash that holds the local changes saved first, if any.
+        saved_local: Option<String>,
+    },
+    /// The branch is active and the stash applied, but the stash was kept.
+    NotRemoved {
+        /// Name of the new, now active, branch.
+        branch: String,
+        /// Full id of the stash that was applied and kept.
+        id: String,
+        /// Why it was kept.
+        detail: String,
+        /// Id of the stash that holds the local changes saved first, if any.
+        saved_local: Option<String>,
+    },
+    /// The stash at that position is no longer the one the user saw.
+    Changed,
+    /// The operation stopped part-way; the stash is kept.
+    Failed {
+        /// The branch if it was already created.
+        branch: Option<String>,
+        /// What went wrong.
+        detail: String,
+        /// Id of the stash that holds the local changes saved first, if any.
+        saved_local: Option<String>,
+    },
+}
+
+/// Creates a branch at the base commit of a stash, switches to it and applies
+/// the stash there.
+///
+/// The name and the stash are checked before anything is written. Uncommitted
+/// local changes, including untracked files, are saved to another stash first
+/// and never reapplied. When the user started an apply the stash is kept; when
+/// they started a pop it is removed with undo once the apply is verified. If a
+/// step fails after the first write the outcome says so and the stash stays.
+/// Callers hold the repository write lock.
+///
+/// # Errors
+///
+/// Returns [`AppError::InvalidInput`] for an invalid name, id or stash, and
+/// [`AppError::Conflict`] when the branch exists. Nothing is written then.
+pub fn branch_from_stash(
+    active: &ActiveRepo,
+    store: &RecoveryStore,
+    request: &BranchFromStashRequest,
+) -> Result<BranchFromStashOutcome, AppError> {
+    let mut repo = active.open()?;
+    if request.name.is_empty() || !Branch::name_is_valid(&request.name)? {
+        return Err(AppError::InvalidInput(format!(
+            "`{}` is not a valid branch name",
+            request.name
+        )));
+    }
+    match repo.find_branch(&request.name, BranchType::Local) {
+        Ok(_) => {
+            return Err(AppError::Conflict(format!(
+                "A branch named `{}` already exists",
+                request.name
+            )))
+        }
+        Err(error) if error.code() == git2::ErrorCode::NotFound => {}
+        Err(error) => return Err(error.into()),
+    }
+    let expected = Oid::from_str(&request.id)
+        .map_err(|_| AppError::InvalidInput("Invalid stash id".into()))?;
+    if stash_id_at(&mut repo, request.index as usize)? != Some(expected) {
+        return Ok(BranchFromStashOutcome::Changed);
+    }
+    let target = repo
+        .find_commit(expected)?
+        .parent_id(0)
+        .map_err(|_| AppError::InvalidInput("The stash is malformed".into()))?
+        .to_string();
+    drop(repo);
+
+    let failed = |branch: Option<&str>, detail: String, saved: &Option<String>| {
+        Ok(BranchFromStashOutcome::Failed {
+            branch: branch.map(str::to_owned),
+            detail,
+            saved_local: saved.clone(),
+        })
+    };
+
+    // Local changes go to their own stash, which is never reapplied.
+    let local = SaveStashRequest {
+        message: format!("Before branching `{}` from a stash", request.name),
+        include_untracked: true,
+    };
+    let (saved_local, shift) = match save_stash(active, &local) {
+        Ok(SaveStashOutcome::Saved { id, .. }) => (Some(id), 1),
+        Ok(SaveStashOutcome::NothingToStash) => (None, 0),
+        Err(error) => {
+            return failed(
+                None,
+                format!("Could not save local changes: {error}"),
+                &None,
+            )
+        }
+    };
+
+    let create = CreateBranchRequest {
+        name: request.name.clone(),
+        from: Some(target.clone()),
+        checkout: true,
+    };
+    match create_branch(active, &create) {
+        Ok(CreateBranchOutcome::CreatedAndSwitched { .. }) => {}
+        Ok(CreateBranchOutcome::CreatedCheckoutBlocked { .. }) => {
+            return failed(
+                Some(&request.name),
+                "The new branch could not be checked out; the stash was kept".into(),
+                &saved_local,
+            )
+        }
+        Ok(CreateBranchOutcome::Created { .. }) => {
+            return failed(
+                Some(&request.name),
+                "The new branch was not checked out; the stash was kept".into(),
+                &saved_local,
+            )
+        }
+        Err(error) => {
+            return failed(
+                None,
+                format!("Could not create the branch: {error}"),
+                &saved_local,
+            )
+        }
+    }
+
+    let apply = ApplyStashRequest {
+        index: request.index.saturating_add(shift),
+        id: request.id.clone(),
+    };
+    apply_on_branch(active, store, request, &apply, target, saved_local)
+}
+
+fn apply_on_branch(
+    active: &ActiveRepo,
+    store: &RecoveryStore,
+    request: &BranchFromStashRequest,
+    apply: &ApplyStashRequest,
+    target: String,
+    saved_local: Option<String>,
+) -> Result<BranchFromStashOutcome, AppError> {
+    let failed = |detail: String| {
+        Ok(BranchFromStashOutcome::Failed {
+            branch: Some(request.name.clone()),
+            detail: format!("The stash could not be applied on the new branch: {detail}"),
+            saved_local: saved_local.clone(),
+        })
+    };
+    let branch = request.name.clone();
+    match request.origin {
+        BranchFromStashOrigin::Apply => match apply_stash(active, apply) {
+            Ok(ApplyStashOutcome::Applied { id }) => Ok(BranchFromStashOutcome::Applied {
+                branch,
+                id,
+                base: target,
+                saved_local,
+            }),
+            Ok(other) => failed(format!("{other:?}")),
+            Err(error) => failed(format!("{error}")),
+        },
+        BranchFromStashOrigin::Pop => match pop_stash(active, store, apply) {
+            Ok(PopStashOutcome::Popped {
+                id,
+                message,
+                recovery_id,
+                shared_with,
+                notice,
+            }) => Ok(BranchFromStashOutcome::Popped {
+                branch,
+                id,
+                base: target,
+                message,
+                recovery_id,
+                shared_with,
+                notice,
+                saved_local,
+            }),
+            Ok(PopStashOutcome::NotRemoved { id, detail }) => {
+                Ok(BranchFromStashOutcome::NotRemoved {
+                    branch,
+                    id,
+                    detail,
+                    saved_local,
+                })
+            }
+            Ok(other) => failed(format!("{other:?}")),
+            Err(error) => failed(format!("{error}")),
+        },
+    }
 }
