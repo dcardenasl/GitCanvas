@@ -1,9 +1,20 @@
-//! Local stash writes: save.
+//! Local stash writes: save and apply.
 //!
-//! Saving uses libgit2 only (EL-D2). Nothing is written when there is nothing
-//! to save or when the repository has no commits.
+//! Everything uses libgit2 only (EL-D2). Nothing is written when there is
+//! nothing to save, when the repository has no commits, or when an apply is
+//! refused: applying first simulates the merge in memory (EL-D9) and only then
+//! touches the disk.
 
-use git2::{Repository, Signature, StashFlags};
+use std::{
+    collections::BTreeSet,
+    fs,
+    path::{Path, PathBuf},
+};
+
+use git2::{
+    build::CheckoutBuilder, Delta, DiffOptions, Index, IndexEntry, IndexTime, MergeOptions, Oid,
+    Repository, Signature, StashFlags, Tree,
+};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
@@ -91,4 +102,329 @@ pub fn save_stash(
         }
         Err(error) => Err(error.into()),
     }
+}
+
+/// A request to apply the stash at one position of the stash list.
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[serde(deny_unknown_fields)]
+pub struct ApplyStashRequest {
+    /// Position of the stash in the list the user saw (0 is the newest).
+    pub index: u32,
+    /// Full id of the stash commit the user saw at that position.
+    pub id: String,
+}
+
+/// Why an apply was refused. Every refusal leaves the tree and index untouched.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub enum ApplyRefusal {
+    /// The stash and the current commit changed the same content differently.
+    ContentConflict,
+    /// Uncommitted local changes touch files the stash would overwrite.
+    LocalChanges,
+    /// Untracked files or folders are in the way of files the stash restores.
+    UntrackedCollision,
+    /// The staged part of the stash cannot be rebuilt in the current index.
+    IndexNotRestorable,
+}
+
+/// The outcome of applying a stash.
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[serde(tag = "kind")]
+pub enum ApplyStashOutcome {
+    /// The changes were applied; the stash is still in the list.
+    Applied {
+        /// Full id of the stash that was applied.
+        id: String,
+    },
+    /// The stash at that position is no longer the one the user saw.
+    Changed,
+    /// Nothing was written; these paths are the reason.
+    Refused {
+        /// Why the apply was refused.
+        reason: ApplyRefusal,
+        /// Repository-relative paths involved, sorted.
+        paths: Vec<String>,
+    },
+}
+
+fn path_string(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes).into_owned()
+}
+
+fn delta_paths(diff: &git2::Diff<'_>, into: &mut BTreeSet<String>) {
+    for delta in diff.deltas() {
+        for file in [delta.old_file(), delta.new_file()] {
+            if let Some(path) = file.path() {
+                into.insert(path.to_string_lossy().replace('\\', "/"));
+            }
+        }
+    }
+}
+
+fn entry_at(tree: &Tree<'_>, path: &str) -> Option<(Oid, i32)> {
+    tree.get_path(Path::new(path))
+        .ok()
+        .map(|entry| (entry.id(), entry.filemode()))
+}
+
+fn conflict_paths(index: &Index) -> Result<Vec<String>, AppError> {
+    let mut paths = BTreeSet::new();
+    for conflict in index.conflicts()? {
+        let conflict = conflict?;
+        for entry in [&conflict.our, &conflict.their, &conflict.ancestor]
+            .into_iter()
+            .flatten()
+        {
+            paths.insert(path_string(&entry.path));
+        }
+    }
+    Ok(paths.into_iter().collect())
+}
+
+fn blocks_path(root: &Path, relative: &str) -> bool {
+    let mut current = root.to_path_buf();
+    let mut parts = relative.split('/').peekable();
+    while let Some(part) = parts.next() {
+        current.push(part);
+        match fs::symlink_metadata(&current) {
+            Err(_) => return false,
+            Ok(meta) => {
+                if parts.peek().is_none() || !meta.is_dir() {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+fn refused(reason: ApplyRefusal, paths: impl IntoIterator<Item = String>) -> ApplyStashOutcome {
+    ApplyStashOutcome::Refused {
+        reason,
+        paths: paths
+            .into_iter()
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect(),
+    }
+}
+
+fn zero_entry(path: &str, id: Oid, mode: u32) -> IndexEntry {
+    IndexEntry {
+        ctime: IndexTime::new(0, 0),
+        mtime: IndexTime::new(0, 0),
+        dev: 0,
+        ino: 0,
+        mode,
+        uid: 0,
+        gid: 0,
+        file_size: 0,
+        id,
+        flags: u16::try_from(path.len().min(0xFFF)).unwrap_or(0xFFF),
+        flags_extended: 0,
+        path: path.as_bytes().to_vec(),
+    }
+}
+
+fn stash_id_at(repo: &mut Repository, position: usize) -> Result<Option<Oid>, AppError> {
+    let mut found = None;
+    let mut seen = 0usize;
+    repo.stash_foreach(|_, _, oid| {
+        if seen == position {
+            found = Some(*oid);
+            return false;
+        }
+        seen = seen.saturating_add(1);
+        true
+    })
+    .or_else(|error| {
+        // Stopping the walk early is reported as a user error by libgit2.
+        if found.is_some() {
+            Ok(())
+        } else {
+            Err(error)
+        }
+    })?;
+    Ok(found)
+}
+
+/// Applies a stash onto the active worktree, keeping the stash in the list.
+///
+/// The merge is simulated in memory first (base of the stash, stash tree and
+/// the tree currently on disk). Only when there are no content conflicts, no
+/// local changes on the files the stash touches, no untracked collisions and
+/// the staged part can be rebuilt does anything reach the disk. What was staged
+/// comes back staged; the rest comes back unstaged.
+///
+/// # Errors
+///
+/// Returns [`AppError::InvalidInput`] for a malformed request or stash,
+/// [`AppError::Conflict`] while a merge is unresolved, and other
+/// [`AppError`]s when the repository cannot be read or written. Nothing is
+/// written on a refusal.
+#[allow(
+    clippy::too_many_lines,
+    reason = "one linear check-then-write sequence; splitting would hide the order that keeps refusals write-free"
+)]
+pub fn apply_stash(
+    active: &ActiveRepo,
+    request: &ApplyStashRequest,
+) -> Result<ApplyStashOutcome, AppError> {
+    let mut repo = active.open()?;
+    let expected = Oid::from_str(&request.id)
+        .map_err(|_| AppError::InvalidInput("Invalid stash id".into()))?;
+    if stash_id_at(&mut repo, request.index as usize)? != Some(expected) {
+        return Ok(ApplyStashOutcome::Changed);
+    }
+    let workdir: PathBuf = active.path().to_path_buf();
+
+    let stash = repo.find_commit(expected)?;
+    let (Ok(base), Ok(staged)) = (stash.parent(0), stash.parent(1)) else {
+        return Err(AppError::InvalidInput("The stash is malformed".into()));
+    };
+    let untracked_tree = stash.parent(2).ok().map(|commit| commit.tree());
+    let untracked_tree = untracked_tree.transpose()?;
+    let base_tree = base.tree()?;
+    let stash_tree = stash.tree()?;
+    let staged_tree = staged.tree()?;
+    let head_tree = repo.head()?.peel_to_tree()?;
+
+    let mut index = repo.index()?;
+    if index.has_conflicts() {
+        return Err(AppError::Conflict(
+            "Resolve the merge in progress before applying a stash".into(),
+        ));
+    }
+    let index_tree = repo.find_tree(index.write_tree_to(&repo)?)?;
+    index.update_all(["*"], None)?;
+    let disk_oid = index.write_tree_to(&repo);
+    // Drop the in-memory refresh: nothing here may reach the index file.
+    index.read(true)?;
+    let disk_tree = repo.find_tree(disk_oid?)?;
+
+    // Local changes on files the stash touches.
+    let mut stash_paths = BTreeSet::new();
+    let mut options = DiffOptions::new();
+    delta_paths(
+        &repo.diff_tree_to_tree(Some(&base_tree), Some(&stash_tree), Some(&mut options))?,
+        &mut stash_paths,
+    );
+    delta_paths(
+        &repo.diff_tree_to_tree(Some(&base_tree), Some(&staged_tree), None)?,
+        &mut stash_paths,
+    );
+    let overlapping: Vec<String> = stash_paths
+        .iter()
+        .filter(|path| {
+            let head = entry_at(&head_tree, path);
+            entry_at(&disk_tree, path) != head || entry_at(&index_tree, path) != head
+        })
+        .cloned()
+        .collect();
+    if !overlapping.is_empty() {
+        return Ok(refused(ApplyRefusal::LocalChanges, overlapping));
+    }
+
+    // Working tree simulation.
+    let merge_options = MergeOptions::new();
+    let mut merged = repo.merge_trees(&base_tree, &disk_tree, &stash_tree, Some(&merge_options))?;
+    if merged.has_conflicts() {
+        return Ok(refused(
+            ApplyRefusal::ContentConflict,
+            conflict_paths(&merged)?,
+        ));
+    }
+    let result_tree = repo.find_tree(merged.write_tree_to(&repo)?)?;
+
+    // Untracked collisions, for restored untracked files and for added ones.
+    let mut untracked = Index::new()?;
+    if let Some(tree) = &untracked_tree {
+        untracked.read_tree(tree)?;
+    }
+    let untracked_entries: Vec<IndexEntry> = untracked.iter().collect();
+    let to_disk = repo.diff_tree_to_tree(Some(&disk_tree), Some(&result_tree), None)?;
+    let mut incoming: BTreeSet<String> = untracked_entries
+        .iter()
+        .map(|entry| path_string(&entry.path))
+        .collect();
+    for delta in to_disk.deltas() {
+        if delta.status() == Delta::Added {
+            if let Some(path) = delta.new_file().path() {
+                incoming.insert(path.to_string_lossy().replace('\\', "/"));
+            }
+        }
+    }
+    let collisions: Vec<String> = incoming
+        .into_iter()
+        .filter(|path| blocks_path(&workdir, path))
+        .collect();
+    if !collisions.is_empty() {
+        return Ok(refused(ApplyRefusal::UntrackedCollision, collisions));
+    }
+
+    // Staged part simulation (EL-D18).
+    let mut merged_index =
+        repo.merge_trees(&base_tree, &index_tree, &staged_tree, Some(&merge_options))?;
+    if merged_index.has_conflicts() {
+        return Ok(refused(
+            ApplyRefusal::IndexNotRestorable,
+            conflict_paths(&merged_index)?,
+        ));
+    }
+    let new_index_tree = repo.find_tree(merged_index.write_tree_to(&repo)?)?;
+
+    // Write phase: the working tree first, the index last.
+    let mut files = Index::new()?;
+    files.read_tree(&result_tree)?;
+    for entry in untracked_entries {
+        files.add(&entry)?;
+    }
+    let mut written: Vec<String> = Vec::new();
+    for delta in to_disk.deltas() {
+        let Some(path) = delta.new_file().path().or_else(|| delta.old_file().path()) else {
+            continue;
+        };
+        let relative = path.to_string_lossy().replace('\\', "/");
+        if delta.status() == Delta::Deleted {
+            match fs::remove_file(workdir.join(&relative)) {
+                Ok(()) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => return Err(error.into()),
+            }
+        } else {
+            written.push(relative);
+        }
+    }
+    written.extend(untracked.iter().map(|entry| path_string(&entry.path)));
+    if !written.is_empty() {
+        let mut checkout = CheckoutBuilder::new();
+        checkout.force().update_index(false);
+        for path in &written {
+            checkout.path(path);
+        }
+        repo.checkout_index(Some(&mut files), Some(&mut checkout))?;
+    }
+
+    let to_index = repo.diff_tree_to_tree(Some(&index_tree), Some(&new_index_tree), None)?;
+    let mut index = repo.index()?;
+    index.read(true)?;
+    for delta in to_index.deltas() {
+        if delta.status() == Delta::Deleted {
+            if let Some(path) = delta.old_file().path() {
+                index.remove_path(path)?;
+            }
+        } else if let Some(path) = delta.new_file().path() {
+            let mode = u32::try_from(i32::from(delta.new_file().mode())).unwrap_or(0o100_644);
+            let entry = zero_entry(
+                &path.to_string_lossy().replace('\\', "/"),
+                delta.new_file().id(),
+                mode,
+            );
+            index.add(&entry)?;
+        }
+    }
+    index.write()?;
+    Ok(ApplyStashOutcome::Applied {
+        id: request.id.clone(),
+    })
 }

@@ -11,11 +11,16 @@ mod support;
 
 use std::fs;
 
-use git2::{build::CheckoutBuilder, Oid, StatusOptions};
+use std::{collections::BTreeMap, path::Path};
+
+use git2::{build::CheckoutBuilder, Oid, Status, StatusOptions};
 use gitcanvas_core::{
     error::AppError,
     repository::ActiveRepo,
-    stash_write::{save_stash, SaveStashOutcome, SaveStashRequest},
+    stash_write::{
+        apply_stash, save_stash, ApplyRefusal, ApplyStashOutcome, ApplyStashRequest,
+        SaveStashOutcome, SaveStashRequest,
+    },
 };
 use support::Fixture;
 
@@ -163,4 +168,250 @@ fn save_on_unborn_head_is_refused() {
     assert!(matches!(error, AppError::InvalidInput(_)), "{error:?}");
     assert!(stash_messages(&fixture).is_empty());
     assert!(fixture.dir.path().join("new.txt").exists());
+}
+
+// ---- apply -----------------------------------------------------------------
+
+fn two_files() -> (Fixture, Oid) {
+    let fixture = Fixture::new();
+    let base = fixture.commit_files(
+        "refs/heads/main",
+        "base",
+        &[],
+        1_000,
+        &[("a.txt", b"a\n"), ("b.txt", b"b\n")],
+    );
+    fixture.repo.set_head("refs/heads/main").unwrap();
+    fixture
+        .repo
+        .checkout_head(Some(CheckoutBuilder::default().force()))
+        .unwrap();
+    (fixture, base)
+}
+
+fn newest_id(fixture: &Fixture) -> String {
+    let mut repo = git2::Repository::open(fixture.dir.path()).unwrap();
+    let mut id = None;
+    repo.stash_foreach(|_, _, oid| {
+        id.get_or_insert(oid.to_string());
+        true
+    })
+    .unwrap();
+    id.unwrap()
+}
+
+fn apply_newest(fixture: &Fixture) -> ApplyStashOutcome {
+    apply_in(&open(fixture), newest_id(fixture))
+}
+
+fn apply_in(active: &ActiveRepo, id: String) -> ApplyStashOutcome {
+    apply_stash(active, &ApplyStashRequest { index: 0, id }).unwrap()
+}
+
+/// Every file outside `.git` plus the raw index, to prove a refusal wrote nothing.
+fn snapshot(root: &Path, index: &Path) -> (BTreeMap<String, Vec<u8>>, Vec<u8>) {
+    fn walk(dir: &Path, root: &Path, into: &mut BTreeMap<String, Vec<u8>>) {
+        for entry in fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.file_name().is_some_and(|name| name == ".git") {
+                continue;
+            }
+            if path.is_dir() {
+                walk(&path, root, into);
+            } else {
+                let key = path
+                    .strip_prefix(root)
+                    .unwrap()
+                    .to_string_lossy()
+                    .into_owned();
+                into.insert(key, fs::read(&path).unwrap());
+            }
+        }
+    }
+    let mut files = BTreeMap::new();
+    walk(root, root, &mut files);
+    (files, fs::read(index).unwrap_or_default())
+}
+
+fn status_of(fixture: &Fixture, path: &str) -> Status {
+    let repo = git2::Repository::open(fixture.dir.path()).unwrap();
+    repo.status_file(Path::new(path)).unwrap()
+}
+
+fn read(fixture: &Fixture, path: &str) -> String {
+    fs::read_to_string(fixture.dir.path().join(path)).unwrap()
+}
+
+fn commit_on_main(fixture: &Fixture, base: Oid, files: &[(&str, &[u8])]) {
+    fixture.commit_files("refs/heads/main", "advance", &[base], 2_000, files);
+    fixture
+        .repo
+        .checkout_head(Some(CheckoutBuilder::default().force()))
+        .unwrap();
+}
+
+#[test]
+fn apply_without_overlap_keeps_the_stash() {
+    let (fixture, base) = two_files();
+    fs::write(fixture.dir.path().join("a.txt"), "stashed\n").unwrap();
+    save_stash(&open(&fixture), &request("work", false)).unwrap();
+    commit_on_main(&fixture, base, &[("a.txt", b"a\n"), ("b.txt", b"b2\n")]);
+    let id = newest_id(&fixture);
+
+    let outcome = apply_in(&open(&fixture), id.clone());
+
+    assert!(matches!(outcome, ApplyStashOutcome::Applied { id: ref applied } if *applied == id));
+    assert_eq!(read(&fixture, "a.txt"), "stashed\n");
+    assert_eq!(read(&fixture, "b.txt"), "b2\n");
+    assert_eq!(stash_messages(&fixture).len(), 1);
+    assert_eq!(newest_id(&fixture), id);
+}
+
+#[test]
+fn apply_refuses_a_content_conflict_without_touching_the_tree() {
+    let (fixture, base) = two_files();
+    fs::write(fixture.dir.path().join("a.txt"), "stashed\n").unwrap();
+    save_stash(&open(&fixture), &request("work", false)).unwrap();
+    commit_on_main(&fixture, base, &[("a.txt", b"other\n"), ("b.txt", b"b\n")]);
+    let index = fixture.dir.path().join(".git/index");
+    let before = snapshot(fixture.dir.path(), &index);
+
+    let outcome = apply_newest(&fixture);
+
+    let ApplyStashOutcome::Refused { reason, paths } = outcome else {
+        panic!("expected a refusal");
+    };
+    assert_eq!(reason, ApplyRefusal::ContentConflict);
+    assert_eq!(paths, vec!["a.txt".to_owned()]);
+    assert_eq!(snapshot(fixture.dir.path(), &index), before);
+    assert_eq!(stash_messages(&fixture).len(), 1);
+}
+
+#[test]
+fn apply_refuses_overlapping_local_changes() {
+    let (fixture, _) = two_files();
+    fs::write(fixture.dir.path().join("a.txt"), "stashed\n").unwrap();
+    save_stash(&open(&fixture), &request("work", false)).unwrap();
+    fs::write(fixture.dir.path().join("a.txt"), "local\n").unwrap();
+    let index = fixture.dir.path().join(".git/index");
+    let before = snapshot(fixture.dir.path(), &index);
+
+    let outcome = apply_newest(&fixture);
+
+    let ApplyStashOutcome::Refused { reason, paths } = outcome else {
+        panic!("expected a refusal");
+    };
+    assert_eq!(reason, ApplyRefusal::LocalChanges);
+    assert_eq!(paths, vec!["a.txt".to_owned()]);
+    assert_eq!(snapshot(fixture.dir.path(), &index), before);
+}
+
+#[test]
+fn apply_refuses_untracked_collisions() {
+    let (fixture, _) = two_files();
+    fs::write(fixture.dir.path().join("a.txt"), "stashed\n").unwrap();
+    fs::write(fixture.dir.path().join("new.txt"), "from stash\n").unwrap();
+    save_stash(&open(&fixture), &request("work", true)).unwrap();
+    fs::write(fixture.dir.path().join("new.txt"), "in the way\n").unwrap();
+    let index = fixture.dir.path().join(".git/index");
+    let before = snapshot(fixture.dir.path(), &index);
+
+    let outcome = apply_newest(&fixture);
+
+    let ApplyStashOutcome::Refused { reason, paths } = outcome else {
+        panic!("expected a refusal");
+    };
+    assert_eq!(reason, ApplyRefusal::UntrackedCollision);
+    assert_eq!(paths, vec!["new.txt".to_owned()]);
+    assert_eq!(snapshot(fixture.dir.path(), &index), before);
+}
+
+#[test]
+fn apply_refuses_a_stale_sha() {
+    let (fixture, _) = two_files();
+    fs::write(fixture.dir.path().join("a.txt"), "first\n").unwrap();
+    save_stash(&open(&fixture), &request("first", false)).unwrap();
+    let seen = newest_id(&fixture);
+    fs::write(fixture.dir.path().join("a.txt"), "second\n").unwrap();
+    save_stash(&open(&fixture), &request("second", false)).unwrap();
+    let index = fixture.dir.path().join(".git/index");
+    let before = snapshot(fixture.dir.path(), &index);
+
+    let outcome = apply_in(&open(&fixture), seen);
+
+    assert!(matches!(outcome, ApplyStashOutcome::Changed), "{outcome:?}");
+    assert_eq!(snapshot(fixture.dir.path(), &index), before);
+    assert_eq!(stash_messages(&fixture).len(), 2);
+}
+
+#[test]
+fn apply_targets_the_active_worktree() {
+    let (fixture, _) = two_files();
+    fs::write(fixture.dir.path().join("a.txt"), "stashed\n").unwrap();
+    save_stash(&open(&fixture), &request("work", false)).unwrap();
+    let id = newest_id(&fixture);
+    let holder = tempfile::tempdir().unwrap();
+    let linked = holder.path().join("linked");
+    fixture.repo.worktree("linked", &linked, None).unwrap();
+    let active = ActiveRepo::validate(&linked).unwrap();
+
+    let outcome = apply_in(&active, id);
+
+    assert!(
+        matches!(outcome, ApplyStashOutcome::Applied { .. }),
+        "{outcome:?}"
+    );
+    assert_eq!(
+        fs::read_to_string(linked.join("a.txt")).unwrap(),
+        "stashed\n"
+    );
+    assert_eq!(read(&fixture, "a.txt"), "a\n");
+    assert_eq!(stash_messages(&fixture).len(), 1);
+}
+
+#[test]
+fn apply_restores_the_staged_selection() {
+    let (fixture, _) = two_files();
+    fs::write(fixture.dir.path().join("a.txt"), "staged\n").unwrap();
+    fs::write(fixture.dir.path().join("b.txt"), "unstaged\n").unwrap();
+    let mut index = fixture.repo.index().unwrap();
+    index.add_path(Path::new("a.txt")).unwrap();
+    index.write().unwrap();
+    save_stash(&open(&fixture), &request("work", false)).unwrap();
+
+    let outcome = apply_newest(&fixture);
+
+    assert!(
+        matches!(outcome, ApplyStashOutcome::Applied { .. }),
+        "{outcome:?}"
+    );
+    assert_eq!(status_of(&fixture, "a.txt"), Status::INDEX_MODIFIED);
+    assert_eq!(status_of(&fixture, "b.txt"), Status::WT_MODIFIED);
+    assert_eq!(read(&fixture, "a.txt"), "staged\n");
+    assert_eq!(read(&fixture, "b.txt"), "unstaged\n");
+}
+
+#[test]
+fn apply_refuses_when_the_index_cannot_be_restored() {
+    let (fixture, base) = two_files();
+    // Staged "A", then the file is changed again to "Z" in the working tree.
+    fs::write(fixture.dir.path().join("a.txt"), "A\n").unwrap();
+    let mut index = fixture.repo.index().unwrap();
+    index.add_path(Path::new("a.txt")).unwrap();
+    index.write().unwrap();
+    fs::write(fixture.dir.path().join("a.txt"), "Z\n").unwrap();
+    save_stash(&open(&fixture), &request("work", false)).unwrap();
+    // HEAD later reaches "Z": the files merge cleanly, the staged "A" cannot.
+    commit_on_main(&fixture, base, &[("a.txt", b"Z\n"), ("b.txt", b"b\n")]);
+    let index_path = fixture.dir.path().join(".git/index");
+    let before = snapshot(fixture.dir.path(), &index_path);
+
+    let outcome = apply_newest(&fixture);
+
+    let ApplyStashOutcome::Refused { reason, paths } = outcome else {
+        panic!("expected a refusal");
+    };
+    assert_eq!(reason, ApplyRefusal::IndexNotRestorable);
+    assert_eq!(paths, vec!["a.txt".to_owned()]);
+    assert_eq!(snapshot(fixture.dir.path(), &index_path), before);
 }
