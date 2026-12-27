@@ -267,13 +267,32 @@ fn stash_id_at(repo: &mut Repository, position: usize) -> Result<Option<Oid>, Ap
 /// [`AppError::Conflict`] while a merge is unresolved, and other
 /// [`AppError`]s when the repository cannot be read or written. Nothing is
 /// written on a refusal.
+pub fn apply_stash(
+    active: &ActiveRepo,
+    request: &ApplyStashRequest,
+) -> Result<ApplyStashOutcome, AppError> {
+    apply_checked(active, request, &mut None)
+}
+
+/// Fails with [`AppError::RepositoryBusy`] while another process holds
+/// `index.lock`. The lock is never removed: it may belong to a live process.
+fn ensure_no_foreign_index_lock(repo: &Repository) -> Result<(), AppError> {
+    if repo.path().join("index.lock").exists() {
+        return Err(AppError::RepositoryBusy(
+            "Another Git operation is in progress".into(),
+        ));
+    }
+    Ok(())
+}
+
 #[allow(
     clippy::too_many_lines,
     reason = "one linear check-then-write sequence; splitting would hide the order that keeps refusals write-free"
 )]
-pub fn apply_stash(
+fn apply_checked(
     active: &ActiveRepo,
     request: &ApplyStashRequest,
+    expected_tree: &mut Option<Oid>,
 ) -> Result<ApplyStashOutcome, AppError> {
     let mut repo = active.open()?;
     let expected = Oid::from_str(&request.id)
@@ -281,6 +300,7 @@ pub fn apply_stash(
     if stash_id_at(&mut repo, request.index as usize)? != Some(expected) {
         return Ok(ApplyStashOutcome::Changed);
     }
+    ensure_no_foreign_index_lock(&repo)?;
     let workdir: PathBuf = active.path().to_path_buf();
 
     let stash = repo.find_commit(expected)?;
@@ -384,6 +404,7 @@ pub fn apply_stash(
     for entry in untracked_entries {
         files.add(&entry)?;
     }
+    *expected_tree = Some(files.write_tree_to(&repo)?);
     let mut written: Vec<String> = Vec::new();
     for delta in to_disk.deltas() {
         let Some(path) = delta.new_file().path().or_else(|| delta.old_file().path()) else {
@@ -562,5 +583,115 @@ pub fn undo_drop_stash(
     store.remove(active, recovery_id)?;
     Ok(UndoDropOutcome::Restored {
         id: entry.sha.clone(),
+    })
+}
+
+/// The outcome of applying a stash and dropping it.
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[serde(tag = "kind")]
+pub enum PopStashOutcome {
+    /// Applied, verified and dropped; a recovery entry keeps the stash.
+    Popped {
+        /// Full id of the dropped stash commit.
+        id: String,
+        /// Message of the dropped stash.
+        message: String,
+        /// Id of the recovery entry to pass to [`undo_drop_stash`].
+        recovery_id: String,
+        /// Roots of the other worktrees, which share this stash list.
+        shared_with: Vec<String>,
+        /// Set when an unreadable recovery record was set aside.
+        notice: Option<String>,
+    },
+    /// The stash at that position is no longer the one the user saw.
+    Changed,
+    /// The apply was refused; nothing was written and the stash stays.
+    Refused {
+        /// Why the apply was refused.
+        reason: ApplyRefusal,
+        /// Repository-relative paths involved, sorted.
+        paths: Vec<String>,
+    },
+    /// The changes were applied but the stash stays in the list.
+    NotRemoved {
+        /// Full id of the stash that was applied and kept.
+        id: String,
+        /// Why it was kept.
+        detail: String,
+    },
+}
+
+/// Whether the tree on disk is the one the simulated merge predicted.
+fn disk_matches(active: &ActiveRepo, expected: Oid) -> Result<bool, AppError> {
+    let repo = active.open()?;
+    let mut index = repo.index()?;
+    index.add_all(["*"], git2::IndexAddOption::DEFAULT, None)?;
+    index.update_all(["*"], None)?;
+    let actual = index.write_tree_to(&repo);
+    // Drop the in-memory refresh: nothing here may reach the index file.
+    index.read(true)?;
+    Ok(actual? == expected)
+}
+
+/// Applies a stash and drops it only once the apply is verified.
+///
+/// A refused or stale apply drops nothing. If the applied tree is not the
+/// expected one, or the drop (which records the stash first) fails, the stash
+/// stays and the reply says so. Callers hold the repository write lock.
+///
+/// # Errors
+///
+/// Returns the errors of [`apply_stash`], including [`AppError::RepositoryBusy`]
+/// when another process holds `index.lock`, which is reported and never removed.
+pub fn pop_stash(
+    active: &ActiveRepo,
+    store: &RecoveryStore,
+    request: &ApplyStashRequest,
+) -> Result<PopStashOutcome, AppError> {
+    let mut expected_tree = None;
+    match apply_checked(active, request, &mut expected_tree)? {
+        ApplyStashOutcome::Changed => return Ok(PopStashOutcome::Changed),
+        ApplyStashOutcome::Refused { reason, paths } => {
+            return Ok(PopStashOutcome::Refused { reason, paths })
+        }
+        ApplyStashOutcome::Applied { .. } => {}
+    }
+    let kept = |detail: String| PopStashOutcome::NotRemoved {
+        id: request.id.clone(),
+        detail,
+    };
+    let verified = match expected_tree {
+        Some(tree) => disk_matches(active, tree),
+        None => Ok(false),
+    };
+    match verified {
+        Ok(true) => {}
+        Ok(false) => {
+            return Ok(kept(
+                "The working tree is not the expected result; the stash was kept".into(),
+            ))
+        }
+        Err(error) => return Ok(kept(format!("Could not verify the apply: {error}"))),
+    }
+    let drop = DropStashRequest {
+        index: request.index,
+        id: request.id.clone(),
+    };
+    Ok(match drop_stash(active, store, &drop) {
+        Ok(DropStashOutcome::Dropped {
+            id,
+            message,
+            recovery_id,
+            shared_with,
+            notice,
+        }) => PopStashOutcome::Popped {
+            id,
+            message,
+            recovery_id,
+            shared_with,
+            notice,
+        },
+        Ok(DropStashOutcome::Changed) => kept("The stash list changed; the stash was kept".into()),
+        Err(error) => kept(format!("The stash could not be removed: {error}")),
     })
 }

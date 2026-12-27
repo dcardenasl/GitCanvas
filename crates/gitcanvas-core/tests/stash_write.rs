@@ -19,9 +19,9 @@ use gitcanvas_core::{
     recovery::{RecoveryKind, RecoveryStore, RECOVERY_REF_PREFIX},
     repository::ActiveRepo,
     stash_write::{
-        apply_stash, drop_stash, save_stash, undo_drop_stash, ApplyRefusal, ApplyStashOutcome,
-        ApplyStashRequest, DropStashOutcome, DropStashRequest, SaveStashOutcome, SaveStashRequest,
-        UndoDropOutcome,
+        apply_stash, drop_stash, pop_stash, save_stash, undo_drop_stash, ApplyRefusal,
+        ApplyStashOutcome, ApplyStashRequest, DropStashOutcome, DropStashRequest, PopStashOutcome,
+        SaveStashOutcome, SaveStashRequest, UndoDropOutcome,
     },
 };
 use support::Fixture;
@@ -586,4 +586,123 @@ fn drop_is_refused_without_a_recovery_entry() {
         .unwrap()
         .count();
     assert_eq!(pinned, 0);
+}
+
+// ---- pop -------------------------------------------------------------------
+
+fn pop_request(index: u32, id: &str) -> ApplyStashRequest {
+    ApplyStashRequest {
+        index,
+        id: id.to_owned(),
+    }
+}
+
+#[test]
+fn pop_removes_the_stash_after_applying() {
+    let (fixture, _) = two_files();
+    let id = stash_one(&fixture, "popped\n", "pop me");
+    let (_data, store) = store();
+
+    let outcome = pop_stash(&open(&fixture), &store, &pop_request(0, &id)).unwrap();
+
+    assert!(
+        matches!(&outcome, PopStashOutcome::Popped { id: popped, .. } if *popped == id),
+        "{outcome:?}"
+    );
+    assert_eq!(read(&fixture, "a.txt"), "popped\n");
+    assert!(stash_messages(&fixture).is_empty());
+}
+
+#[test]
+fn pop_keeps_the_stash_when_refused() {
+    let (fixture, _) = two_files();
+    let id = stash_one(&fixture, "popped\n", "keep");
+    fs::write(fixture.dir.path().join("a.txt"), "local\n").unwrap();
+    let (_data, store) = store();
+    let active = open(&fixture);
+
+    let outcome = pop_stash(&active, &store, &pop_request(0, &id)).unwrap();
+
+    let PopStashOutcome::Refused { reason, paths } = outcome else {
+        panic!("{outcome:?}");
+    };
+    assert_eq!(reason, ApplyRefusal::LocalChanges);
+    assert_eq!(paths, vec!["a.txt".to_owned()]);
+    assert_eq!(read(&fixture, "a.txt"), "local\n");
+    assert_eq!(newest_id(&fixture), id);
+    assert!(store.list(&active).unwrap().entries.is_empty());
+}
+
+#[test]
+fn pop_reports_a_failed_removal() {
+    let (fixture, _) = two_files();
+    let id = stash_one(&fixture, "popped\n", "stays");
+    let data = tempfile::tempdir().unwrap();
+    // The recovery record cannot be written, so the drop is refused.
+    fs::write(data.path().join("recovery"), "not a directory").unwrap();
+    let store = RecoveryStore::new(data.path().join("recovery"));
+
+    let outcome = pop_stash(&open(&fixture), &store, &pop_request(0, &id)).unwrap();
+
+    let PopStashOutcome::NotRemoved { id: kept, detail } = outcome else {
+        panic!("{outcome:?}");
+    };
+    assert_eq!(kept, id);
+    assert!(!detail.is_empty());
+    assert_eq!(read(&fixture, "a.txt"), "popped\n");
+    assert_eq!(newest_id(&fixture), id);
+}
+
+#[test]
+fn foreign_index_lock_is_reported_and_kept() {
+    let (fixture, _) = two_files();
+    let id = stash_one(&fixture, "popped\n", "locked");
+    let lock = fixture.dir.path().join(".git").join("index.lock");
+    fs::write(&lock, "held by another process").unwrap();
+    let (_data, store) = store();
+    let active = open(&fixture);
+
+    let error = pop_stash(&active, &store, &pop_request(0, &id)).unwrap_err();
+    let apply_error = apply_stash(&active, &pop_request(0, &id)).unwrap_err();
+
+    assert!(matches!(error, AppError::RepositoryBusy(_)), "{error:?}");
+    assert!(
+        matches!(apply_error, AppError::RepositoryBusy(_)),
+        "{apply_error:?}"
+    );
+    assert_eq!(fs::read(&lock).unwrap(), b"held by another process");
+    assert_eq!(read(&fixture, "a.txt"), "a\n");
+    assert_eq!(newest_id(&fixture), id);
+}
+
+#[test]
+fn pop_records_the_removed_stash() {
+    let (fixture, _) = two_files();
+    let id = stash_one(&fixture, "popped\n", "undo me");
+    let (_data, store) = store();
+    let active = open(&fixture);
+    fs::write(fixture.dir.path().join("b.txt"), "x\n").unwrap();
+    let before_b = read(&fixture, "b.txt");
+
+    let PopStashOutcome::Popped {
+        recovery_id,
+        message,
+        ..
+    } = pop_stash(&active, &store, &pop_request(0, &id)).unwrap()
+    else {
+        panic!("not popped");
+    };
+
+    assert!(message.contains("undo me"), "{message}");
+    assert_eq!(read(&fixture, "b.txt"), before_b);
+    let entries = store.list(&active).unwrap().entries;
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].id, recovery_id);
+    assert_eq!(entries[0].sha, id);
+    let outcome = undo_drop_stash(&active, &store, &recovery_id).unwrap();
+    assert!(
+        matches!(&outcome, UndoDropOutcome::Restored { id: restored } if *restored == id),
+        "{outcome:?}"
+    );
+    assert_eq!(newest_id(&fixture), id);
 }
