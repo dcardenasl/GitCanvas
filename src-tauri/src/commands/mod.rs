@@ -17,6 +17,8 @@ pub mod accounts;
 
 pub mod authors;
 
+pub mod branches;
+
 pub mod diff;
 
 pub mod external_links;
@@ -37,6 +39,8 @@ pub mod repository;
 pub mod runtime;
 
 pub mod stash;
+
+pub mod stash_write;
 
 pub mod watch;
 

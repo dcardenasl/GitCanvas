@@ -19,6 +19,7 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 
 use crate::{
+    actions::{checkout_branch, CheckoutOutcome},
     branches::{create_branch, CreateBranchOutcome, CreateBranchRequest},
     error::AppError,
     recovery::{RecoveryKind, RecoveryStore},
@@ -943,5 +944,116 @@ fn apply_on_branch(
             Ok(other) => failed(format!("{other:?}")),
             Err(error) => failed(format!("{error}")),
         },
+    }
+}
+
+/// A request to save the local changes as a stash and then switch branch.
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[serde(deny_unknown_fields)]
+pub struct SaveAndSwitchRequest {
+    /// Local branch to check out once the changes are saved.
+    pub branch: String,
+    /// Message for the stash; blank means "use the current branch name".
+    pub message: String,
+    /// Whether untracked files are saved too. Ignored files never are.
+    pub include_untracked: bool,
+}
+
+/// The outcome of saving and switching.
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[serde(tag = "kind")]
+pub enum SaveAndSwitchOutcome {
+    /// The branch is checked out; the stash, when one was needed, stays in the
+    /// list and is not applied on the new branch.
+    Switched {
+        /// Name of the branch now checked out.
+        branch: String,
+        /// Full id of the stash that was created, or `None` when the working
+        /// tree had nothing to save.
+        stash_id: Option<String>,
+        /// Message recorded for that stash.
+        message: Option<String>,
+    },
+    /// The changes were saved but the switch failed. The stash stays in the
+    /// list and the original branch is still checked out.
+    SwitchFailed {
+        /// Branch the user tried to switch to.
+        branch: String,
+        /// Full id of the stash that keeps the saved changes.
+        stash_id: String,
+        /// Message recorded for that stash.
+        message: String,
+        /// Why the switch failed.
+        detail: String,
+    },
+}
+
+/// Saves the local changes as a stash and checks out another local branch.
+///
+/// The target is checked before anything is written. After the save the
+/// checkout is the normal safe one, never forced, and nothing is ever
+/// reapplied on the destination branch: the stash stays in the list. If the
+/// checkout fails the stash is kept and the outcome reports it. Callers hold
+/// the repository write lock.
+///
+/// # Errors
+///
+/// Returns [`AppError::InvalidInput`] for a missing target branch or a
+/// repository without commits, and other [`AppError`]s when the save cannot be
+/// written. Nothing is written on those rejections.
+pub fn save_and_switch(
+    active: &ActiveRepo,
+    request: &SaveAndSwitchRequest,
+) -> Result<SaveAndSwitchOutcome, AppError> {
+    {
+        let repo = active.open()?;
+        if repo
+            .find_branch(&request.branch, BranchType::Local)
+            .is_err()
+        {
+            return Err(AppError::InvalidInput(format!(
+                "Branch `{}` does not exist",
+                request.branch
+            )));
+        }
+    }
+    let saved = save_stash(
+        active,
+        &SaveStashRequest {
+            message: request.message.clone(),
+            include_untracked: request.include_untracked,
+        },
+    )?;
+    let (stash_id, message) = match saved {
+        SaveStashOutcome::Saved { id, message } => (Some(id), Some(message)),
+        SaveStashOutcome::NothingToStash => (None, None),
+    };
+    let failure = match checkout_branch(active, &request.branch, false) {
+        Ok(CheckoutOutcome::Switched { branch }) => {
+            return Ok(SaveAndSwitchOutcome::Switched {
+                branch,
+                stash_id,
+                message,
+            })
+        }
+        Ok(CheckoutOutcome::Blocked { conflicts }) => format!(
+            "The checkout was blocked by: {}",
+            conflicts
+                .iter()
+                .map(|dirty| dirty.path.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+        Err(error) => error.to_string(),
+    };
+    match (stash_id, message) {
+        (Some(stash_id), Some(message)) => Ok(SaveAndSwitchOutcome::SwitchFailed {
+            branch: request.branch.clone(),
+            stash_id,
+            message,
+            detail: failure,
+        }),
+        // Nothing was saved, so nothing needs reporting beyond the error.
+        _ => Err(AppError::Conflict(failure)),
     }
 }

@@ -73,6 +73,30 @@ export const commands = {
 	getStashImage: (path: string, request: StashImageRequest) => typedError<StashImage, AppError>(__TAURI_INVOKE("get_stash_image", { path, request })),
 	/**  Reads a cheap stash metadata revision for active-project polling. */
 	getStashFingerprint: (path: string) => typedError<StashFingerprint, AppError>(__TAURI_INVOKE("get_stash_fingerprint", { path })),
+	/**  Saves the local changes as a stash. */
+	saveStash: (path: string, request: SaveStashRequest) => typedError<SaveStashOutcome, AppError>(__TAURI_INVOKE("save_stash", { path, request })),
+	/**  Applies a stash after simulating the merge, keeping it in the list. */
+	applyStash: (path: string, request: ApplyStashRequest) => typedError<ApplyStashOutcome, AppError>(__TAURI_INVOKE("apply_stash", { path, request })),
+	/**  Applies a stash and removes it once the apply is verified. */
+	popStash: (path: string, request: ApplyStashRequest) => typedError<PopStashOutcome, AppError>(__TAURI_INVOKE("pop_stash", { path, request })),
+	/**  Drops a stash after recording it for recovery. */
+	dropStash: (path: string, request: DropStashRequest) => typedError<DropStashOutcome, AppError>(__TAURI_INVOKE("drop_stash", { path, request })),
+	/**  Puts a dropped stash back as the newest entry of the list. */
+	undoDropStash: (path: string, recoveryId: string) => typedError<UndoDropOutcome, AppError>(__TAURI_INVOKE("undo_drop_stash", { path, recoveryId })),
+	/**  Creates a branch at the stash's base commit and applies the stash there. */
+	branchFromStash: (path: string, request: BranchFromStashRequest) => typedError<BranchFromStashOutcome, AppError>(__TAURI_INVOKE("branch_from_stash", { path, request })),
+	/**  Saves the local changes as a stash and switches branch, never reapplying. */
+	saveAndSwitch: (path: string, request: SaveAndSwitchRequest) => typedError<SaveAndSwitchOutcome, AppError>(__TAURI_INVOKE("save_and_switch", { path, request })),
+	/**  Creates a local branch at HEAD or at a selected commit. */
+	createBranch: (path: string, request: CreateBranchRequest) => typedError<CreateBranchOutcome, AppError>(__TAURI_INVOKE("create_branch", { path, request })),
+	/**  Renames a local branch, keeping its upstream configuration. */
+	renameBranch: (path: string, from: string, to: string) => typedError<string, AppError>(__TAURI_INVOKE("rename_branch", { path, from, to })),
+	/**  Reports what deleting a branch would lose, without writing anything. */
+	previewBranchDeletion: (path: string, name: string) => typedError<BranchDeletionPreview, AppError>(__TAURI_INVOKE("preview_branch_deletion", { path, name })),
+	/**  Deletes a local branch after recording its tip for recovery. */
+	deleteBranch: (path: string, request: DeleteBranchRequest) => typedError<DeleteBranchOutcome, AppError>(__TAURI_INVOKE("delete_branch", { path, request })),
+	/**  Recreates a deleted branch at the tip it had. */
+	undoDeleteBranch: (path: string, recoveryId: string) => typedError<UndoDeleteBranchOutcome, AppError>(__TAURI_INVOKE("undo_delete_branch", { path, recoveryId })),
 	/**  Reads one coherent generation of branches, tags, HEAD and history roots. */
 	getRepositoryRefs: (path: string) => typedError<RepositoryRefsSnapshot, AppError>(__TAURI_INVOKE("get_repository_refs", { path })),
 	/**  Reads linked-worktree metadata from the authorized active repository. */
@@ -264,6 +288,40 @@ export type AppError =
 /**  Background work could not complete. */
 { kind: "Internal"; message: string };
 
+/**  Why an apply was refused. Every refusal leaves the tree and index untouched. */
+export type ApplyRefusal =
+/**  The stash and the current commit changed the same content differently. */
+"ContentConflict" |
+/**  Uncommitted local changes touch files the stash would overwrite. */
+"LocalChanges" |
+/**  Untracked files or folders are in the way of files the stash restores. */
+"UntrackedCollision" |
+/**  The staged part of the stash cannot be rebuilt in the current index. */
+"IndexNotRestorable";
+
+/**  The outcome of applying a stash. */
+export type ApplyStashOutcome =
+/**  The changes were applied; the stash is still in the list. */
+{ kind: "Applied";
+/**  Full id of the stash that was applied. */
+id: string } |
+/**  The stash at that position is no longer the one the user saw. */
+{ kind: "Changed" } |
+/**  Nothing was written; these paths are the reason. */
+{ kind: "Refused";
+/**  Why the apply was refused. */
+reason: ApplyRefusal;
+/**  Repository-relative paths involved, sorted. */
+paths: string[] };
+
+/**  A request to apply the stash at one position of the stash list. */
+export type ApplyStashRequest = {
+	/**  Position of the stash in the list the user saw (0 is the newest). */
+	index: number,
+	/**  Full id of the stash commit the user saw at that position. */
+	id: string,
+};
+
 /**  A delta of the full author catalog plus continuation and progress metadata. */
 export type AuthorCatalogChunk = {
 	/**  Identities and commit counts discovered in this chunk only. */
@@ -316,6 +374,93 @@ export type AuthorKey = {
 	name: string,
 	/**  Canonical email, exactly as written (case is preserved). */
 	email: string,
+};
+
+/**  What deleting a branch would lose, for the confirmation the user sees. */
+export type BranchDeletionPreview = {
+	/**  Name of the branch. */
+	branch: string,
+	/**  Full id of the commit the branch points at. */
+	tip: string,
+	/**  Commits only this branch reaches (at most the walk limit). */
+	unmerged_commits: number,
+	/**  The walk hit its limit, so the count is a lower bound. */
+	limit_reached: boolean,
+	/**
+	 *  Whether the branch needs the stronger confirmation. True when it has
+	 *  commits no other reference reaches, and also when the limit was hit.
+	 */
+	unmerged: boolean,
+};
+
+/**  Which action the user started before choosing to branch from the stash. */
+export type BranchFromStashOrigin =
+/**  The user asked to apply: the stash is kept. */
+"Apply" |
+/**  The user asked to apply and remove: the stash is removed with undo. */
+"Pop";
+
+/**  The outcome of branching from a stash. */
+export type BranchFromStashOutcome =
+/**  The branch is active with the stash applied; the stash is kept. */
+{ kind: "Applied";
+/**  Name of the new, now active, branch. */
+branch: string;
+/**  Full id of the stash that was applied. */
+id: string;
+/**  Commit the branch points at. */
+base: string;
+/**  Id of the stash that holds the local changes saved first, if any. */
+saved_local: string | null } |
+/**  The branch is active, the stash applied, removed and recorded for undo. */
+{ kind: "Popped";
+/**  Name of the new, now active, branch. */
+branch: string;
+/**  Full id of the removed stash commit. */
+id: string;
+/**  Commit the branch points at. */
+base: string;
+/**  Message of the removed stash. */
+message: string;
+/**  Id of the recovery entry to pass to [`undo_drop_stash`]. */
+recovery_id: string;
+/**  Roots of the other worktrees, which share this stash list. */
+shared_with: string[];
+/**  Set when an unreadable recovery record was set aside. */
+notice: string | null;
+/**  Id of the stash that holds the local changes saved first, if any. */
+saved_local: string | null } |
+/**  The branch is active and the stash applied, but the stash was kept. */
+{ kind: "NotRemoved";
+/**  Name of the new, now active, branch. */
+branch: string;
+/**  Full id of the stash that was applied and kept. */
+id: string;
+/**  Why it was kept. */
+detail: string;
+/**  Id of the stash that holds the local changes saved first, if any. */
+saved_local: string | null } |
+/**  The stash at that position is no longer the one the user saw. */
+{ kind: "Changed" } |
+/**  The operation stopped part-way; the stash is kept. */
+{ kind: "Failed";
+/**  The branch if it was already created. */
+branch: string | null;
+/**  What went wrong. */
+detail: string;
+/**  Id of the stash that holds the local changes saved first, if any. */
+saved_local: string | null };
+
+/**  A request to create a branch at the base commit of a stash and apply it there. */
+export type BranchFromStashRequest = {
+	/**  Position of the stash in the list the user saw (0 is the newest). */
+	index: number,
+	/**  Full id of the stash commit the user saw at that position. */
+	id: string,
+	/**  Name of the new branch, without the `refs/heads/` prefix. */
+	name: string,
+	/**  The action the user started. */
+	origin: BranchFromStashOrigin,
 };
 
 /**  A branch uses its full ref name as identity; short names are display only. */
@@ -506,6 +651,42 @@ export type ContentVersion =
 /**  Read HEAD for staged changes and the index for unstaged changes. */
 "previous";
 
+/**  The outcome of creating a branch. */
+export type CreateBranchOutcome =
+/**  The branch exists and HEAD was left alone. */
+{ kind: "Created";
+/**  Name of the new branch. */
+branch: string;
+/**  Commit the branch points at. */
+target: string } |
+/**  The branch exists and is now checked out. */
+{ kind: "CreatedAndSwitched";
+/**  Name of the new branch. */
+branch: string;
+/**  Commit the branch points at. */
+target: string } |
+/**  The branch exists, but checking it out was refused. */
+{ kind: "CreatedCheckoutBlocked";
+/**  Name of the new branch. */
+branch: string;
+/**  Commit the branch points at. */
+target: string;
+/**
+ *  Local paths that prevented the checkout; empty when libgit2 refused
+ *  on a path the status scan does not report, such as an untracked file.
+ */
+conflicts: DirtyPath[] };
+
+/**  A request to create a local branch. */
+export type CreateBranchRequest = {
+	/**  Name of the new branch, without the `refs/heads/` prefix. */
+	name: string,
+	/**  Full 40-character commit id to start from, or `HEAD` when absent. */
+	from: string | null,
+	/**  Whether to check the new branch out after creating it. */
+	checkout: boolean,
+};
+
 /**
  *  A failed creation, with the address to connect when the repository exists.
  *
@@ -546,6 +727,36 @@ export type CreatedRepository = {
 	clone_url: string,
 };
 
+/**  The outcome of deleting a branch. */
+export type DeleteBranchOutcome =
+/**  The branch is gone and a recovery entry keeps its tip. */
+{ kind: "Deleted";
+/**  Name of the deleted branch. */
+branch: string;
+/**  Full id of the commit it pointed at. */
+tip: string;
+/**  Id of the recovery entry to pass to [`undo_delete_branch`]. */
+recovery_id: string;
+/**  Set when an unreadable recovery record was set aside. */
+notice: string | null } |
+/**
+ *  The branch has unmerged commits and the user has not confirmed;
+ *  nothing was written.
+ */
+{ kind: "NeedsConfirmation";
+/**  What the deletion would lose. */
+preview: BranchDeletionPreview };
+
+/**  A request to delete a local branch. */
+export type DeleteBranchRequest = {
+	/**  Name of the branch, without the `refs/heads/` prefix. */
+	name: string,
+	/**  Full id of the tip the user saw; a different tip rejects the delete. */
+	tip: string,
+	/**  The user confirmed losing the branch's unmerged commits. */
+	confirm_unmerged: boolean,
+};
+
 /**  Why a file has no renderable hunks. */
 export type DiffOmission =
 /**  libgit2 reports the content as binary; there is no line diff to show. */
@@ -579,6 +790,31 @@ export type DirtyPath = {
 
 /**  Download outcome serialized without JavaScript-unsafe integer fields. */
 export type DownloadOutcomeIpc = { kind: "completed"; downloaded_bytes: string } | { kind: "cancelled" };
+
+/**  The outcome of dropping a stash. */
+export type DropStashOutcome =
+/**  The stash left the list and a recovery entry keeps it. */
+{ kind: "Dropped";
+/**  Full id of the dropped stash commit. */
+id: string;
+/**  Message of the dropped stash. */
+message: string;
+/**  Id of the recovery entry to pass to [`undo_drop_stash`]. */
+recovery_id: string;
+/**  Roots of the other worktrees, which share this stash list. */
+shared_with: string[];
+/**  Set when an unreadable recovery record was set aside. */
+notice: string | null } |
+/**  The stash at that position is no longer the one the user saw. */
+{ kind: "Changed" };
+
+/**  A request to drop the stash at one position of the stash list. */
+export type DropStashRequest = {
+	/**  Position of the stash in the list the user saw (0 is the newest). */
+	index: number,
+	/**  Full id of the stash commit the user saw at that position. */
+	id: string,
+};
 
 /**  The result of explicitly fetching one tag. */
 export type FetchTagOutcome =
@@ -989,6 +1225,35 @@ export type PathChange =
 /**  The path existed in the first parent and is absent here. */
 "deleted";
 
+/**  The outcome of applying a stash and dropping it. */
+export type PopStashOutcome =
+/**  Applied, verified and dropped; a recovery entry keeps the stash. */
+{ kind: "Popped";
+/**  Full id of the dropped stash commit. */
+id: string;
+/**  Message of the dropped stash. */
+message: string;
+/**  Id of the recovery entry to pass to [`undo_drop_stash`]. */
+recovery_id: string;
+/**  Roots of the other worktrees, which share this stash list. */
+shared_with: string[];
+/**  Set when an unreadable recovery record was set aside. */
+notice: string | null } |
+/**  The stash at that position is no longer the one the user saw. */
+{ kind: "Changed" } |
+/**  The apply was refused; nothing was written and the stash stays. */
+{ kind: "Refused";
+/**  Why the apply was refused. */
+reason: ApplyRefusal;
+/**  Repository-relative paths involved, sorted. */
+paths: string[] } |
+/**  The changes were applied but the stash stays in the list. */
+{ kind: "NotRemoved";
+/**  Full id of the stash that was applied and kept. */
+id: string;
+/**  Why it was kept. */
+detail: string };
+
 /**  Operations supported by a release provider. */
 export type ProviderCapabilities = {
 	/**  Whether release metadata can be listed. */
@@ -1294,6 +1559,65 @@ export type RepositoryWorktreesSnapshot = {
 	current_root: string,
 	/**  Main worktree followed by linked worktrees sorted by canonical root. */
 	worktrees: RepositoryWorktree[],
+};
+
+/**  The outcome of saving and switching. */
+export type SaveAndSwitchOutcome =
+/**
+ *  The branch is checked out; the stash, when one was needed, stays in the
+ *  list and is not applied on the new branch.
+ */
+{ kind: "Switched";
+/**  Name of the branch now checked out. */
+branch: string;
+/**
+ *  Full id of the stash that was created, or `None` when the working
+ *  tree had nothing to save.
+ */
+stash_id: string | null;
+/**  Message recorded for that stash. */
+message: string | null } |
+/**
+ *  The changes were saved but the switch failed. The stash stays in the
+ *  list and the original branch is still checked out.
+ */
+{ kind: "SwitchFailed";
+/**  Branch the user tried to switch to. */
+branch: string;
+/**  Full id of the stash that keeps the saved changes. */
+stash_id: string;
+/**  Message recorded for that stash. */
+message: string;
+/**  Why the switch failed. */
+detail: string };
+
+/**  A request to save the local changes as a stash and then switch branch. */
+export type SaveAndSwitchRequest = {
+	/**  Local branch to check out once the changes are saved. */
+	branch: string,
+	/**  Message for the stash; blank means "use the current branch name". */
+	message: string,
+	/**  Whether untracked files are saved too. Ignored files never are. */
+	include_untracked: boolean,
+};
+
+/**  The outcome of saving a stash. */
+export type SaveStashOutcome =
+/**  The stash was created and the working tree is clean again. */
+{ kind: "Saved";
+/**  Full id of the new stash commit. */
+id: string;
+/**  Message recorded for the stash. */
+message: string } |
+/**  There was nothing to save; nothing was written. */
+{ kind: "NothingToStash" };
+
+/**  A request to save the working changes as a stash. */
+export type SaveStashRequest = {
+	/**  Message for the stash; blank means "use the current branch name". */
+	message: string,
+	/**  Whether untracked files are saved too. Ignored files never are. */
+	include_untracked: boolean,
 };
 
 /**  A workspace to persist, numbered so a late arrival cannot undo a newer save. */
@@ -1722,6 +2046,26 @@ export type Truncation =
 "rename_limit" |
 /**  The commit changes too many files to search for renames; the lineage may be incomplete. */
 "rename_search_skipped";
+
+/**  The outcome of undoing a branch deletion. */
+export type UndoDeleteBranchOutcome =
+/**  The branch exists again at its old tip. */
+{ kind: "Restored";
+/**  Name of the restored branch. */
+branch: string;
+/**  Full id of the commit it points at. */
+tip: string } |
+/**  The commit no longer exists; nothing was written. */
+{ kind: "NotRecoverable" };
+
+/**  The outcome of undoing a drop. */
+export type UndoDropOutcome =
+/**  The stash is the newest entry of the list again. */
+{ kind: "Restored";
+/**  Full id of the restored stash commit. */
+id: string } |
+/**  The stash object no longer exists; nothing was written. */
+{ kind: "NotRecoverable" };
 
 export type WatchRequest = {
 	path: string,

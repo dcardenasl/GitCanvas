@@ -19,11 +19,13 @@ use gitcanvas_core::{
     recovery::{RecoveryKind, RecoveryStore, RECOVERY_REF_PREFIX},
     repository::ActiveRepo,
     stash_write::{
-        apply_stash, branch_from_stash, drop_stash, pop_stash, save_stash, undo_drop_stash,
-        ApplyRefusal, ApplyStashOutcome, ApplyStashRequest, BranchFromStashOrigin,
+        apply_stash, branch_from_stash, drop_stash, pop_stash, save_and_switch, save_stash,
+        undo_drop_stash, ApplyRefusal, ApplyStashOutcome, ApplyStashRequest, BranchFromStashOrigin,
         BranchFromStashOutcome, BranchFromStashRequest, DropStashOutcome, DropStashRequest,
-        PopStashOutcome, SaveStashOutcome, SaveStashRequest, UndoDropOutcome,
+        PopStashOutcome, SaveAndSwitchOutcome, SaveAndSwitchRequest, SaveStashOutcome,
+        SaveStashRequest, UndoDropOutcome,
     },
+    write_lock::with_repository_write_lock,
 };
 use support::Fixture;
 
@@ -943,4 +945,174 @@ fn branch_from_stash_keeps_the_stash_on_failure() {
     assert_eq!(kept, id);
     assert_eq!(read(&fixture, "a.txt"), "staged\n");
     assert_eq!(newest_id(&fixture), id);
+}
+
+fn switch_request(branch: &str, include_untracked: bool) -> SaveAndSwitchRequest {
+    SaveAndSwitchRequest {
+        branch: branch.to_owned(),
+        message: "before switching".to_owned(),
+        include_untracked,
+    }
+}
+
+/// `main` checked out plus a `feature` branch that adds a tracked `u.txt`.
+fn with_feature() -> Fixture {
+    let (fixture, base) = fixture();
+    fixture.commit_files(
+        "refs/heads/feature",
+        "feature",
+        &[base],
+        2_000,
+        &[
+            ("a.txt", b"a\n"),
+            (".gitignore", b"*.log\n"),
+            ("u.txt", b"theirs\n"),
+        ],
+    );
+    fixture
+}
+
+#[test]
+fn save_and_switch_stashes_then_checks_out() {
+    let fixture = with_feature();
+    fs::write(fixture.dir.path().join("a.txt"), "local\n").unwrap();
+    fs::write(fixture.dir.path().join("new.txt"), "untracked\n").unwrap();
+
+    let outcome = save_and_switch(&open(&fixture), &switch_request("feature", true)).unwrap();
+
+    let SaveAndSwitchOutcome::Switched {
+        branch,
+        stash_id,
+        message,
+    } = outcome
+    else {
+        panic!("{outcome:?}");
+    };
+    assert_eq!(branch, "feature");
+    assert_eq!(message.as_deref(), Some("before switching"));
+    assert_eq!(stash_id.as_deref(), Some(newest_id(&fixture).as_str()));
+    assert_eq!(head_name(&fixture), "feature");
+    assert!(
+        dirty_paths(&fixture).is_empty(),
+        "{:?}",
+        dirty_paths(&fixture)
+    );
+    assert_eq!(stash_messages(&fixture).len(), 1);
+}
+
+#[test]
+fn save_and_switch_keeps_the_stash_on_failure() {
+    let fixture = with_feature();
+    fs::write(fixture.dir.path().join("a.txt"), "local\n").unwrap();
+    // Untracked and left out of the stash, so it collides with `feature`.
+    fs::write(fixture.dir.path().join("u.txt"), "mine\n").unwrap();
+
+    let outcome = save_and_switch(&open(&fixture), &switch_request("feature", false)).unwrap();
+
+    let SaveAndSwitchOutcome::SwitchFailed {
+        branch,
+        stash_id,
+        detail,
+        ..
+    } = outcome
+    else {
+        panic!("{outcome:?}");
+    };
+    assert_eq!(branch, "feature");
+    assert!(!detail.is_empty());
+    assert_eq!(stash_id, newest_id(&fixture));
+    assert_eq!(head_name(&fixture), "main");
+    assert_eq!(read(&fixture, "u.txt"), "mine\n");
+    assert_eq!(stash_messages(&fixture).len(), 1);
+
+    // A missing target is rejected before anything is saved.
+    fs::write(fixture.dir.path().join("a.txt"), "again\n").unwrap();
+    let error = save_and_switch(&open(&fixture), &switch_request("nope", true)).unwrap_err();
+    assert!(matches!(error, AppError::InvalidInput(_)), "{error:?}");
+    assert_eq!(stash_messages(&fixture).len(), 1);
+    assert_eq!(read(&fixture, "a.txt"), "again\n");
+}
+
+#[test]
+fn save_and_switch_never_reapplies() {
+    let fixture = with_feature();
+    fs::write(fixture.dir.path().join("a.txt"), "local\n").unwrap();
+    fs::write(fixture.dir.path().join("new.txt"), "untracked\n").unwrap();
+
+    save_and_switch(&open(&fixture), &switch_request("feature", true)).unwrap();
+
+    assert_eq!(read(&fixture, "a.txt"), "a\n");
+    assert!(!fixture.dir.path().join("new.txt").exists());
+    assert_eq!(read(&fixture, "u.txt"), "theirs\n");
+    assert!(dirty_paths(&fixture).is_empty());
+    assert_eq!(stash_messages(&fixture).len(), 1, "the stash stays listed");
+
+    // With nothing to save the switch still works and creates no stash.
+    let outcome = save_and_switch(&open(&fixture), &switch_request("main", true)).unwrap();
+    let SaveAndSwitchOutcome::Switched { stash_id, .. } = outcome else {
+        panic!("{outcome:?}");
+    };
+    assert_eq!(stash_id, None);
+    assert_eq!(head_name(&fixture), "main");
+    assert_eq!(stash_messages(&fixture).len(), 1);
+}
+
+#[test]
+fn concurrent_writes_are_serialized() {
+    use std::sync::{
+        atomic::{AtomicUsize, Ordering},
+        mpsc, Arc,
+    };
+    use std::time::Duration;
+
+    let fixture = with_feature();
+    fs::write(fixture.dir.path().join("a.txt"), "local\n").unwrap();
+    let first = open(&fixture);
+    let second = open(&fixture);
+    let inside = Arc::new(AtomicUsize::new(0));
+    let peak = Arc::new(AtomicUsize::new(0));
+
+    let (started_tx, started_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel::<()>();
+    let holder = {
+        let (inside, peak) = (Arc::clone(&inside), Arc::clone(&peak));
+        std::thread::spawn(move || {
+            with_repository_write_lock(&first, || {
+                peak.fetch_max(inside.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);
+                started_tx.send(()).unwrap();
+                release_rx.recv().unwrap();
+                inside.fetch_sub(1, Ordering::SeqCst);
+                Ok(())
+            })
+        })
+    };
+    started_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+
+    let (done_tx, done_rx) = mpsc::channel();
+    let contender = {
+        let (inside, peak) = (Arc::clone(&inside), Arc::clone(&peak));
+        std::thread::spawn(move || {
+            let result = with_repository_write_lock(&second, || {
+                peak.fetch_max(inside.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);
+                let outcome = save_and_switch(&second, &switch_request("feature", true));
+                inside.fetch_sub(1, Ordering::SeqCst);
+                outcome
+            });
+            done_tx.send(result).unwrap();
+        })
+    };
+    // While the first write holds the lock the second does not run.
+    assert!(done_rx.recv_timeout(Duration::from_millis(300)).is_err());
+    assert_eq!(head_name(&fixture), "main");
+
+    release_tx.send(()).unwrap();
+    let outcome = done_rx
+        .recv_timeout(Duration::from_secs(5))
+        .unwrap()
+        .unwrap();
+    assert!(matches!(outcome, SaveAndSwitchOutcome::Switched { .. }));
+    holder.join().unwrap().unwrap();
+    contender.join().unwrap();
+    assert_eq!(peak.load(Ordering::SeqCst), 1, "writes never overlapped");
+    assert_eq!(head_name(&fixture), "feature");
 }
