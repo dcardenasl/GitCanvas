@@ -1,4 +1,4 @@
-//! Branch creation and renaming against real storage and libgit2.
+//! Branch creation, renaming, deletion and undo against real storage and libgit2.
 
 #![allow(
     clippy::unwrap_used,
@@ -11,10 +11,15 @@ mod support;
 
 use std::fs;
 
-use git2::{build::CheckoutBuilder, BranchType, Oid};
+use git2::{build::CheckoutBuilder, BranchType, Oid, WorktreeAddOptions};
 use gitcanvas_core::{
-    branches::{create_branch, rename_branch, CreateBranchOutcome, CreateBranchRequest},
+    branches::{
+        create_branch, delete_branch, preview_branch_deletion, preview_branch_deletion_with_limit,
+        rename_branch, undo_delete_branch, CreateBranchOutcome, CreateBranchRequest,
+        DeleteBranchOutcome, DeleteBranchRequest, UndoDeleteBranchOutcome,
+    },
     error::AppError,
+    recovery::{RecoveryKind, RecoveryStore, RECOVERY_REF_PREFIX},
     repository::ActiveRepo,
 };
 use support::Fixture;
@@ -256,4 +261,263 @@ fn rename_refuses_invalid_or_existing_names() {
     assert!(matches!(error, AppError::InvalidInput(_)), "{error:?}");
 
     assert_eq!(branch_names(&fixture), before, "nothing was written");
+}
+
+fn store(data: &tempfile::TempDir) -> RecoveryStore {
+    RecoveryStore::new(data.path().join("recovery"))
+}
+
+fn delete(name: &str, tip: Oid, confirm_unmerged: bool) -> DeleteBranchRequest {
+    DeleteBranchRequest {
+        name: name.to_owned(),
+        tip: tip.to_string(),
+        confirm_unmerged,
+    }
+}
+
+fn add_branch(fixture: &Fixture, name: &str, at: Oid) {
+    fixture
+        .repo
+        .branch(name, &fixture.repo.find_commit(at).unwrap(), false)
+        .unwrap();
+}
+
+#[test]
+fn delete_a_reachable_branch() {
+    let (fixture, base, _) = fixture();
+    add_branch(&fixture, "old", base);
+    let data = tempfile::tempdir().unwrap();
+    let store = store(&data);
+    let active = open(&fixture);
+
+    let preview = preview_branch_deletion(&active, "old").unwrap();
+    assert!(!preview.unmerged);
+    assert_eq!(preview.unmerged_commits, 0);
+    assert!(!preview.limit_reached);
+    assert_eq!(preview.tip, base.to_string());
+
+    // A reachable branch needs no unmerged confirmation.
+    let outcome = delete_branch(&active, &store, &delete("old", base, false)).unwrap();
+
+    let DeleteBranchOutcome::Deleted {
+        branch,
+        tip,
+        recovery_id,
+        ..
+    } = outcome
+    else {
+        panic!("expected a deletion, got {outcome:?}");
+    };
+    assert_eq!(branch, "old");
+    assert_eq!(tip, base.to_string());
+    assert_eq!(branch_names(&fixture), ["main", "side"]);
+    let entries = store.list(&active).unwrap().entries;
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].id, recovery_id);
+    assert_eq!(entries[0].kind, RecoveryKind::Branch);
+    assert_eq!(entries[0].name, "old");
+    assert_eq!(entries[0].sha, base.to_string());
+    assert!(fixture
+        .repo
+        .find_reference(&format!("{RECOVERY_REF_PREFIX}{recovery_id}"))
+        .is_ok());
+}
+
+#[test]
+fn delete_refuses_current_and_checked_out_branches() {
+    let (fixture, base, side) = fixture();
+    let holder = tempfile::tempdir().unwrap();
+    let linked = holder.path().join("linked");
+    let side_ref = fixture.repo.find_reference("refs/heads/side").unwrap();
+    let mut options = WorktreeAddOptions::new();
+    options.reference(Some(&side_ref));
+    fixture
+        .repo
+        .worktree("linked", &linked, Some(&options))
+        .unwrap();
+    let data = tempfile::tempdir().unwrap();
+    let store = store(&data);
+    let active = open(&fixture);
+
+    let error = delete_branch(&active, &store, &delete("main", base, true)).unwrap_err();
+    assert!(
+        matches!(&error, AppError::Conflict(message) if message.contains("current branch")),
+        "{error:?}"
+    );
+    let error = delete_branch(&active, &store, &delete("side", side, true)).unwrap_err();
+    assert!(
+        matches!(&error, AppError::Conflict(message) if message.contains("`linked`")),
+        "{error:?}"
+    );
+    // The linked worktree sees the main one the same way.
+    let from_linked = ActiveRepo::validate(&linked).unwrap();
+    let error = delete_branch(&from_linked, &store, &delete("main", base, true)).unwrap_err();
+    assert!(matches!(error, AppError::Conflict(_)), "{error:?}");
+    let error = preview_branch_deletion(&active, "side").unwrap_err();
+    assert!(matches!(error, AppError::Conflict(_)), "{error:?}");
+
+    assert_eq!(branch_names(&fixture), ["main", "side"]);
+    assert!(store.list(&active).unwrap().entries.is_empty());
+}
+
+#[test]
+fn delete_an_unmerged_branch_needs_confirmation() {
+    let (fixture, _, side) = fixture();
+    let data = tempfile::tempdir().unwrap();
+    let store = store(&data);
+    let active = open(&fixture);
+
+    let outcome = delete_branch(&active, &store, &delete("side", side, false)).unwrap();
+
+    let DeleteBranchOutcome::NeedsConfirmation { preview } = outcome else {
+        panic!("expected a confirmation request, got {outcome:?}");
+    };
+    assert_eq!(preview.branch, "side");
+    assert_eq!(preview.tip, side.to_string());
+    assert_eq!(preview.unmerged_commits, 1);
+    assert!(preview.unmerged);
+    assert!(!preview.limit_reached);
+    assert_eq!(branch_names(&fixture), ["main", "side"], "nothing written");
+    assert!(store.list(&active).unwrap().entries.is_empty());
+
+    let outcome = delete_branch(&active, &store, &delete("side", side, true)).unwrap();
+    assert!(matches!(outcome, DeleteBranchOutcome::Deleted { .. }));
+    assert_eq!(branch_names(&fixture), ["main"]);
+    assert_eq!(store.list(&active).unwrap().entries.len(), 1);
+}
+
+#[test]
+fn unmerged_check_is_conservative_at_its_limit() {
+    let (fixture, base, _) = fixture();
+    let mut tip = base;
+    for step in 0..5_i64 {
+        tip = fixture.commit_files(
+            "refs/heads/long",
+            "long",
+            &[tip],
+            3_000 + step,
+            &[("a.txt", b"long\n")],
+        );
+    }
+    add_branch(&fixture, "old", base);
+    let active = open(&fixture);
+
+    let counted = preview_branch_deletion_with_limit(&active, "long", 10).unwrap();
+    assert_eq!(counted.unmerged_commits, 5);
+    assert!(counted.unmerged && !counted.limit_reached);
+    let exact = preview_branch_deletion_with_limit(&active, "long", 5).unwrap();
+    assert_eq!(exact.unmerged_commits, 5);
+    assert!(
+        exact.limit_reached,
+        "reaching the limit is treated as cut off"
+    );
+    assert!(exact.unmerged);
+
+    let cut = preview_branch_deletion_with_limit(&active, "long", 3).unwrap();
+    assert!(cut.limit_reached, "more commits remain than the limit");
+    assert!(cut.unmerged, "a cut-off check counts as unmerged");
+    assert_eq!(cut.unmerged_commits, 3);
+
+    // A reachable branch visits nothing, so no limit can make it unmerged.
+    let reachable = preview_branch_deletion_with_limit(&active, "old", 0).unwrap();
+    assert!(!reachable.unmerged && !reachable.limit_reached);
+}
+
+#[test]
+fn delete_refuses_a_stale_tip() {
+    let (fixture, base, side) = fixture();
+    let data = tempfile::tempdir().unwrap();
+    let store = store(&data);
+    let active = open(&fixture);
+
+    let error = delete_branch(&active, &store, &delete("side", base, true)).unwrap_err();
+    assert!(matches!(error, AppError::Conflict(_)), "{error:?}");
+    let error = delete_branch(&active, &store, &delete("gone", side, true)).unwrap_err();
+    assert!(matches!(error, AppError::InvalidInput(_)), "{error:?}");
+    let error = delete_branch(
+        &active,
+        &store,
+        &DeleteBranchRequest {
+            name: "side".into(),
+            tip: "nope".into(),
+            confirm_unmerged: true,
+        },
+    )
+    .unwrap_err();
+    assert!(matches!(error, AppError::InvalidInput(_)), "{error:?}");
+
+    assert_eq!(branch_names(&fixture), ["main", "side"]);
+    assert_eq!(fixture.repo.refname_to_id("refs/heads/side").unwrap(), side);
+    assert!(store.list(&active).unwrap().entries.is_empty());
+    let recovery_refs = fixture
+        .repo
+        .references_glob(&format!("{RECOVERY_REF_PREFIX}*"))
+        .unwrap()
+        .count();
+    assert_eq!(recovery_refs, 0, "no reference was written");
+}
+
+#[test]
+fn undo_delete_recreates_the_branch() {
+    let (fixture, base, side) = fixture();
+    let data = tempfile::tempdir().unwrap();
+    let store = store(&data);
+    let active = open(&fixture);
+    let DeleteBranchOutcome::Deleted { recovery_id, .. } =
+        delete_branch(&active, &store, &delete("side", side, true)).unwrap()
+    else {
+        panic!("expected a deletion");
+    };
+
+    // The name is taken again: refuse and keep the entry for later.
+    add_branch(&fixture, "side", base);
+    let error = undo_delete_branch(&active, &store, &recovery_id).unwrap_err();
+    assert!(matches!(error, AppError::Conflict(_)), "{error:?}");
+    assert_eq!(fixture.repo.refname_to_id("refs/heads/side").unwrap(), base);
+    assert_eq!(store.list(&active).unwrap().entries.len(), 1);
+    fixture
+        .repo
+        .find_branch("side", BranchType::Local)
+        .unwrap()
+        .delete()
+        .unwrap();
+
+    let outcome = undo_delete_branch(&active, &store, &recovery_id).unwrap();
+
+    let UndoDeleteBranchOutcome::Restored { branch, tip } = outcome else {
+        panic!("expected a restore, got {outcome:?}");
+    };
+    assert_eq!(branch, "side");
+    assert_eq!(tip, side.to_string());
+    assert_eq!(fixture.repo.refname_to_id("refs/heads/side").unwrap(), side);
+    assert!(store.list(&active).unwrap().entries.is_empty());
+    let error = undo_delete_branch(&active, &store, &recovery_id).unwrap_err();
+    assert!(matches!(error, AppError::InvalidInput(_)), "{error:?}");
+}
+
+#[test]
+fn unmerged_check_ignores_recovery_refs() {
+    let (fixture, _, side) = fixture();
+    let data = tempfile::tempdir().unwrap();
+    let store = store(&data);
+    let active = open(&fixture);
+    // Deleting pins the tip under the private recovery namespace.
+    delete_branch(&active, &store, &delete("side", side, true)).unwrap();
+    fixture
+        .repo
+        .reference("refs/stash", side, true, "stash keeps it too")
+        .unwrap();
+    add_branch(&fixture, "again", side);
+
+    let preview = preview_branch_deletion(&active, "again").unwrap();
+
+    assert!(preview.unmerged, "recovery refs and the stash do not merge");
+    assert_eq!(preview.unmerged_commits, 1);
+    // A remote-tracking ref does count.
+    fixture
+        .repo
+        .reference("refs/remotes/origin/again", side, true, "fixture")
+        .unwrap();
+    let preview = preview_branch_deletion(&active, "again").unwrap();
+    assert!(!preview.unmerged);
 }
