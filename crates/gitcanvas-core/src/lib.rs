@@ -42,6 +42,7 @@ pub mod repo_setup;
 pub mod repository;
 pub mod retry;
 pub mod stash;
+pub mod stash_write;
 mod text;
 pub mod watch;
 pub mod workspace;
