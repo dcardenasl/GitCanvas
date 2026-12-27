@@ -6,6 +6,7 @@ import { useStashFiles } from "../../state/stashes";
 import { useNavigationActions } from "../../state/workspace";
 import { ChangedFilesBrowser } from "../ChangedFilesBrowser/ChangedFilesBrowser";
 import { ErrorMessage } from "../ErrorMessage";
+import { StashActions } from "./StashActions";
 import { focusStashControl, stashDate } from "./metadata";
 import "./StashView.css";
 
@@ -85,6 +86,7 @@ export function StashDetailPanel({
           {t("close")}
         </button>
       </header>
+      {!view.removed && <StashActions root={root} entry={view.entry} />}
       <h2 className="stash-detail__title">
         {view.removed ? id.slice(0, 12) : `stash@{${String(view.entry.index)}}`}
       </h2>

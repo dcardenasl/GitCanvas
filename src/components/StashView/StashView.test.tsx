@@ -685,6 +685,61 @@ describe("stash inventory and saved readers", () => {
     expect(activeNavigation().stash).toBeNull();
   });
 
+  it("offers the stash writes on the row and in the inspector, operable by keyboard", async () => {
+    const entry = stashEntry();
+    ipc.getStashes.mockResolvedValue(stashPage({ entries: [entry] }));
+    renderWithQueryClient(
+      <>
+        <StashSection
+          root={root}
+          search=""
+          collapsed={false}
+          onCollapse={vi.fn()}
+        />
+        <Inspection />
+      </>,
+    );
+    const row = await screen.findByTitle(entry.message ?? "");
+    const rowItem = row.closest("li");
+    if (rowItem === null) throw new Error("row item missing");
+    expect(
+      within(rowItem).getByRole("button", { name: "Aplicar" }),
+    ).toBeTruthy();
+    expect(
+      within(rowItem).getByRole("button", { name: "Aplicar y quitar" }),
+    ).toBeTruthy();
+    expect(
+      within(rowItem).getByRole("button", { name: "Descartar" }),
+    ).toBeTruthy();
+    // The section offers save once for the list.
+    expect(
+      screen.getAllByRole("button", { name: "Guardar cambios como stash" }),
+    ).toHaveLength(1);
+
+    act(() => {
+      navigationActionsFor(root).openStash(entry);
+    });
+    const detail = await screen.findByRole("complementary");
+    for (const name of [
+      "Guardar cambios como stash",
+      "Aplicar",
+      "Aplicar y quitar",
+      "Descartar",
+    ]) {
+      expect(within(detail).getByRole("button", { name })).toBeTruthy();
+    }
+    HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) {
+      this.setAttribute("open", "");
+    };
+    const discard = within(detail).getByRole("button", { name: "Descartar" });
+    discard.focus();
+    await userEvent.keyboard("{Enter}");
+    expect(await screen.findByRole("dialog")).toBeTruthy();
+    expect(
+      within(screen.getByRole("dialog")).getByText(/Commit /),
+    ).toBeTruthy();
+  });
+
   it("formats recorded offsets and rejects unrepresentable dates", () => {
     expect(stashDate(stashEntry())).toContain("-03:00");
     expect(

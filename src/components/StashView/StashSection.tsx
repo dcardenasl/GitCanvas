@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { useStashes } from "../../state/stashes";
 import { useNavigation, useNavigationActions } from "../../state/workspace";
 import { ErrorMessage } from "../ErrorMessage";
+import { StashActions } from "./StashActions";
 import { stashDate } from "./metadata";
 import "./StashView.css";
 
@@ -113,6 +114,7 @@ export function StashSection({
                 {t(query.first.total === 0 ? "empty" : "noMatches")}
               </p>
             )}
+          {root !== null && <StashActions root={root} showStatus />}
           <ul className="sidebar__list stash-section__list">
             {query.entries.map((entry) => (
               <li key={`${entry.stash_id}:${String(entry.index)}`}>
@@ -147,6 +149,9 @@ export function StashSection({
                     · {stashDate(entry) ?? t("dateInvalid")}
                   </span>
                 </button>
+                {root !== null && (
+                  <StashActions root={root} entry={entry} showSave={false} />
+                )}
               </li>
             ))}
           </ul>
