@@ -1,5 +1,6 @@
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { ContextMenu, type MenuItem } from "../ContextMenu";
 import { ConfirmDialog } from "../Toolbar/ConfirmDialog";
 import { ErrorMessage } from "../ErrorMessage";
 import {
@@ -15,28 +16,40 @@ import { SaveStashDialog } from "./SaveStashDialog";
 /** Which controls to offer, and for which stash. */
 export interface StashActionsProps {
   readonly root: string;
-  /** The stash the apply, pop and discard controls act on; none offers only save. */
+  /** The stash the apply, pop and discard items act on; none offers only save. */
   readonly entry?: StashEntry | null;
   /** Message the save dialog starts with, usually the current branch. */
   readonly defaultMessage?: string;
-  /** Offer the save control; rows of the list leave it to the section. */
+  /** Offer the save item; rows of the list leave it to the section header. */
   readonly showSave?: boolean;
   /** Show the result of the last write and the undo; once per screen. */
   readonly showStatus?: boolean;
+  /**
+   * Where the three-dot button sits. A row also opens the menu from its own
+   * content (right click, Shift+F10), so its content is passed as children.
+   */
+  readonly variant?: "row" | "header" | "inspector";
+  readonly children?: ReactNode;
 }
 
 type Dialog = "save" | "drop" | null;
+
+interface MenuAnchor {
+  readonly x: number;
+  readonly y: number;
+}
 
 function shortSha(id: string): string {
   return id.slice(0, 12);
 }
 
 /**
- * Save, apply, apply and remove, and discard for the stash writes.
+ * The stash writes behind one three-dot menu: save, apply, apply and remove,
+ * and discard.
  *
- * Every control is a button, so the keyboard operates all of them. Discarding
- * asks first, naming the stash by message and SHA, and focus goes back to the
- * control that asked once the dialog closes.
+ * Discarding asks first, naming the stash by message and SHA, and focus goes
+ * back to the three-dot button once the dialog closes. The menu also opens
+ * from a right click or Shift+F10 on the row content passed as children.
  */
 export function StashActions({
   root,
@@ -44,80 +57,93 @@ export function StashActions({
   defaultMessage = "WIP",
   showSave = true,
   showStatus = false,
+  variant = "row",
+  children,
 }: StashActionsProps) {
   const { t } = useTranslation(["stash", "common"]);
   const writes = useStashWrites(root);
   const [dialog, setDialog] = useState<Dialog>(null);
-  const trigger = useRef<HTMLButtonElement | null>(null);
+  const [menu, setMenu] = useState<MenuAnchor | null>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
   const target: StashTarget | null = entry === null ? null : stashTarget(entry);
 
-  const open = (kind: Dialog, button: HTMLButtonElement) => {
-    trigger.current = button;
-    setDialog(kind);
-  };
   const close = () => {
     setDialog(null);
-    const button = trigger.current;
     // The dialog is still mounted for this frame; focus once it is gone.
     requestAnimationFrame(() => {
-      if (button?.isConnected === true) button.focus();
+      if (trigger.current?.isConnected === true) trigger.current.focus();
     });
   };
 
-  return (
-    <div
-      className="stash-actions"
-      role="group"
-      aria-label={t("actions.group")}
+  const items: MenuItem[] = [];
+  if (showSave) {
+    items.push({
+      label: t("actions.save"),
+      onSelect: () => {
+        setDialog("save");
+      },
+    });
+  }
+  if (target !== null) {
+    items.push(
+      {
+        label: t("actions.apply"),
+        onSelect: () => {
+          if (!writes.busy) void writes.apply(target);
+        },
+      },
+      {
+        label: t("actions.pop"),
+        onSelect: () => {
+          if (!writes.busy) void writes.pop(target);
+        },
+      },
+      {
+        label: t("actions.drop"),
+        startsGroup: true,
+        onSelect: () => {
+          setDialog("drop");
+        },
+      },
+    );
+  }
+  if (items.length === 0 && !showStatus) return <>{children}</>;
+
+  const label =
+    variant === "row" && entry !== null
+      ? t("actions.rowMenu", { stash: `stash@{${String(entry.index)}}` })
+      : t("actions.group");
+
+  const button = (
+    <button
+      ref={trigger}
+      type="button"
+      className={variant === "row" ? "sidebar__actions" : "sidebar__header-btn"}
+      aria-label={label}
+      title={label}
+      aria-haspopup="menu"
       aria-busy={writes.busy}
+      onClick={(event) => {
+        const bounds = event.currentTarget.getBoundingClientRect();
+        setMenu({ x: bounds.left, y: bounds.bottom });
+      }}
     >
-      {showSave && (
-        <button
-          type="button"
-          className="button"
-          disabled={writes.busy}
-          onClick={(event) => {
-            open("save", event.currentTarget);
+      <span className="sidebar__dots" aria-hidden="true" />
+    </button>
+  );
+
+  const dialogs = (
+    <>
+      {menu !== null && (
+        <ContextMenu
+          x={menu.x}
+          y={menu.y}
+          items={items}
+          onClose={() => {
+            setMenu(null);
           }}
-        >
-          {t("actions.save")}
-        </button>
+        />
       )}
-      {target !== null && (
-        <>
-          <button
-            type="button"
-            className="button"
-            disabled={writes.busy}
-            onClick={() => {
-              void writes.apply(target);
-            }}
-          >
-            {t("actions.apply")}
-          </button>
-          <button
-            type="button"
-            className="button"
-            disabled={writes.busy}
-            onClick={() => {
-              void writes.pop(target);
-            }}
-          >
-            {t("actions.pop")}
-          </button>
-          <button
-            type="button"
-            className="button button--destructive"
-            disabled={writes.busy}
-            onClick={(event) => {
-              open("drop", event.currentTarget);
-            }}
-          >
-            {t("actions.drop")}
-          </button>
-        </>
-      )}
-      {showStatus && <StashStatus root={root} />}
       {dialog === "save" && (
         <SaveStashDialog
           defaultMessage={defaultMessage}
@@ -150,6 +176,46 @@ export function StashActions({
           }}
         />
       )}
+      {showStatus && <StashStatus root={root} />}
+    </>
+  );
+
+  if (children === undefined) {
+    return (
+      <>
+        {items.length > 0 && button}
+        {dialogs}
+      </>
+    );
+  }
+  return (
+    <div
+      className="sidebar__row"
+      onContextMenu={(event) => {
+        if (event.target instanceof Element && event.target.closest("dialog"))
+          return;
+        event.preventDefault();
+        setMenu({ x: event.clientX, y: event.clientY });
+      }}
+      onKeyDown={(event) => {
+        if (
+          event.key !== "ContextMenu" &&
+          !(event.key === "F10" && event.shiftKey)
+        )
+          return;
+        if (
+          !(event.target instanceof Element) ||
+          event.target.closest("[role='menu'], dialog") !== null
+        )
+          return;
+        event.preventDefault();
+        const bounds = event.target.getBoundingClientRect();
+        setMenu({ x: bounds.left, y: bounds.bottom });
+      }}
+    >
+      {children}
+      {items.length > 0 && button}
+      {dialogs}
     </div>
   );
 }
@@ -193,9 +259,12 @@ export function StashStatus({ root }: { readonly root: string }) {
   return (
     <div className="stash-actions__status">
       {notice !== null && (
-        <p role={notice.tone === "error" ? "alert" : "status"}>
+        <span
+          className="stash-actions__text"
+          role={notice.tone === "error" ? "alert" : "status"}
+        >
           {noticeText(notice, t as never)}
-        </p>
+        </span>
       )}
       {notice?.content.code === "failed" && (
         <ErrorMessage error={notice.content.error} />
@@ -204,7 +273,7 @@ export function StashStatus({ root }: { readonly root: string }) {
         <button
           ref={offerButton}
           type="button"
-          className="button"
+          className="stash-actions__link"
           disabled={writes.busy}
           onClick={() => {
             setBranching(true);
@@ -216,7 +285,7 @@ export function StashStatus({ root }: { readonly root: string }) {
       {undo !== null && (
         <button
           type="button"
-          className="button"
+          className="stash-actions__link"
           disabled={writes.busy}
           onClick={() => {
             void writes.undoDrop();
@@ -227,14 +296,16 @@ export function StashStatus({ root }: { readonly root: string }) {
       )}
       <button
         type="button"
-        className="button"
+        className="stash-actions__link stash-actions__dismiss"
+        aria-label={t("actions.dismiss")}
+        title={t("actions.dismiss")}
         onClick={() => {
           writes.clearNotice();
           writes.dismissUndo();
           writes.dismissBranchOffer();
         }}
       >
-        {t("actions.dismiss")}
+        ×
       </button>
       {branching && branchOffer !== null && (
         <BranchFromStashDialog

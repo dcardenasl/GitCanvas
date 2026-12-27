@@ -58,6 +58,7 @@
     "pop": "Aplicar y quitar",
     "drop": "Descartar",
     "group": "Acciones del stash",
+    "rowMenu": "Acciones de {{stash}}",
     "undo": "Deshacer",
     "dismiss": "Descartar aviso",
     "saveTitle": "Guardar cambios como stash",

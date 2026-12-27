@@ -58,6 +58,7 @@
     "pop": "Apply and remove",
     "drop": "Discard",
     "group": "Stash actions",
+    "rowMenu": "Actions for {{stash}}",
     "undo": "Undo",
     "dismiss": "Dismiss",
     "saveTitle": "Save changes as a stash",

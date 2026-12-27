@@ -76,17 +76,20 @@ export function StashDetailPanel({
   return (
     <aside className="detail-panel stash-detail" aria-label={t("title")}>
       <header className="stash-detail__header">
-        <span className="stash-detail__readonly">{t("readonly")}</span>
-        <button
-          type="button"
-          className="button"
-          data-stash-close
-          onClick={close}
-        >
-          {t("close")}
-        </button>
+        <span className="stash-detail__actions">
+          {!view.removed && (
+            <StashActions root={root} entry={view.entry} variant="inspector" />
+          )}
+          <button
+            type="button"
+            className="button"
+            data-stash-close
+            onClick={close}
+          >
+            {t("close")}
+          </button>
+        </span>
       </header>
-      {!view.removed && <StashActions root={root} entry={view.entry} />}
       <h2 className="stash-detail__title">
         {view.removed ? id.slice(0, 12) : `stash@{${String(view.entry.index)}}`}
       </h2>

@@ -48,13 +48,58 @@
 }
 .stash-detail__header {
   display: flex;
-  justify-content: space-between;
+  justify-content: flex-end;
   align-items: center;
   gap: 8px;
 }
-.stash-detail__readonly {
-  color: var(--ink-muted);
+.stash-detail__actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.stash-section .sidebar__label .sidebar__header-btn {
+  margin-inline-start: auto;
+}
+.stash-section__list > li {
+  list-style: none;
+}
+.stash-actions__status {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: baseline;
+  gap: 8px;
+  padding: 2px 8px;
   font-size: 11px;
+  color: var(--ink-muted);
+}
+.stash-actions__text {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.stash-actions__link {
+  flex: none;
+  white-space: nowrap;
+}
+.stash-actions__link {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.stash-actions__link:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.stash-actions__dismiss {
+  margin-inline-start: auto;
+  color: var(--ink-muted);
+  text-decoration: none;
 }
 .stash-detail__title {
   font-size: 16px;

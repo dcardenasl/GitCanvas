@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import type * as Bindings from "../../bindings";
 // @vitest-environment jsdom
 import { act, cleanup, screen, waitFor } from "@testing-library/react";
@@ -9,6 +10,8 @@ import { resetStashWrites } from "../../state/stashWrites";
 import enStash from "../../i18n/locales/en/stash.json";
 import esStash from "../../i18n/locales/es/stash.json";
 import { StashActions } from "./StashActions";
+
+const stashCss = readFileSync("src/components/StashView/StashView.css", "utf8");
 
 const commands = vi.hoisted(() => ({
   saveStash: vi.fn(),
@@ -38,7 +41,13 @@ const dropped = (recovery = "r1") =>
 
 function mount() {
   return renderWithQueryClient(
-    <StashActions root={ROOT} entry={entry} defaultMessage="main" showStatus />,
+    <StashActions
+      root={ROOT}
+      entry={entry}
+      defaultMessage="main"
+      showSave={false}
+      showStatus
+    />,
   );
 }
 
@@ -58,26 +67,88 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+const MENU = "Acciones de stash@{0}";
+
+async function pick(user: ReturnType<typeof userEvent.setup>, name: string) {
+  await user.click(screen.getByRole("button", { name: MENU }));
+  await user.click(screen.getByRole("menuitem", { name }));
+}
+
+function mountSave() {
+  return renderWithQueryClient(
+    <StashActions
+      root={ROOT}
+      entry={entry}
+      defaultMessage="main"
+      variant="inspector"
+      showStatus
+    />,
+  );
+}
+
 describe("StashActions", () => {
-  it("offers save, apply, apply and remove and discard for a stash", () => {
+  it("has a single three-dot button whose menu offers apply, pop and, apart, discard", async () => {
+    const user = userEvent.setup();
     mount();
-    for (const name of [
+    expect(screen.getAllByRole("button")).toHaveLength(1);
+    const dots = screen.getByRole("button", { name: MENU });
+    expect(dots.getAttribute("aria-haspopup")).toBe("menu");
+    await user.click(dots);
+    expect(
+      screen.getAllByRole("menuitem").map((item) => item.textContent),
+    ).toEqual(["Aplicar", "Aplicar y quitar", "Descartar"]);
+    expect(screen.getAllByRole("separator")).toHaveLength(1);
+    expect(
+      screen
+        .getAllByRole("menuitem")[2]
+        ?.previousElementSibling?.getAttribute("role"),
+    ).toBe("separator");
+  });
+
+  it("opens the same menu with a right click and with Shift+F10", async () => {
+    const user = userEvent.setup();
+    renderWithQueryClient(
+      <StashActions root={ROOT} entry={entry} showSave={false}>
+        <button type="button">row</button>
+      </StashActions>,
+    );
+    await user.pointer({
+      keys: "[MouseRight]",
+      target: screen.getByRole("button", { name: "row" }),
+    });
+    expect(screen.getByRole("menu")).toBeTruthy();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("menu")).toBeNull();
+    screen.getByRole("button", { name: "row" }).focus();
+    await user.keyboard("{Shift>}{F10}{/Shift}");
+    expect(screen.getAllByRole("menuitem")).toHaveLength(3);
+  });
+
+  it("offers only save without a stash", async () => {
+    const user = userEvent.setup();
+    renderWithQueryClient(<StashActions root={ROOT} variant="header" />);
+    await user.click(
+      screen.getByRole("button", { name: "Acciones del stash" }),
+    );
+    expect(
+      screen.getAllByRole("menuitem").map((item) => item.textContent),
+    ).toEqual(["Guardar cambios como stash"]);
+  });
+
+  it("offers save, apply, pop and discard in the inspector", async () => {
+    const user = userEvent.setup();
+    mountSave();
+    await user.click(
+      screen.getByRole("button", { name: "Acciones del stash" }),
+    );
+    expect(
+      screen.getAllByRole("menuitem").map((item) => item.textContent),
+    ).toEqual([
       "Guardar cambios como stash",
       "Aplicar",
       "Aplicar y quitar",
       "Descartar",
-    ])
-      expect(
-        screen.getByRole<HTMLButtonElement>("button", { name }).disabled,
-      ).toBe(false);
-  });
-
-  it("offers only save without a stash", () => {
-    renderWithQueryClient(<StashActions root={ROOT} />);
-    expect(
-      screen.getByRole("button", { name: "Guardar cambios como stash" }),
-    ).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Aplicar" })).toBeNull();
+    ]);
   });
 
   it("operates apply and pop from the keyboard", async () => {
@@ -88,9 +159,12 @@ describe("StashActions", () => {
     const user = userEvent.setup();
     mount();
     await user.tab();
-    await user.tab();
     expect(document.activeElement).toBe(
-      screen.getByRole("button", { name: "Aplicar" }),
+      screen.getByRole("button", { name: MENU }),
+    );
+    await user.keyboard("{Enter}");
+    expect(document.activeElement).toBe(
+      screen.getByRole("menuitem", { name: "Aplicar" }),
     );
     await user.keyboard("{Enter}");
     expect(commands.applyStash).toHaveBeenCalledWith(ROOT, {
@@ -98,21 +172,17 @@ describe("StashActions", () => {
       id: entry.stash_id,
     });
     await waitFor(() => {
-      expect(
-        screen.getByRole<HTMLButtonElement>("button", { name: "Aplicar" })
-          .disabled,
-      ).toBe(false);
+      expect(screen.queryByRole("menu")).toBeNull();
     });
-    await user.tab();
-    await user.keyboard(" ");
+    await user.keyboard("{Enter}{ArrowDown}{Enter}");
     expect(commands.popStash).toHaveBeenCalledTimes(1);
   });
 
   it("asks before discarding, naming the message and the SHA, and returns focus", async () => {
     const user = userEvent.setup();
     mount();
-    const discard = screen.getByRole("button", { name: "Descartar" });
-    await user.click(discard);
+    const discard = screen.getByRole("button", { name: MENU });
+    await pick(user, "Descartar");
     expect(screen.getByText("On main: saved work")).toBeTruthy();
     expect(
       screen.getByText(`Commit ${entry.stash_id.slice(0, 12)}`),
@@ -127,8 +197,8 @@ describe("StashActions", () => {
     commands.dropStash.mockReturnValue(dropped());
     const user = userEvent.setup();
     mount();
-    const discard = screen.getByRole("button", { name: "Descartar" });
-    await user.click(discard);
+    const discard = screen.getByRole("button", { name: MENU });
+    await pick(user, "Descartar");
     await user.click(screen.getByRole("button", { name: "Descartar stash" }));
     expect(commands.dropStash).toHaveBeenCalledWith(ROOT, {
       index: 0,
@@ -142,6 +212,27 @@ describe("StashActions", () => {
     });
   });
 
+  it("shows the result and the undo on one compact line without block buttons", async () => {
+    commands.dropStash.mockReturnValue(dropped());
+    const user = userEvent.setup();
+    mount();
+    await pick(user, "Descartar");
+    await user.click(screen.getByRole("button", { name: "Descartar stash" }));
+    const undo = await screen.findByRole("button", { name: "Deshacer" });
+    const line = undo.closest(".stash-actions__status");
+    expect(line).not.toBeNull();
+    expect(line?.querySelector(".button")).toBeNull();
+    // One line: the row never wraps and the text truncates instead.
+    const rule = (selector: string) =>
+      new RegExp(`${selector}\\s*\\{([^}]*)\\}`).exec(stashCss)?.[1] ?? "";
+    expect(rule("\\.stash-actions__status")).toMatch(/flex-wrap:\s*nowrap/);
+    expect(rule("\\.stash-actions__text")).toMatch(/white-space:\s*nowrap/);
+    expect(line?.textContent).toContain("Stash descartado");
+    expect(
+      screen.getByRole("button", { name: "Descartar aviso" }),
+    ).toBeTruthy();
+  });
+
   it("restores through undo and removes the offer", async () => {
     commands.dropStash.mockReturnValue(dropped("r7"));
     commands.undoDropStash.mockReturnValue(
@@ -149,7 +240,7 @@ describe("StashActions", () => {
     );
     const user = userEvent.setup();
     mount();
-    await user.click(screen.getByRole("button", { name: "Descartar" }));
+    await pick(user, "Descartar");
     await user.click(screen.getByRole("button", { name: "Descartar stash" }));
     await user.click(await screen.findByRole("button", { name: "Deshacer" }));
     expect(commands.undoDropStash).toHaveBeenCalledWith(ROOT, "r7");
@@ -163,7 +254,7 @@ describe("StashActions", () => {
     commands.undoDropStash.mockReturnValue(ok({ kind: "NotRecoverable" }));
     const user = userEvent.setup();
     mount();
-    await user.click(screen.getByRole("button", { name: "Descartar" }));
+    await pick(user, "Descartar");
     await user.click(screen.getByRole("button", { name: "Descartar stash" }));
     await user.click(await screen.findByRole("button", { name: "Deshacer" }));
     await waitFor(() => {
@@ -181,9 +272,12 @@ describe("save dialog", () => {
       ok({ kind: "Saved", id: "b".repeat(40), message: "main" }),
     );
     const user = userEvent.setup();
-    mount();
+    mountSave();
     await user.click(
-      screen.getByRole("button", { name: "Guardar cambios como stash" }),
+      screen.getByRole("button", { name: "Acciones del stash" }),
+    );
+    await user.click(
+      screen.getByRole("menuitem", { name: "Guardar cambios como stash" }),
     );
     expect(screen.getByLabelText<HTMLInputElement>("Mensaje").value).toBe(
       "main",
@@ -202,9 +296,12 @@ describe("save dialog", () => {
   it("saves without new files when the box is cleared", async () => {
     commands.saveStash.mockReturnValue(ok({ kind: "NothingToStash" }));
     const user = userEvent.setup();
-    mount();
+    mountSave();
     await user.click(
-      screen.getByRole("button", { name: "Guardar cambios como stash" }),
+      screen.getByRole("button", { name: "Acciones del stash" }),
+    );
+    await user.click(
+      screen.getByRole("menuitem", { name: "Guardar cambios como stash" }),
     );
     await user.click(screen.getByLabelText("Incluir archivos nuevos"));
     await user.click(screen.getByRole("button", { name: "Guardar" }));
@@ -225,7 +322,7 @@ describe("branch from a refused stash", () => {
     );
     const user = userEvent.setup();
     mount();
-    await user.click(screen.getByRole("button", { name: button }));
+    await pick(user, button);
     await user.click(
       await screen.findByRole("button", {
         name: "Crear una rama desde este stash…",

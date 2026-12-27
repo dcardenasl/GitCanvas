@@ -192,7 +192,8 @@ describe("stash inventory and saved readers", () => {
     );
     expect(await screen.findByText("stash@{51}")).toBeTruthy();
     await userEvent.click(screen.getByText("stash@{0}"));
-    expect(await screen.findByText("Solo lectura")).toBeTruthy();
+    expect(await screen.findByRole("complementary")).toBeTruthy();
+    expect(screen.queryByText("Solo lectura")).toBeNull();
     await waitFor(() => {
       expect(activeNavigation().stash?.entry.index).toBe(4);
     });
@@ -702,19 +703,25 @@ describe("stash inventory and saved readers", () => {
     const row = await screen.findByTitle(entry.message ?? "");
     const rowItem = row.closest("li");
     if (rowItem === null) throw new Error("row item missing");
+    // One three-dot button per row; no text buttons for the writes.
+    expect(within(rowItem).getAllByRole("button")).toHaveLength(2);
+    for (const name of ["Aplicar", "Aplicar y quitar", "Descartar"])
+      expect(within(rowItem).queryByRole("button", { name })).toBeNull();
+    await userEvent.click(
+      within(rowItem).getByRole("button", { name: "Acciones de stash@{0}" }),
+    );
     expect(
-      within(rowItem).getByRole("button", { name: "Aplicar" }),
-    ).toBeTruthy();
+      screen.getAllByRole("menuitem").map((item) => item.textContent),
+    ).toEqual(["Aplicar", "Aplicar y quitar", "Descartar"]);
+    await userEvent.keyboard("{Escape}");
+    // The section header offers save once for the list.
+    await userEvent.click(
+      screen.getByRole("button", { name: "Acciones del stash" }),
+    );
     expect(
-      within(rowItem).getByRole("button", { name: "Aplicar y quitar" }),
-    ).toBeTruthy();
-    expect(
-      within(rowItem).getByRole("button", { name: "Descartar" }),
-    ).toBeTruthy();
-    // The section offers save once for the list.
-    expect(
-      screen.getAllByRole("button", { name: "Guardar cambios como stash" }),
-    ).toHaveLength(1);
+      screen.getAllByRole("menuitem").map((item) => item.textContent),
+    ).toEqual(["Guardar cambios como stash"]);
+    await userEvent.keyboard("{Escape}");
 
     act(() => {
       navigationActionsFor(root).openStash(entry);
@@ -725,15 +732,33 @@ describe("stash inventory and saved readers", () => {
       "Aplicar",
       "Aplicar y quitar",
       "Descartar",
-    ]) {
-      expect(within(detail).getByRole("button", { name })).toBeTruthy();
-    }
+    ])
+      expect(within(detail).queryByRole("button", { name })).toBeNull();
+    const detailDots = within(detail).getByRole("button", {
+      name: "Acciones del stash",
+    });
+    expect(detailDots.getAttribute("aria-haspopup")).toBe("menu");
+    expect(
+      detailDots.compareDocumentPosition(
+        within(detail).getByRole("button", { name: "Cerrar stash" }),
+      ) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    await userEvent.click(detailDots);
+    expect(
+      screen.getAllByRole("menuitem").map((item) => item.textContent),
+    ).toEqual([
+      "Guardar cambios como stash",
+      "Aplicar",
+      "Aplicar y quitar",
+      "Descartar",
+    ]);
+    await userEvent.keyboard("{Escape}");
     HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) {
       this.setAttribute("open", "");
     };
-    const discard = within(detail).getByRole("button", { name: "Descartar" });
-    discard.focus();
+    detailDots.focus();
     await userEvent.keyboard("{Enter}");
+    await userEvent.click(screen.getByRole("menuitem", { name: "Descartar" }));
     expect(await screen.findByRole("dialog")).toBeTruthy();
     expect(
       within(screen.getByRole("dialog")).getByText(/Commit /),
