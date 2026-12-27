@@ -16,10 +16,12 @@ use std::{collections::BTreeMap, path::Path};
 use git2::{build::CheckoutBuilder, Oid, Status, StatusOptions};
 use gitcanvas_core::{
     error::AppError,
+    recovery::{RecoveryKind, RecoveryStore, RECOVERY_REF_PREFIX},
     repository::ActiveRepo,
     stash_write::{
-        apply_stash, save_stash, ApplyRefusal, ApplyStashOutcome, ApplyStashRequest,
-        SaveStashOutcome, SaveStashRequest,
+        apply_stash, drop_stash, save_stash, undo_drop_stash, ApplyRefusal, ApplyStashOutcome,
+        ApplyStashRequest, DropStashOutcome, DropStashRequest, SaveStashOutcome, SaveStashRequest,
+        UndoDropOutcome,
     },
 };
 use support::Fixture;
@@ -414,4 +416,174 @@ fn apply_refuses_when_the_index_cannot_be_restored() {
     assert_eq!(reason, ApplyRefusal::IndexNotRestorable);
     assert_eq!(paths, vec!["a.txt".to_owned()]);
     assert_eq!(snapshot(fixture.dir.path(), &index_path), before);
+}
+
+fn stash_one(fixture: &Fixture, text: &str, message: &str) -> String {
+    fs::write(fixture.dir.path().join("a.txt"), text).unwrap();
+    save_stash(&open(fixture), &request(message, false)).unwrap();
+    newest_id(fixture)
+}
+
+fn drop_request(index: u32, id: &str) -> DropStashRequest {
+    DropStashRequest {
+        index,
+        id: id.to_owned(),
+    }
+}
+
+fn store() -> (tempfile::TempDir, RecoveryStore) {
+    let data = tempfile::tempdir().unwrap();
+    let store = RecoveryStore::new(data.path().join("recovery"));
+    (data, store)
+}
+
+#[test]
+fn drop_removes_and_records_the_stash() {
+    let (fixture, _) = two_files();
+    let id = stash_one(&fixture, "one\n", "keep me");
+    let (_data, store) = store();
+    let active = open(&fixture);
+
+    let outcome = drop_stash(&active, &store, &drop_request(0, &id)).unwrap();
+
+    let DropStashOutcome::Dropped {
+        id: dropped,
+        message,
+        shared_with,
+        ..
+    } = outcome
+    else {
+        panic!("{outcome:?}");
+    };
+    assert_eq!(dropped, id);
+    assert!(message.contains("keep me"), "{message}");
+    assert!(shared_with.is_empty());
+    assert!(stash_messages(&fixture).is_empty());
+    let entries = store.list(&active).unwrap().entries;
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].kind, RecoveryKind::Stash);
+    assert_eq!(entries[0].sha, id);
+    assert!(entries[0].name.contains("keep me"));
+    assert!(entries[0].recoverable);
+}
+
+#[test]
+fn drop_warns_about_other_worktrees() {
+    let (fixture, _) = two_files();
+    let id = stash_one(&fixture, "one\n", "shared");
+    let linked_dir = tempfile::tempdir().unwrap();
+    let linked = linked_dir.path().join("linked");
+    fixture.repo.worktree("linked", &linked, None).unwrap();
+    let (_data, store) = store();
+
+    let outcome = drop_stash(&open(&fixture), &store, &drop_request(0, &id)).unwrap();
+
+    let DropStashOutcome::Dropped { shared_with, .. } = outcome else {
+        panic!("{outcome:?}");
+    };
+    assert_eq!(shared_with.len(), 1, "{shared_with:?}");
+    assert!(shared_with[0].contains("linked"), "{shared_with:?}");
+}
+
+#[test]
+fn drop_refuses_a_stale_sha() {
+    let (fixture, _) = two_files();
+    let seen = stash_one(&fixture, "first\n", "first");
+    stash_one(&fixture, "second\n", "second");
+    let (_data, store) = store();
+    let active = open(&fixture);
+
+    let outcome = drop_stash(&active, &store, &drop_request(0, &seen)).unwrap();
+
+    assert!(matches!(outcome, DropStashOutcome::Changed), "{outcome:?}");
+    assert_eq!(stash_messages(&fixture).len(), 2);
+    assert!(store.list(&active).unwrap().entries.is_empty());
+    assert!(!store.record_path(&active).unwrap().exists());
+}
+
+#[test]
+fn undo_drop_restores_the_newest_stash() {
+    let (fixture, _) = two_files();
+    let older = stash_one(&fixture, "older\n", "older");
+    let newer = stash_one(&fixture, "newer\n", "newer");
+    let (_data, store) = store();
+    let active = open(&fixture);
+    let DropStashOutcome::Dropped { recovery_id, .. } =
+        drop_stash(&active, &store, &drop_request(0, &newer)).unwrap()
+    else {
+        panic!("not dropped");
+    };
+    assert_eq!(newest_id(&fixture), older);
+
+    let outcome = undo_drop_stash(&active, &store, &recovery_id).unwrap();
+
+    assert!(
+        matches!(&outcome, UndoDropOutcome::Restored { id } if *id == newer),
+        "{outcome:?}"
+    );
+    assert_eq!(newest_id(&fixture), newer);
+    let messages = stash_messages(&fixture);
+    assert_eq!(messages.len(), 2);
+    assert!(messages[0].contains("newer"), "{messages:?}");
+    assert!(store.list(&active).unwrap().entries.is_empty());
+}
+
+#[test]
+fn undo_drop_refuses_a_collected_object() {
+    let (fixture, _) = two_files();
+    let id = stash_one(&fixture, "one\n", "gone");
+    let (_data, store) = store();
+    let active = open(&fixture);
+    let DropStashOutcome::Dropped { recovery_id, .. } =
+        drop_stash(&active, &store, &drop_request(0, &id)).unwrap()
+    else {
+        panic!("not dropped");
+    };
+    let refs: Vec<String> = fixture
+        .repo
+        .references_glob(&format!("{RECOVERY_REF_PREFIX}*"))
+        .unwrap()
+        .map(|reference| reference.unwrap().name().unwrap().to_owned())
+        .collect();
+    for name in refs {
+        fixture
+            .repo
+            .find_reference(&name)
+            .unwrap()
+            .delete()
+            .unwrap();
+    }
+    support::git(&fixture, &["reflog", "expire", "--expire=now", "--all"]);
+    support::git(&fixture, &["gc", "--prune=now", "--quiet"]);
+
+    let outcome = undo_drop_stash(&active, &store, &recovery_id).unwrap();
+
+    assert!(
+        matches!(outcome, UndoDropOutcome::NotRecoverable),
+        "{outcome:?}"
+    );
+    assert!(stash_messages(&fixture).is_empty());
+}
+
+#[test]
+fn drop_is_refused_without_a_recovery_entry() {
+    let (fixture, _) = two_files();
+    let id = stash_one(&fixture, "one\n", "must stay");
+    let data = tempfile::tempdir().unwrap();
+    // A file where the record directory should be: the record cannot be written.
+    fs::write(data.path().join("recovery"), "not a directory").unwrap();
+    let store = RecoveryStore::new(data.path().join("recovery"));
+    let active = open(&fixture);
+
+    let result = drop_stash(&active, &store, &drop_request(0, &id));
+
+    assert!(result.is_err(), "{result:?}");
+    assert_eq!(stash_messages(&fixture).len(), 1);
+    assert_eq!(newest_id(&fixture), id);
+    let pinned = fixture
+        .repo
+        .references_glob(&format!("{RECOVERY_REF_PREFIX}*"))
+        .unwrap()
+        .count();
+    assert_eq!(pinned, 0);
 }

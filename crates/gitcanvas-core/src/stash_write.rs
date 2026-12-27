@@ -1,4 +1,4 @@
-//! Local stash writes: save and apply.
+//! Local stash writes: save, apply, drop and undo a drop.
 //!
 //! Everything uses libgit2 only (EL-D2). Nothing is written when there is
 //! nothing to save, when the repository has no commits, or when an apply is
@@ -18,7 +18,12 @@ use git2::{
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
-use crate::{error::AppError, repository::ActiveRepo};
+use crate::{
+    error::AppError,
+    recovery::{RecoveryKind, RecoveryStore},
+    repository::ActiveRepo,
+    worktrees::get_repository_worktrees,
+};
 
 /// A request to save the working changes as a stash.
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
@@ -426,5 +431,136 @@ pub fn apply_stash(
     index.write()?;
     Ok(ApplyStashOutcome::Applied {
         id: request.id.clone(),
+    })
+}
+
+/// A request to drop the stash at one position of the stash list.
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[serde(deny_unknown_fields)]
+pub struct DropStashRequest {
+    /// Position of the stash in the list the user saw (0 is the newest).
+    pub index: u32,
+    /// Full id of the stash commit the user saw at that position.
+    pub id: String,
+}
+
+/// The outcome of dropping a stash.
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[serde(tag = "kind")]
+pub enum DropStashOutcome {
+    /// The stash left the list and a recovery entry keeps it.
+    Dropped {
+        /// Full id of the dropped stash commit.
+        id: String,
+        /// Message of the dropped stash.
+        message: String,
+        /// Id of the recovery entry to pass to [`undo_drop_stash`].
+        recovery_id: String,
+        /// Roots of the other worktrees, which share this stash list.
+        shared_with: Vec<String>,
+        /// Set when an unreadable recovery record was set aside.
+        notice: Option<String>,
+    },
+    /// The stash at that position is no longer the one the user saw.
+    Changed,
+}
+
+/// The outcome of undoing a drop.
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[serde(tag = "kind")]
+pub enum UndoDropOutcome {
+    /// The stash is the newest entry of the list again.
+    Restored {
+        /// Full id of the restored stash commit.
+        id: String,
+    },
+    /// The stash object no longer exists; nothing was written.
+    NotRecoverable,
+}
+
+fn stash_message(repo: &Repository, id: Oid) -> Result<String, AppError> {
+    let commit = repo.find_commit(id)?;
+    Ok(commit.message().unwrap_or_default().trim().to_owned())
+}
+
+/// Drops a stash after recording it for recovery.
+///
+/// The recovery entry (message and SHA) and its private reference are written
+/// first; if that fails the stash stays in the list. The reply lists the other
+/// worktrees, because the stash list is shared by all of them. Callers hold the
+/// repository write lock.
+///
+/// # Errors
+///
+/// Returns [`AppError::InvalidInput`] for a malformed id, and other
+/// [`AppError`]s when the recovery entry or the drop cannot be written. Nothing
+/// is dropped unless the entry was recorded.
+pub fn drop_stash(
+    active: &ActiveRepo,
+    store: &RecoveryStore,
+    request: &DropStashRequest,
+) -> Result<DropStashOutcome, AppError> {
+    let mut repo = active.open()?;
+    let expected = Oid::from_str(&request.id)
+        .map_err(|_| AppError::InvalidInput("Invalid stash id".into()))?;
+    if stash_id_at(&mut repo, request.index as usize)? != Some(expected) {
+        return Ok(DropStashOutcome::Changed);
+    }
+    let message = stash_message(&repo, expected)?;
+    let shared_with: Vec<String> = get_repository_worktrees(active)?
+        .worktrees
+        .into_iter()
+        .filter(|worktree| !worktree.is_active)
+        .map(|worktree| worktree.root)
+        .collect();
+
+    let recorded = store.record(active, RecoveryKind::Stash, &request.id, &message)?;
+    if let Err(error) = repo.stash_drop(request.index as usize) {
+        // Nothing was dropped: do not leave an entry offering an undo.
+        let _ = store.remove(active, &recorded.entry.id);
+        return Err(error.into());
+    }
+    Ok(DropStashOutcome::Dropped {
+        id: request.id.clone(),
+        message,
+        recovery_id: recorded.entry.id,
+        shared_with,
+        notice: recorded.notice,
+    })
+}
+
+/// Puts a dropped stash back as the newest entry of the list.
+///
+/// # Errors
+///
+/// Returns [`AppError::InvalidInput`] when the entry is unknown or is not a
+/// stash, and other [`AppError`]s when the list or the record cannot be
+/// written. Nothing is written when the object was already collected.
+pub fn undo_drop_stash(
+    active: &ActiveRepo,
+    store: &RecoveryStore,
+    recovery_id: &str,
+) -> Result<UndoDropOutcome, AppError> {
+    let list = store.list(active)?;
+    let Some(entry) = list.entries.iter().find(|entry| entry.id == recovery_id) else {
+        return Err(AppError::InvalidInput("Unknown recovery entry".into()));
+    };
+    if entry.kind != RecoveryKind::Stash {
+        return Err(AppError::InvalidInput(
+            "The recovery entry is not a stash".into(),
+        ));
+    }
+    if !entry.recoverable {
+        return Ok(UndoDropOutcome::NotRecoverable);
+    }
+    let oid = Oid::from_str(&entry.sha)
+        .map_err(|_| AppError::InvalidInput("Invalid stash id in recovery entry".into()))?;
+    let repo = active.open()?;
+    let message = stash_message(&repo, oid)?;
+    repo.reference_ensure_log("refs/stash")?;
+    repo.reference("refs/stash", oid, true, &message)?;
+    store.remove(active, recovery_id)?;
+    Ok(UndoDropOutcome::Restored {
+        id: entry.sha.clone(),
     })
 }
