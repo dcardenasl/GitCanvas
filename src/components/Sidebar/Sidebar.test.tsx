@@ -72,6 +72,7 @@ const { buildRefTree } = await import("./refTree");
 const { resetWorkspace, openTestProject, patchNavigation, activeNavigation } =
   await import("../../test/workspace");
 const { useWorkspace } = await import("../../state/workspace");
+const { useBranchUi } = await import("../../state/branchWrites");
 
 const MAIN_TIP = "1".repeat(40);
 const DEV_TIP = "2".repeat(40);
@@ -471,6 +472,71 @@ describe("Sidebar", () => {
     await screen.findByText("Local");
     expect(screen.queryByText("Remotas")).toBeNull();
     expect(screen.queryByText("Etiquetas")).toBeNull();
+  });
+
+  describe("branch writes", () => {
+    it("offers create, rename and delete on a local branch", async () => {
+      useBranchUi.setState({ dialog: null });
+      renderSidebar();
+
+      fireEvent.contextMenu(
+        await screen.findByRole("button", { name: /^main/ }),
+      );
+      await userEvent.click(
+        await screen.findByRole("menuitem", { name: "Renombrar rama…" }),
+      );
+      expect(useBranchUi.getState().dialog).toEqual({
+        kind: "rename",
+        branch: "main",
+      });
+
+      fireEvent.contextMenu(
+        await screen.findByRole("button", { name: /^main/ }),
+      );
+      await userEvent.click(
+        await screen.findByRole("menuitem", { name: "Eliminar rama…" }),
+      );
+      expect(useBranchUi.getState().dialog).toEqual({
+        kind: "delete",
+        branch: "main",
+        tip: MAIN_TIP,
+      });
+
+      fireEvent.contextMenu(
+        await screen.findByRole("button", { name: /^main/ }),
+      );
+      await userEvent.click(
+        await screen.findByRole("menuitem", {
+          name: "Crear rama desde main…",
+        }),
+      );
+      expect(useBranchUi.getState().dialog).toEqual({
+        kind: "create",
+        from: MAIN_TIP,
+      });
+    });
+
+    it("offers no write on a remote branch", async () => {
+      getBranches.mockResolvedValue([
+        branch({
+          name: "origin/main",
+          full_name: "refs/remotes/origin/main",
+          is_remote: true,
+        }),
+      ]);
+      renderSidebar();
+
+      fireEvent.contextMenu(
+        await screen.findByRole("button", { name: /^origin\/main/ }),
+      );
+      await screen.findByRole("menu");
+      expect(
+        screen.queryByRole("menuitem", { name: "Renombrar rama…" }),
+      ).toBeNull();
+      expect(
+        screen.queryByRole("menuitem", { name: "Eliminar rama…" }),
+      ).toBeNull();
+    });
   });
 
   describe("checkout", () => {

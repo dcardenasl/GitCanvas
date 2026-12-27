@@ -97,5 +97,64 @@
     "gold": "Gold",
     "stone": "Stone"
   },
-  "noMatchingReferences": "No matching references"
+  "noMatchingReferences": "No matching references",
+  "branch": {
+    "new": "New branch",
+    "createHere": "Create branch here…",
+    "createFrom": "Create branch from {{name}}…",
+    "rename": "Rename branch…",
+    "delete": "Delete branch…",
+    "name": "Branch name",
+    "dismiss": "Dismiss message",
+    "create": {
+      "title": "New branch",
+      "source": "Starting point",
+      "fromCommit": "The selected commit ({{id}})",
+      "fromHead": "HEAD (the current commit)",
+      "switchAfter": "Switch to the new branch",
+      "submit": "Create branch",
+      "busy": "Creating…"
+    },
+    "renameDialog": {
+      "title": "Rename {{branch}}",
+      "submit": "Rename",
+      "busy": "Renaming…",
+      "note": "Only the local branch changes. The remote is not touched."
+    },
+    "deleteDialog": {
+      "title": "Delete {{branch}}?",
+      "checking": "Checking what would be lost…",
+      "tip": "Tip: {{id}}",
+      "reachable": "Every commit of this branch is also reachable from another reference.",
+      "unmerged_one": "{{count}} commit is only on this branch and would stop being reachable.",
+      "unmerged_other": "{{count}} commits are only on this branch and would stop being reachable.",
+      "unmergedAtLeast_one": "At least {{count}} commit is only on this branch and would stop being reachable. The check stopped early, so there may be more.",
+      "unmergedAtLeast_other": "At least {{count}} commits are only on this branch and would stop being reachable. The check stopped early, so there may be more.",
+      "undoNote": "You can undo this right after.",
+      "submit": "Delete branch",
+      "submitUnmerged": "Delete and leave commits unreachable",
+      "busy": "Deleting…"
+    },
+    "status": {
+      "created": "Created {{branch}}.",
+      "createdAndSwitched": "Created {{branch}} and switched to it.",
+      "createdNotSwitched": "Created {{branch}}, but switching to it was refused.",
+      "renamed": "Renamed {{from}} to {{to}}.",
+      "deleted": "Deleted {{branch}} (was at {{tip}}).",
+      "deletedNotice": "A damaged recovery record was set aside: {{notice}}",
+      "undo": "Undo",
+      "restored": "Restored {{branch}}.",
+      "notRecoverable": "{{branch}} cannot be restored: its commit no longer exists.",
+      "savedAndSwitched": "Saved your changes as a stash and switched to {{branch}}. They were not applied there.",
+      "nothingSaved": "Switched to {{branch}}. There was nothing to save.",
+      "switchFailed": "Your changes were saved as a stash, but switching to {{branch}} failed: {{detail}}"
+    },
+    "saveAndSwitch": {
+      "action": "Save and switch",
+      "busy": "Saving…",
+      "message": "Stash message",
+      "includeUntracked": "Include untracked files",
+      "note": "The changes are saved as a stash and stay there; they are not applied on {{branch}}."
+    }
+  }
 }

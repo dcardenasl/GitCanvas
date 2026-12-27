@@ -97,5 +97,66 @@
     "gold": "Dorado",
     "stone": "Piedra"
   },
-  "noMatchingReferences": "No hay referencias que coincidan"
+  "noMatchingReferences": "No hay referencias que coincidan",
+  "branch": {
+    "new": "Nueva rama",
+    "createHere": "Crear rama aquí…",
+    "createFrom": "Crear rama desde {{name}}…",
+    "rename": "Renombrar rama…",
+    "delete": "Eliminar rama…",
+    "name": "Nombre de la rama",
+    "dismiss": "Cerrar mensaje",
+    "create": {
+      "title": "Nueva rama",
+      "source": "Punto de partida",
+      "fromCommit": "El commit seleccionado ({{id}})",
+      "fromHead": "HEAD (el commit actual)",
+      "switchAfter": "Cambiar a la nueva rama",
+      "submit": "Crear rama",
+      "busy": "Creando…"
+    },
+    "renameDialog": {
+      "title": "Renombrar {{branch}}",
+      "submit": "Renombrar",
+      "busy": "Renombrando…",
+      "note": "Solo cambia la rama local. El remoto no se toca."
+    },
+    "deleteDialog": {
+      "title": "¿Eliminar {{branch}}?",
+      "checking": "Comprobando qué se perdería…",
+      "tip": "Punta: {{id}}",
+      "reachable": "Todos los commits de esta rama también son alcanzables desde otra referencia.",
+      "unmerged_one": "{{count}} commit está solo en esta rama y dejaría de ser alcanzable.",
+      "unmerged_other": "{{count}} commits están solo en esta rama y dejarían de ser alcanzables.",
+      "unmerged_many": "{{count, number}} commits están solo en esta rama y dejarían de ser alcanzables.",
+      "unmergedAtLeast_one": "Al menos {{count}} commit está solo en esta rama y dejaría de ser alcanzable. La comprobación se detuvo antes, así que puede haber más.",
+      "unmergedAtLeast_other": "Al menos {{count}} commits están solo en esta rama y dejarían de ser alcanzables. La comprobación se detuvo antes, así que puede haber más.",
+      "unmergedAtLeast_many": "Al menos {{count, number}} commits están solo en esta rama y dejarían de ser alcanzables. La comprobación se detuvo antes, así que puede haber más.",
+      "undoNote": "Podrás deshacerlo justo después.",
+      "submit": "Eliminar rama",
+      "submitUnmerged": "Eliminar y dejar commits inalcanzables",
+      "busy": "Eliminando…"
+    },
+    "status": {
+      "created": "Se creó {{branch}}.",
+      "createdAndSwitched": "Se creó {{branch}} y se cambió a ella.",
+      "createdNotSwitched": "Se creó {{branch}}, pero se rechazó el cambio a ella.",
+      "renamed": "Se renombró {{from}} a {{to}}.",
+      "deleted": "Se eliminó {{branch}} (estaba en {{tip}}).",
+      "deletedNotice": "Se apartó un registro de recuperación dañado: {{notice}}",
+      "undo": "Deshacer",
+      "restored": "Se restauró {{branch}}.",
+      "notRecoverable": "No se puede restaurar {{branch}}: su commit ya no existe.",
+      "savedAndSwitched": "Se guardaron tus cambios como stash y se cambió a {{branch}}. No se aplicaron allí.",
+      "nothingSaved": "Se cambió a {{branch}}. No había nada que guardar.",
+      "switchFailed": "Tus cambios se guardaron como stash, pero falló el cambio a {{branch}}: {{detail}}"
+    },
+    "saveAndSwitch": {
+      "action": "Guardar y cambiar",
+      "busy": "Guardando…",
+      "message": "Mensaje del stash",
+      "includeUntracked": "Incluir archivos no rastreados",
+      "note": "Los cambios se guardan como stash y se quedan ahí; no se aplican en {{branch}}."
+    }
+  }
 }

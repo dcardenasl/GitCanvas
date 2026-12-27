@@ -3,6 +3,10 @@ import { Trans, useTranslation } from "react-i18next";
 import { ErrorMessage } from "../ErrorMessage";
 
 import { ConfirmDialog } from "./ConfirmDialog";
+import { BlockedCheckoutDialog, BranchActions } from "../Sidebar/BranchActions";
+import { selectedCommitId } from "../../state/navigation";
+import { openCreateBranch } from "../../state/branchWrites";
+import { useNavigation } from "../../state/workspace";
 import type { NoticeContent } from "../../state/gitActionState";
 import type { GitActions } from "../../state/gitActions";
 import type { PushPlan } from "../../bindings";
@@ -15,9 +19,6 @@ export interface ActionsProps {
   readonly currentBranch: string | null;
   readonly pushPlan?: PushPlan | null;
 }
-
-/** How many conflicting paths the discard dialog lists before summarising. */
-const CONFLICTS_SHOWN = 10;
 
 /** Composes a notice's text in the active language from its code. */
 function NoticeText({ content }: { readonly content: NoticeContent }) {
@@ -59,10 +60,22 @@ export function Actions({
   pushPlan = null,
 }: ActionsProps) {
   const { t } = useTranslation("git");
+  const { t: tr } = useTranslation("refs", { keyPrefix: "branch" });
   const { notice, blocked, busy } = actions;
+  const selected = useNavigation(selectedCommitId);
 
   return (
     <>
+      <button
+        type="button"
+        className="button"
+        disabled={busy}
+        onClick={() => {
+          openCreateBranch(selected);
+        }}
+      >
+        {tr("new")}
+      </button>
       <button
         type="button"
         className="button"
@@ -128,47 +141,14 @@ export function Actions({
       )}
 
       {blocked !== null && (
-        <ConfirmDialog
-          title={t("blocked.title")}
-          destructive
-          body={
-            <>
-              <p>
-                <Trans
-                  t={t}
-                  i18nKey="blocked.body"
-                  values={{ branch: blocked.branch }}
-                  components={{ strong: <strong /> }}
-                />
-              </p>
-              <ul className="actions__conflicts">
-                {blocked.conflicts.slice(0, CONFLICTS_SHOWN).map((conflict) => (
-                  <li key={conflict.path}>
-                    {conflict.path}
-                    {conflict.staged && (
-                      <span className="actions__staged">
-                        {" "}
-                        · {t("blocked.staged")}
-                      </span>
-                    )}
-                  </li>
-                ))}
-                {blocked.conflicts.length > CONFLICTS_SHOWN && (
-                  <li>
-                    {t("blocked.more", {
-                      count: blocked.conflicts.length - CONFLICTS_SHOWN,
-                    })}
-                  </li>
-                )}
-              </ul>
-              <p>{t("blocked.irreversible")}</p>
-            </>
-          }
-          confirmLabel={t("blocked.confirm")}
-          onCancel={actions.cancelBlocked}
-          onConfirm={actions.confirmDiscardAndCheckout}
+        <BlockedCheckoutDialog
+          blocked={blocked}
+          currentBranch={currentBranch}
+          actions={actions}
         />
       )}
+
+      <BranchActions actions={actions} />
     </>
   );
 }
