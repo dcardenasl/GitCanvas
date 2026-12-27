@@ -27,7 +27,7 @@
     }
   ],
   "comandos": {
-    "rapido": "npm test && npm run lint",
+    "rapido": "npm test && npm run lint && npm run typecheck",
     "completo": "npm test && PATH=\"$HOME/.cargo/bin:$PATH\" cargo test --workspace",
     "build": "npm run tauri build"
   },

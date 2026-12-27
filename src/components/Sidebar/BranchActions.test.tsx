@@ -95,11 +95,11 @@ describe("create a branch", () => {
     const name = screen.getByRole("textbox", { name: "Nombre de la rama" });
     expect(document.activeElement).toBe(name);
     expect(
-      screen.getByRole("radio", {
+      screen.getByRole<HTMLInputElement>("radio", {
         name: /El commit seleccionado/,
       }).checked,
     ).toBe(true);
-    const switchBox = screen.getByRole("checkbox", {
+    const switchBox = screen.getByRole<HTMLInputElement>("checkbox", {
       name: "Cambiar a la nueva rama",
     });
     expect(switchBox.checked).toBe(false);
@@ -130,7 +130,9 @@ describe("create a branch", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Nueva rama" }));
     expect(screen.queryByRole("radio", { name: /seleccionado/ })).toBeNull();
-    expect(screen.getByRole("radio", { name: /HEAD/ }).checked).toBe(true);
+    expect(
+      screen.getByRole<HTMLInputElement>("radio", { name: /HEAD/ }).checked,
+    ).toBe(true);
     await userEvent.type(
       screen.getByRole("textbox", { name: "Nombre de la rama" }),
       "topic",
@@ -212,9 +214,10 @@ describe("rename a branch", () => {
     });
     expect((name as HTMLInputElement).value).toBe("topic");
     // Unchanged: nothing to send yet.
-    expect(screen.getByRole("button", { name: "Renombrar" }).disabled).toBe(
-      true,
-    );
+    expect(
+      screen.getByRole<HTMLButtonElement>("button", { name: "Renombrar" })
+        .disabled,
+    ).toBe(true);
     await userEvent.clear(name);
     await userEvent.type(name, "dev{Enter}");
 
@@ -345,7 +348,7 @@ describe("delete a branch", () => {
       "it is the current branch",
     );
     expect(
-      screen.getByRole("button", {
+      screen.getByRole<HTMLButtonElement>("button", {
         name: "Eliminar rama",
       }).disabled,
     ).toBe(true);
@@ -378,12 +381,12 @@ describe("save and switch from a blocked checkout", () => {
 
   it("proposes an editable message and includes untracked files by default", async () => {
     await blockCheckout();
-    const message = screen.getByRole("textbox", {
+    const message = screen.getByRole<HTMLInputElement>("textbox", {
       name: "Mensaje del stash",
     });
     expect(message.value).toBe("dev");
     expect(
-      screen.getByRole("checkbox", {
+      screen.getByRole<HTMLInputElement>("checkbox", {
         name: "Incluir archivos no rastreados",
       }).checked,
     ).toBe(true);
