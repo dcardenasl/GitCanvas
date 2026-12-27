@@ -9,7 +9,7 @@
 |---|---|
 | Estrategia aprobada | 2026-10-19, por David |
 | Última revisión | 2026-12-21 (cierre de v0.10.2) |
-| Próxima entrega | Preparar v0.11 tras aprobación del plan y ADR 0020–0021 |
+| Próxima entrega | Ejecutar v0.11 (plan y ADR 0020–0021 aprobados) |
 
 Este documento planifica: las funcionalidades futuras no están implementadas por él.
 
@@ -55,7 +55,7 @@ el [ADR 0022](docs/adr/0022-remote-setup-and-push-confirmation.md) y la
 [verificación v0.10.2](docs/verification/v0.10.2.md) detallan el contrato y sus límites.
 El recorrido nativo usa repositorios temporales; GitHub real, CITTVM, GitLab real, Windows,
 Linux, lector de pantalla, la matriz visual completa y el rendimiento siguen sin verificar.
-La siguiente entrega es v0.11, pendiente de aprobación del plan local y los ADR 0020–0021.
+La siguiente entrega es v0.11, con el plan local y los ADR 0020–0021 aprobados el 2026-12-27.
 
 ## Entrega de referencia: v0.4 (plan histórico)
 
@@ -260,6 +260,14 @@ Sin versión ni implementación comprometida:
 - Preparación por líneas y amend: posteriores al flujo de commits por archivos.
 
 ## Registro de cambios de alcance
+
+### 2026-12-27 — Ajustes de stash en v0.11 tras contrastar con GitKraken
+
+David decidió, sin mover versiones: un stash que no aplica limpio se rechaza y ofrece crear una
+rama desde él (sin resolutor de conflictos); lo preparado se recupera siempre; guardar incluye
+los archivos nuevos por defecto; y el deshacer queda garantizado con referencias privadas para
+las últimas 20 entradas. Aumenta el alcance de v0.11, que sigue siendo una sola entrega. Sin
+renumeración. Detalle en el [plan](docs/plan/2026-12-16-v0.11-implementacion.md) (EL-D17 a EL-D21).
 
 ### 2026-12-20 — Corrección de conexión y primer push antes de v0.11
 

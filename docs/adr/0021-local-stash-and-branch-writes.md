@@ -2,9 +2,9 @@
 
 ## Status
 
-Proposed — 2026-12-16. Becomes Accepted when David approves the
+Accepted — 2026-12-27. Proposed 2026-12-16. David approved the
 [v0.11 implementation plan](../plan/2026-12-16-v0.11-implementacion.md) (decisions EL-D2,
-EL-D4, EL-D5, EL-D9 to EL-D13).
+EL-D4, EL-D5, EL-D9 to EL-D13, EL-D17 to EL-D19, EL-D21). Revised 2026-12-27, before acceptance.
 
 ## Context
 
@@ -26,11 +26,20 @@ conflicts, no overlap with local changes and no collision with untracked files t
 brings. A refusal leaves the working tree byte-identical and reports the paths. Apply runs on
 the active worktree only.
 
+**Index.** Apply restores what was staged and what was not (libgit2 reinstate-index). The
+simulation covers the saved index too; if it cannot be rebuilt, the apply is refused.
+
+**Branch from stash.** A refused apply or pop offers a new branch at the stash base commit:
+switch to it and apply there. The stash is kept when the user asked to apply, and removed with
+undo when the user asked to pop. Local changes are first saved to another stash, including
+colliding untracked files, and are not reapplied.
+
 **Pop.** Removes the stash only after the apply is verified. If removal fails the stash stays
 and the user is told.
 
-**Save.** Saves tracked changes with a message (default names the branch); untracked files are
-included only on request. No partial save (paths, keep index) in this version.
+**Save.** A short dialog with a prefilled message (default names the branch). Untracked files
+are included by default and can be excluded; ignored files are never included. No partial save
+(paths, keep index) in this version.
 
 **Drop and undo.** Drop shows the message and SHA, warns when other worktrees see the shared
 stash, and records the SHA ([ADR 0020](0020-recovery-records-and-object-identity.md)). Undo
@@ -56,6 +65,8 @@ saved changes are never reapplied automatically on the destination branch.
 - **Apply and resolve conflicts in the app:** rejected; there is no conflict interface planned.
 - **Delete remote branches here:** rejected; it is a network write that others can observe and
   belongs with remote management in v0.12.
+- **Apply with conflict markers, as GitKraken does:** rejected; same reason.
+- **Drop the staged selection on apply:** rejected; it loses work the user did elsewhere.
 - **Reapply after save and switch:** rejected; it would silently merge onto a branch the user
   did not choose to merge into.
 
