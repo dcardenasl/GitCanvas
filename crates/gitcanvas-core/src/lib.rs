@@ -34,6 +34,7 @@ pub mod history;
 pub mod image;
 mod pagination;
 pub mod provider;
+pub mod recovery;
 pub mod refs;
 pub mod releases;
 pub mod repo_setup;

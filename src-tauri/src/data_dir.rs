@@ -1,7 +1,10 @@
 //! Where the application keeps its own data: logs, cached clones and the
 //! workspace file.
 
-use std::{ffi::OsString, path::PathBuf};
+use std::{
+    ffi::OsString,
+    path::{Path, PathBuf},
+};
 
 use gitcanvas_core::error::AppError;
 
@@ -39,11 +42,18 @@ pub fn resolve(override_dir: Option<OsString>, default: PathBuf) -> Result<PathB
     }
 }
 
+/// Directory holding the per-repository recovery records.
+// Wired by the stash and branch write commands (EL-5, EL-7).
+#[cfg_attr(not(test), allow(dead_code))]
+pub fn recovery_dir(data_dir: &Path) -> PathBuf {
+    data_dir.join("recovery")
+}
+
 #[cfg(test)]
 mod tests {
     use std::{ffi::OsString, path::PathBuf};
 
-    use super::resolve;
+    use super::{recovery_dir, resolve};
     use gitcanvas_core::error::AppError;
 
     fn default() -> PathBuf {
@@ -77,5 +87,12 @@ mod tests {
         let result = resolve(Some(OsString::from("relative/dir")), default());
 
         assert!(matches!(result, Err(AppError::InvalidInput(_))));
+    }
+
+    #[test]
+    fn recovery_records_live_under_the_data_directory() {
+        let data = std::env::temp_dir().join("data");
+
+        assert_eq!(recovery_dir(&data), data.join("recovery"));
     }
 }
