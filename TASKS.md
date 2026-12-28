@@ -95,9 +95,6 @@ bloquean el desarrollo de v0.9.
 - [ ] **V010-VERIFY-REMOTE-SETUP-PREVIOUS — Comparar el recorrido con v0.10.1.**
       **Pendiente, sin evidencia:** ejecutar en la versión anterior el caso 10 y registrar visualmente la ausencia de los controles. La revisión de v0.10.1 documenta el defecto, pero no es una comparación nativa.
 
-### v0.11: arreglos de la CI del release (PR #33)
-
-
 ### Entregas posteriores
 
 v0.9 contribuyentes/releases → v0.10 proveedores, Markdown y crear/conectar repositorios →
