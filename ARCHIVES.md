@@ -9,6 +9,8 @@
 
 > Se regenera al archivar una versión; ver el [protocolo de trabajo](docs/protocolo-trabajo.md#2-archivesmd-lo-completado-con-su-evidencia).
 
+- [v0.11 — Escrituras locales seguras: stash y ramas (EL-0–EL-30; publicada como v0.11.0)](#v011--escrituras-locales-seguras-stash-y-ramas-el-0el-30-publicada-como-v0110)
+
 - [v0.10.2 — Conexión y primer push en el proyecto abierto (RP-0–RP-5; publicada como v0.10.2)](#v0102--conexión-y-primer-push-en-el-proyecto-abierto-rp-0rp-5-publicada-como-v0102)
 
 - [v0.10.1 — Rediseño UI/UX de Nuevo repositorio, cuentas y clonado GitHub (NR-UI-0–NR-UI-9; publicada como v0.10.1)](#v0101--rediseño-uiux-de-nuevo-repositorio-cuentas-y-clonado-github-nr-ui-0nr-ui-9-publicada-como-v0101)
@@ -38,6 +40,15 @@
 - [✅ Fase H2 — Endurecimiento post-auditoría (46/46; 38 cierres con commit; H2-34–41 en `437ff07`)](#-fase-h2--endurecimiento-post-auditoría-4646-38-cierres-con-commit-h2-3441-en-437ff07)
 - [✅ Fase I18N — Internacionalización (6/6)](#-fase-i18n--internacionalización-66)
 - [✅ Auditoría posterior a v0.2.0 (8/8)](#-auditoría-posterior-a-v020-88)
+
+### v0.11 — Escrituras locales seguras: stash y ramas (EL-0–EL-30; publicada como v0.11.0)
+
+Plan: [v0.11](docs/plan/2026-12-16-v0.11-implementacion.md). ADR: [0020](docs/adr/0020-recovery-records-and-object-identity.md) y [0021](docs/adr/0021-local-stash-and-branch-writes.md). Verificación: [v0.11](docs/verification/v0.11.md). El resto de la cola (EL-1-S a EL-30) está en [docs/tareas/v0.11](docs/tareas/v0.11.md).
+
+Gates abiertos: `V011-VERIFY-STASH-940x600`, `V011-VERIFY-PLATAFORMAS`, `V011-VERIFY-LECTOR`.
+
+- [x] **EL-0: Plan, ADR 0020 y 0021, roadmap y cola.** Carril M. Plan: [v0.11](docs/plan/2026-12-16-v0.11-implementacion.md). Archivos: `docs/plan/2026-12-16-v0.11-implementacion.md`, `docs/adr/0020-recovery-records-and-object-identity.md`, `docs/adr/0021-local-stash-and-branch-writes.md`, `ROADMAP.md`, `TASKS.md`. Aceptación: (1) el plan, los dos ADR y la cola existen y `doc-check` pasa; Pruebas: `npx vitest run src/docs`. → `docs(plan): plan the v0.11 local stash and branch writes [EL-0]`
+- [~] **EL-1: Núcleo: registro de recuperación.** Carril M. Plan: [v0.11](docs/plan/2026-12-16-v0.11-implementacion.md). Depende de: EL-0. Archivos: `crates/gitcanvas-core/src/recovery.rs`, `crates/gitcanvas-core/src/lib.rs`, `crates/gitcanvas-core/tests/recovery.rs`, `src-tauri/src/data_dir.rs`, `crates/gitcanvas-core/src/history.rs`, `crates/gitcanvas-core/src/refs.rs`, `crates/gitcanvas-core/src/releases/list.rs`. Aceptación: (1) el registro acepta una entrada de descarte o eliminación con tipo, SHA, nombre o mensaje y fecha; Pruebas: `cargo test -p gitcanvas-core --test recovery -- --exact records_entry_with_kind_sha_name_and_date`. (2) con más de 20 entradas se retira la más antigua; Pruebas: `cargo test -p gitcanvas-core --test recovery -- --exact keeps_only_the_latest_twenty`. (3) una entrada cuyo objeto ya no existe queda marcada no recuperable; Pruebas: `cargo test -p gitcanvas-core --test recovery -- --exact marks_collected_object_as_unrecoverable`. (4) un archivo ilegible se aparta, se informa y se empieza uno nuevo; Pruebas: `cargo test -p gitcanvas-core --test recovery -- --exact ignores_an_unreadable_record`. (5) dos repositorios distintos tienen registros aislados y los worktrees de uno lo comparten; Pruebas: `cargo test -p gitcanvas-core --test recovery -- --exact isolates_records_by_common_directory`. (6) cada entrada crea una referencia en `refs/gitcanvas/recovery/` y su objeto sobrevive a un `gc`; Pruebas: `cargo test -p gitcanvas-core --test recovery -- --exact recovery_ref_keeps_the_object_through_gc`. (7) al salir del registro o deshacerse, la referencia se borra; Pruebas: `cargo test -p gitcanvas-core --test recovery -- --exact evicted_and_undone_entries_drop_their_ref`. (8) si no se puede escribir la referencia o la entrada, se devuelve un error que impide la operación; Pruebas: `cargo test -p gitcanvas-core --test recovery -- --exact refuses_when_the_record_cannot_be_written`. (9) las referencias de recuperación no aparecen en el gráfico ni en los listados; Pruebas: `cargo test -p gitcanvas-core --test recovery -- --exact recovery_refs_are_hidden_from_history_and_lists`. → `feat(core): keep a local recovery record for dropped stashes and deleted branches [EL-1]`
 
 ### v0.10.2 — Conexión y primer push en el proyecto abierto (RP-0–RP-5; publicada como v0.10.2)
 

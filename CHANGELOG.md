@@ -7,9 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.0] — 2026-12-28
+
 ### Added
 
-- **Safe local stash and branch writes (v0.11, not yet released)** — save, apply, apply-and-drop and discard stashes, create a branch from a stash, create, rename and delete local branches, and save changes as a stash before switching branches. Dropped stashes and deleted branches are kept in a local recovery record so they can be undone. Everything is local (libgit2, no network). Verified on macOS only: one E2E case (`e2e/stash.spec.ts` at 940 by 600) is intermittent with an unidentified cause, the full native E2E suite has not been run, and Windows and Linux are unverified; see the [verification](docs/verification/v0.11.md).
+- **Stash writes** — save, apply, apply-and-remove and discard stashes, and create a branch from a stash. Applying is simulated first and refused, with nothing changed, when it would conflict or overwrite local work.
+- **Local branch writes** — create, rename and delete local branches, and save changes as a stash before switching. Branches held by another worktree are protected.
+- **Undo for removals** — discarded stashes and deleted branches are kept in a local recovery record (the latest 20, under `refs/gitcanvas/recovery/`) while Git still keeps their objects. Everything is local; no network.
+
+### Changed
+
+- Stash dates use the same format as the history, and the stash inspector's close button matches the release detail.
+- The toolbar shows the connected remote in one row, and only `origin` in narrow windows.
+
+### Fixed
+
+- A repository without a GitHub or GitLab remote no longer shows its releases section as an error.
+- Plural forms and the untranslated "parent" label in Spanish.
+- Stash dialogs, filters and the message for a branch held by a worktree.
+- Looking up saved account tokens no longer blocks history loading.
+
+### Verification
+
+- Verified on macOS only. One end-to-end case (stash reading at 940 by 600) failed intermittently in the past and its cause is not identified; Windows and Linux have only the CI run. See the [verification](docs/verification/v0.11.md).
 
 ## [0.10.2] — 2026-12-21
 

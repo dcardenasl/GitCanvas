@@ -8,8 +8,8 @@
 | | |
 |---|---|
 | Estrategia aprobada | 2026-10-19, por David |
-| Última revisión | 2026-12-21 (cierre de v0.10.2) |
-| Próxima entrega | Publicar v0.11 (implementada en `dev`; falta la verificación de release y la aprobación) |
+| Última revisión | 2026-12-28 (cierre de v0.11.0) |
+| Próxima entrega | Planificar v0.12 (tags, remotos, fetch y diferencias), por confirmar con David |
 
 Este documento planifica: las funcionalidades futuras no están implementadas por él.
 
@@ -42,20 +42,19 @@ alcance aquí y mantener TASKS.md como fuente de ejecución. Cada entrega debe q
 | v0.9 | Contribuyentes y releases | Publicada v0.9.0 | Identidades con .mailmap, énfasis y navegación por autor; releases de GitHub en una lista compacta y su detalle central con notas y adjuntos, indicador del release estable más reciente, caché sin conexión, recuperación de acceso y descargas explícitas. Las etiquetas Git locales permanecen en Referencias. PR #24 fusionada el 2026-11-23; tag y GitHub Release v0.9.0 publicados. |
 | v0.10 | Múltiples proveedores, vista previa Markdown y crear/conectar repositorios | Publicada v0.10.0 | Excepción aprobada de tres capacidades (ver registro). (A) Separar Git local de capacidades del proveedor; GitLab.com como primera ampliación para repositorios ya abiertos; una cuenta GitHub y una GitLab con credenciales y cachés aislados; releases, tags y descarga de adjuntos de solo lectura donde el API lo soporte. (B) Vista previa Markdown (`.md`/`.markdown`) en commits, historial por archivo, cambios locales y stash, con resaltado de sintaxis en bloques de código; sin HTML, imágenes ni recursos remotos; solo enlaces HTTPS absolutos con clic. (C) Crear y conectar repositorios: inicializar carpetas locales sin commit; crear remotos solo en GitHub (cuenta u organización, privado por defecto); conectar proyectos sin `origin`; primer push explícito. Fuera: GitLab self-managed, varias cuentas, clonar/crear/conectar en GitLab, Bitbucket y Azure DevOps. Planes en [docs/plan](docs/plan/2026-11-29-v0.10-implementacion.md) y [docs/plan](docs/plan/2026-12-09-v0.11-implementacion.md); ADR 0016, 0017 y 0019. |
 | v0.10.2 | Integrar conexión y primer push en el proyecto abierto | Publicada v0.10.2 | Conectar un origen ausente desde el proyecto abierto y publicar explícitamente la rama activa con seguimiento, tras comprobar el destino y confirmar. [Plan y matriz](docs/plan/2026-12-20-v0.10.2-implementacion.md). |
-| v0.11 | Escrituras locales seguras: stash y ramas locales | Planificada | Primero la base de escrituras que falta (registro de recuperación, identidad por SHA y rechazo ante cambios externos; el bloqueo por directorio Git común ya existe). Después stash completo: guardar todos los cambios, aplicar con simulación previa, aplicar y quitar, descartar con deshacer, y guardar y cambiar de rama. Luego crear, renombrar y eliminar ramas locales con protecciones y deshacer. Todo con libgit2, sin red. Plan en [docs/plan](docs/plan/2026-12-16-v0.11-implementacion.md); ADR 0020 y 0021; [verificación](docs/verification/v0.11.md) con gates sin evidencia (E2E nativo completo, Windows, Linux). Ver [registro de alcance](#registro-de-cambios-de-alcance). |
+| v0.11 | Escrituras locales seguras: stash y ramas locales | Publicada v0.11.0 | Primero la base de escrituras que falta (registro de recuperación, identidad por SHA y rechazo ante cambios externos; el bloqueo por directorio Git común ya existe). Después stash completo: guardar todos los cambios, aplicar con simulación previa, aplicar y quitar, descartar con deshacer, y guardar y cambiar de rama. Luego crear, renombrar y eliminar ramas locales con protecciones y deshacer. Todo con libgit2, sin red. Plan en [docs/plan](docs/plan/2026-12-16-v0.11-implementacion.md); ADR 0020 y 0021; [verificación](docs/verification/v0.11.md) con gates sin evidencia (E2E nativo completo, Windows, Linux). Ver [registro de alcance](#registro-de-cambios-de-alcance). |
 | v0.12 | Tags, remotos, fetch y diferencias | Planificada | Crear tags; gestionar remotos (incluido reemplazar `origin`); fetch explícito; diferencias local/upstream. Antes de implementar, el plan de la versión define guardias y recuperación de cada operación. Ver [registro de alcance](#registro-de-cambios-de-alcance). |
 | v0.13 | Preparar archivos y crear commits | Planificada | Preparar/retirar archivos completos, título/descripción, borradores por proyecto, hooks y firma, recuperación de errores y actualización del gráfico. |
 
-## Última entrega publicada: v0.10.2 — conexión y primer push desde el proyecto abierto
+## Última entrega publicada: v0.11.0 — escrituras locales de stash y ramas
 
-Desde un proyecto abierto se puede conectar un remoto ausente y, tras confirmar el destino,
-publicar explícitamente la rama activa y guardar su seguimiento después de la aceptación
-remota. La conexión no inicia un push. El [plan v0.10.2](docs/plan/2026-12-20-v0.10.2-implementacion.md),
-el [ADR 0022](docs/adr/0022-remote-setup-and-push-confirmation.md) y la
-[verificación v0.10.2](docs/verification/v0.10.2.md) detallan el contrato y sus límites.
-El recorrido nativo usa repositorios temporales; GitHub real, CITTVM, GitLab real, Windows,
-Linux, lector de pantalla, la matriz visual completa y el rendimiento siguen sin verificar.
-La siguiente entrega es v0.11, con el plan local y los ADR 0020–0021 aprobados el 2026-12-27.
+Se puede guardar, aplicar, quitar, descartar y ramificar stashes, y crear, renombrar y
+eliminar ramas locales. Lo que descarta o elimina se puede deshacer desde un registro local.
+El [plan v0.11](docs/plan/2026-12-16-v0.11-implementacion.md), los ADR
+[0020](docs/adr/0020-recovery-records-and-object-identity.md) y
+[0021](docs/adr/0021-local-stash-and-branch-writes.md) y la
+[verificación v0.11](docs/verification/v0.11.md) detallan el contrato y sus límites.
+Windows, Linux, lector de pantalla y la estabilidad de un caso E2E siguen sin verificar.
 
 ## Entrega de referencia: v0.4 (plan histórico)
 

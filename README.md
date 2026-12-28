@@ -66,9 +66,10 @@ GitCanvas is the opposite trade: focused on reading history well.
   changes and stashes, with syntax highlighting; images, HTML and remote resources are not
   loaded and only absolute HTTPS links open.
 - **New repository.** Initialize a folder without a commit, create an empty private GitHub
-  repository, connect a folder with no `origin`, and push the current branch explicitly.
+  repository, or connect a folder with no `origin` from the project you have open. The first
+  push is explicit, sends only that branch and saves its upstream.
 - **Stash inspection.** Browse, search and read stashes (all, staged, unstaged and untracked
-  changes) in read-only form, with markers on their base commits in the graph.
+  changes), with markers on their base commits in the graph.
 - **Author navigation.** Search repository authors, emphasize one author without moving
   graph geometry, and navigate that author's commits across unloaded history pages.
 - **GitHub releases.** Read bounded release notes, compare release tags with local tags,
@@ -92,18 +93,17 @@ GitCanvas is the opposite trade: focused on reading history well.
 > The interface is available in English and Spanish. It follows the system language by
 > default and can be switched from the toolbar.
 
-## Latest: 0.10.2 — connect and push from your workspace
+## Latest: 0.11 — stashes and branches, with a way back
 
 <p align="center">
-  <img src="docs/assets/remote-setup-first-push.gif" alt="GitCanvas opening the remote connection dialog, reviewing the first push and publishing the current branch" width="800">
+  <img src="docs/assets/stash-save-restore.gif" alt="GitCanvas saving uncommitted changes as a stash and then applying and removing it" width="800">
 </p>
 
-Connect a remote from an opened repository with no `origin`, then review and explicitly
-publish its committed branch when it has no upstream. The first push sends only that branch
-and saves tracking after the remote accepts it. The demo uses temporary local repositories;
-live GitHub creation and push remain unverified (see the
-[verification](docs/verification/v0.10.2.md)). Earlier features and changes are in the
-[changelog](CHANGELOG.md).
+Save, apply, discard and branch from stashes, and create, rename or delete local branches.
+Risky steps are checked first and refused when they would lose work; discarded stashes and
+deleted branches can be undone. The demo uses a temporary local repository; this release was
+verified on macOS only (see the [verification](docs/verification/v0.11.md)). Earlier features
+and changes are in the [changelog](CHANGELOG.md).
 
 ## Install
 
@@ -165,7 +165,8 @@ gitcanvas /path/to/repo
 | **Pull** | Fetches and fast-forwards. Anything needing a merge is reported, not resolved |
 | **Push** | Asks for confirmation first, and never forces |
 | Row menu → **History** | Opens the history of a file, following renames |
-| **Stashes** (sidebar) | Lists saved stashes; click one to inspect it without changing the graph |
+| **Stashes** (sidebar) | Lists saved stashes; click one to inspect it. The `⋯` menu saves, applies, discards or branches from a stash |
+| Branch menu `⋯` | Creates, renames or deletes a local branch, with undo for deletions |
 | **GitHub** | Stores a token in the OS keychain, lists your repositories, clones one |
 
 Logs are written to `logs/` under the application data directory (daily JSONL, up to
@@ -190,12 +191,15 @@ Documented on purpose rather than discovered later:
   number of simultaneously active branches.
 - File history follows renames by similarity (50%) and does not follow copies. Merges are
   compared with their first parent only, and a file's history does not show blame.
-- Stashes are **read-only**: you can inspect them, but not create, apply or discard them
-  from GitCanvas yet. Stashes do not appear as nodes in the graph, only as markers on
-  their base commits.
+- Applying a stash that conflicts is refused; there is no conflict resolver. You can create
+  a branch from the stash instead.
+- Undo covers the latest 20 discarded stashes and deleted branches, while Git keeps their
+  objects. The private recovery references travel with `git push --mirror`.
+- Branch and stash writes are local only; remote branches are not renamed or deleted.
+- Stashes do not appear as nodes in the graph, only as markers on their base commits.
 - GitHub and GitLab.com releases and explicit tag fetching require an HTTPS remote on
   that provider. SSH remotes, GitLab self-managed, other providers and several accounts per
-  provider are not supported in v0.10. Creating a remote repository works only on GitHub.
+  provider are not supported. Creating a remote repository works only on GitHub.
 - Connecting an existing project and its first push have only been tested with temporary
   local repositories. Creating, connecting and pushing against a live GitHub account or
   CITTVM remain unverified (`CR-G2`).

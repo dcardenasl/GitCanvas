@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted — 2026-12-27. Proposed 2026-12-16. David approved the
+Accepted and implemented — 2026-12-28. Published in v0.11.0. Accepted 2026-12-27. Proposed 2026-12-16. David approved the
 [v0.11 implementation plan](../plan/2026-12-16-v0.11-implementacion.md) (decisions EL-D3,
 EL-D6, EL-D14, EL-D20). Revised 2026-12-27, before acceptance.
 
