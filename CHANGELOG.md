@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Safe local stash and branch writes (v0.11, not yet released)** — save, apply, apply-and-drop and discard stashes, create a branch from a stash, create, rename and delete local branches, and save changes as a stash before switching branches. Dropped stashes and deleted branches are kept in a local recovery record so they can be undone. Everything is local (libgit2, no network). Verified on macOS only: one E2E case (`e2e/stash.spec.ts` at 940 by 600) is intermittent with an unidentified cause, the full native E2E suite has not been run, and Windows and Linux are unverified; see the [verification](docs/verification/v0.11.md).
+
 ## [0.10.2] — 2026-12-21
 
 ### Fixed
