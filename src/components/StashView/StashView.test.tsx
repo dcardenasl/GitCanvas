@@ -207,6 +207,43 @@ describe("stash inventory and saved readers", () => {
     });
   });
 
+  it("renders the comparison filters as a segmented group with the chosen option pressed", async () => {
+    const entry = stashEntry();
+    ipc.getStashes.mockResolvedValue(stashPage({ entries: [entry] }));
+    renderWithQueryClient(
+      <>
+        <StashSection
+          root={root}
+          search=""
+          collapsed={false}
+          onCollapse={() => undefined}
+        />
+        <Inspection />
+      </>,
+    );
+    await userEvent.click(await screen.findByTitle(entry.message ?? ""));
+    const group = await screen.findByRole("group", {
+      name: "Comparación guardada",
+    });
+    expect(group.classList.contains("segmented")).toBe(true);
+    const options = within(group).getAllByRole("button");
+    expect(options).toHaveLength(4);
+    for (const option of options) {
+      expect(option.classList.contains("segmented__option")).toBe(true);
+    }
+    expect(
+      options.filter((o) => o.getAttribute("aria-pressed") === "true"),
+    ).toHaveLength(1);
+    const other = options.find(
+      (o) => o.getAttribute("aria-pressed") === "false",
+    );
+    if (other === undefined) throw new Error("no unpressed option");
+    await userEvent.click(other);
+    await waitFor(() => {
+      expect(other.getAttribute("aria-pressed")).toBe("true");
+    });
+  });
+
   it("reads both versions only on demand and uses saved identity across modes and partial pages", async () => {
     navigationActionsFor(root).openStash(stashEntry());
     ipc.getStashFiles.mockImplementation((_root, request) =>

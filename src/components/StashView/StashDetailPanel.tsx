@@ -124,7 +124,7 @@ export function StashDetailPanel({
         <p className="stash-detail__notice">{t("lossy")}</p>
       )}
       <div
-        className="stash-detail__modes"
+        className="segmented stash-detail__modes"
         role="group"
         aria-label={t("modeLabel")}
       >
