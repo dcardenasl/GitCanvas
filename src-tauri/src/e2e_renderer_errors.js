@@ -26,7 +26,12 @@
     }
   }
 
+  // The WebDriver plugin throws this inside the page when a command uses a
+  // detached element. It is the driver's own error, not the application's.
+  var DRIVER_STALE_ERROR = "Error: stale element reference";
+
   window.addEventListener("error", function (event) {
+    if (event.message === DRIVER_STALE_ERROR) return;
     record(event.message);
   });
   window.addEventListener("unhandledrejection", function (event) {
