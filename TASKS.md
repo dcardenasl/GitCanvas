@@ -97,6 +97,7 @@ bloquean el desarrollo de v0.9.
 
 ### v0.11: arreglos de la CI del release (PR #33)
 
+- [ ] **EL-34: La captura reconoce los errores de comando de Tauri.** Carril S. Plan: [v0.11](docs/plan/2026-12-16-v0.11-implementacion.md). Depende de: EL-33. Diseño: Tauri 2.12 responde un comando fallido con estado 200 y la cabecera `Tauri-Response: error`; la captura de EL-33 solo mira `response.ok`, así que no registra esos errores. Se considera fallida la respuesta con esa cabecera o sin `ok`. Archivos: `src-tauri/src/e2e_renderer_errors.js`, `src/e2e/rendererErrors.test.ts`. Aceptación: (1) una respuesta 200 con `Tauri-Response: error` y `JSON error` queda registrada con el comando; una con `Tauri-Response: ok` y el mismo texto no; Pruebas: `npm test && npm run lint && npm run typecheck`. → `test(e2e): record Tauri command errors answered with status 200 [EL-34]`
 
 ### Entregas posteriores
 
