@@ -185,6 +185,14 @@ export default tseslint.config(
     },
   },
 
+  // The renderer error capture is an init script that Tauri runs in the page,
+  // outside every TypeScript project.
+  {
+    files: ["src-tauri/src/e2e_renderer_errors.js"],
+    ...tseslint.configs.disableTypeChecked,
+    languageOptions: { globals: globals.browser, sourceType: "script" },
+  },
+
   // Config files run in node and are not part of the app's type graph.
   {
     files: ["*.config.{js,ts}"],

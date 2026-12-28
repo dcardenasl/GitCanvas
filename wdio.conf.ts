@@ -862,7 +862,9 @@ export const config: WebdriverIO.Config = {
   // A cold start compiles nothing but does open a window and read a repository.
   waitforTimeout: 20_000,
   connectionRetryTimeout: 120_000,
-  mochaOpts: { ui: "bdd", timeout: 120_000 },
+  // `e2e/health.ts` is the root `afterAll` hook that fails the run when the
+  // renderer ended unhealthy; the capture itself is a Tauri init script.
+  mochaOpts: { ui: "bdd", timeout: 120_000, require: ["./e2e/health.ts"] },
 
   async before(_capabilities, _specs, browser) {
     // `tsx` loads these spec files through esbuild with `keepNames` hardcoded
@@ -889,28 +891,6 @@ export const config: WebdriverIO.Config = {
     const [windowHandle] = await driver.getWindowHandles();
     if (windowHandle !== undefined) await driver.switchToWindow(windowHandle);
     activeBrowser = driver;
-    await driver.execute(() => {
-      const errors: string[] = [];
-      Object.assign(window, { __gitcanvasE2EErrors: errors });
-      const record = (message: string) => {
-        if (errors.length < 50) errors.push(message);
-      };
-      window.addEventListener("error", (event) => {
-        record(event.message);
-      });
-      window.addEventListener("unhandledrejection", (event) => {
-        const cause: unknown = event.reason;
-        record(String(cause));
-      });
-      for (const level of ["error", "warn"] as const) {
-        const original = console[level].bind(console);
-        console[level] = (...args: unknown[]) => {
-          record(args.map(String).join(" "));
-          original(...args);
-        };
-      }
-    });
-
     // The application starts in the language of the machine it runs on, and the
     // specs select by that language's text. Choosing it through the interface,
     // by selectors that do not depend on any language, makes every run read the
@@ -962,31 +942,6 @@ export const config: WebdriverIO.Config = {
       document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
       Object.assign(window, { [marker]: true });
     });
-  },
-
-  async after() {
-    if (activeBrowser === null) return;
-    const health = await activeBrowser.execute(() => {
-      const captured: unknown = Reflect.get(window, "__gitcanvasE2EErrors");
-      if (!Array.isArray(captured))
-        throw new Error("Renderer error capture is missing");
-      return {
-        title: document.title,
-        content: document.querySelector(".app-shell") !== null,
-        overlay: document.querySelector("vite-error-overlay") !== null,
-        errors: captured.map((message: unknown) => String(message)),
-      };
-    });
-    if (
-      !health.title.includes("GitCanvas") ||
-      !health.content ||
-      health.overlay ||
-      health.errors.length > 0
-    ) {
-      throw new Error(
-        `Application health check failed: ${JSON.stringify(health)}`,
-      );
-    }
   },
 
   onComplete() {

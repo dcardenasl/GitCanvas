@@ -17,6 +17,8 @@
 
 mod commands;
 mod data_dir;
+#[cfg(feature = "e2e")]
+mod e2e_renderer;
 mod lifecycle;
 mod logging;
 // The menu bar is installed on macOS only, but what it contains is built and
@@ -417,7 +419,9 @@ pub fn run() {
     // server, so nothing can drive it remotely.
     #[cfg(feature = "e2e")]
     {
-        app_builder = app_builder.plugin(tauri_plugin_wdio_webdriver::init());
+        app_builder = app_builder
+            .plugin(tauri_plugin_wdio_webdriver::init())
+            .plugin(e2e_renderer::init());
     }
 
     if let Err(error) = app_builder
