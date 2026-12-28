@@ -196,6 +196,8 @@ function createFixtureRepository(
     | "file-history"
     | "images"
     | "stash"
+    | "stash-writes"
+    | "branch-writes"
     | "authors-releases"
     | "gitlab-releases"
     | "remote-setup"
@@ -398,6 +400,28 @@ function createFixtureRepository(
         "\tOn archived-branch: needle oldest\n",
       );
       fs.writeFileSync(log, old + record.repeat(201));
+      return { repository: fs.realpathSync(repository), token };
+    }
+
+    if (kind === "stash-writes") {
+      // One commit and a clean tree: the spec makes every change itself, so
+      // each journey starts from a state it can name.
+      fs.writeFileSync(path.join(repository, "a.txt"), "base\n");
+      fs.writeFileSync(path.join(repository, "b.txt"), "base\n");
+      git("add", "a.txt", "b.txt");
+      git("commit", "-m", "writes base");
+      return { repository: fs.realpathSync(repository), token };
+    }
+
+    if (kind === "branch-writes") {
+      // `side` rewrites a.txt, so a modified a.txt on main blocks the switch.
+      fs.writeFileSync(path.join(repository, "a.txt"), "base\n");
+      git("add", "a.txt");
+      git("commit", "-m", "branches base");
+      git("switch", "-c", "side");
+      fs.writeFileSync(path.join(repository, "a.txt"), "side\n");
+      git("commit", "-am", "side rewrites a.txt");
+      git("switch", "main");
       return { repository: fs.realpathSync(repository), token };
     }
 
@@ -618,6 +642,8 @@ if (
   fixtureKind !== "file-history" &&
   fixtureKind !== "images" &&
   fixtureKind !== "stash" &&
+  fixtureKind !== "stash-writes" &&
+  fixtureKind !== "branch-writes" &&
   fixtureKind !== "authors-releases" &&
   fixtureKind !== "gitlab-releases" &&
   fixtureKind !== "remote-setup" &&

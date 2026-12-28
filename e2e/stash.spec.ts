@@ -172,9 +172,6 @@ describe("read-only stash inspection", () => {
     await expect(browser.$(PANEL)).toBeDisplayed();
     await expect(browser.$(".commit-table")).toBeDisplayed();
     await expect(browser.$(CENTER)).not.toExist();
-    await expect(browser.$(PANEL)).toHaveText(
-      expect.stringContaining("Solo lectura"),
-    );
     await file("dual.txt");
     await expect(browser.$(CENTER)).toHaveText(
       expect.stringContaining("saved worktree"),

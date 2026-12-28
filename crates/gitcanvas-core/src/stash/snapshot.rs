@@ -21,7 +21,10 @@ pub(super) struct Snapshot {
 
 impl Snapshot {
     pub(super) fn validate_tip(&self, newest: Option<Oid>) -> Result<(), AppError> {
-        if self.tip == newest && self.tip.is_some() == self.log_present {
+        // Dropping the last stash deletes the ref but can leave an empty reflog
+        // behind; that is an empty list, not an inconsistency.
+        let emptied = self.tip.is_none() && newest.is_none() && self.bytes.is_empty();
+        if emptied || (self.tip == newest && self.tip.is_some() == self.log_present) {
             Ok(())
         } else {
             Err(AppError::Git(

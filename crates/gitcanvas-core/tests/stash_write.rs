@@ -18,6 +18,7 @@ use gitcanvas_core::{
     error::AppError,
     recovery::{RecoveryKind, RecoveryStore, RECOVERY_REF_PREFIX},
     repository::ActiveRepo,
+    stash::{get_stash_anchors, get_stashes, StashListRequest},
     stash_write::{
         apply_stash, branch_from_stash, drop_stash, pop_stash, save_and_switch, save_stash,
         undo_drop_stash, ApplyRefusal, ApplyStashOutcome, ApplyStashRequest, BranchFromStashOrigin,
@@ -438,6 +439,30 @@ fn store() -> (tempfile::TempDir, RecoveryStore) {
     let data = tempfile::tempdir().unwrap();
     let store = RecoveryStore::new(data.path().join("recovery"));
     (data, store)
+}
+
+#[test]
+fn dropping_the_last_stash_leaves_a_readable_empty_list() {
+    let (fixture, _) = two_files();
+    let id = stash_one(&fixture, "one\n", "only one");
+    let (_data, store) = store();
+    let active = open(&fixture);
+    drop_stash(&active, &store, &drop_request(0, &id)).unwrap();
+
+    let empty = |label: &str| {
+        let page = get_stashes(&active, &StashListRequest::default())
+            .unwrap_or_else(|error| panic!("{label}: {error:?}"));
+        assert!(page.entries.is_empty(), "{label}");
+        get_stash_anchors(&active).unwrap_or_else(|error| panic!("{label}: {error:?}"));
+    };
+    empty("after the drop");
+
+    // Whatever the drop left behind, an emptied reflog without a ref is empty.
+    let log = fixture.dir.path().join(".git/logs/refs/stash");
+    assert!(fixture.repo.find_reference("refs/stash").is_err());
+    fs::create_dir_all(log.parent().unwrap()).unwrap();
+    fs::write(&log, "").unwrap();
+    empty("with an empty reflog and no ref");
 }
 
 #[test]
