@@ -210,6 +210,9 @@ function createFixtureRepository(
       execFileSync("git", ["-C", repository, ...args], { stdio: "pipe" });
 
     execFileSync("git", ["init", "-b", "main", repository], { stdio: "pipe" });
+    // Pinned before anything is written: on Windows `core.autocrlf=true` is the
+    // machine default, and it would turn fixture files into CRLF on checkout.
+    git("config", "core.autocrlf", "false");
     fs.writeFileSync(path.join(repository, FIXTURE_OWNER_MARKER), token, {
       flag: "wx",
       mode: 0o600,
