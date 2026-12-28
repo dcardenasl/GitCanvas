@@ -97,7 +97,6 @@ bloquean el desarrollo de v0.9.
 
 ### v0.11: arreglos de la CI del release (PR #33)
 
-- [ ] **EL-33: La captura de errores nombra la llamada IPC que falla.** Carril S. Plan: [v0.11](docs/plan/2026-12-16-v0.11-implementacion.md). Diseño: en Windows la CI registra `JSON error: invalid type: null, expected u32` sin decir qué llamada lo produce. El script de captura, solo presente con la feature `e2e`, envuelve `window.fetch` y, cuando una respuesta IPC fallida contiene `JSON error`, registra el comando y el mensaje. No registra los errores de aplicación esperados ni consume la respuesta original. Archivos: `src-tauri/src/e2e_renderer_errors.js`, `src/e2e/rendererErrors.test.ts`. Aceptación: (1) una respuesta IPC fallida con `JSON error` queda registrada con el nombre del comando y la respuesta sigue legible; una fallida sin ese texto o una correcta no se registran; Pruebas: `npm test && npm run lint && npm run typecheck`. → `test(e2e): name the IPC command behind renderer JSON errors [EL-33]`
 
 ### Entregas posteriores
 

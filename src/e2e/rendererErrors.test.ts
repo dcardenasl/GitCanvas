@@ -9,7 +9,10 @@ const script = readFileSync(
 
 type Listener = (event: Record<string, unknown>) => void;
 
-function makeDocument(storage: Map<string, string>) {
+function makeDocument(
+  storage: Map<string, string>,
+  fetchImpl?: (input: unknown) => Promise<Response>,
+) {
   const listeners = new Map<string, Listener>();
   const logged: string[] = [];
   const window = {
@@ -23,6 +26,7 @@ function makeDocument(storage: Map<string, string>) {
       listeners.set(type, listener);
     },
     __gitcanvasE2EErrors: undefined as unknown,
+    fetch: fetchImpl,
   };
   const console = {
     error: (...args: unknown[]) => logged.push(`error:${args.join(" ")}`),
@@ -83,6 +87,67 @@ describe("renderer error capture script", () => {
       "before reload",
       "after reload",
     ]);
+  });
+
+  describe("IPC calls", () => {
+    const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+    async function call(
+      response: Response,
+      url = "http://ipc.localhost/get_x",
+    ) {
+      const page = makeDocument(new Map(), () => Promise.resolve(response));
+      const returned = await (
+        page.window.fetch as unknown as (u: string) => Promise<Response>
+      )(url);
+      await flush();
+      return { page, returned };
+    }
+
+    it("records a failed call with JSON error and keeps the response readable", async () => {
+      const { page, returned } = await call(
+        new Response("JSON error: invalid type: null, expected u32", {
+          status: 500,
+        }),
+      );
+      expect(page.window.__gitcanvasE2EErrors).toEqual([
+        "IPC get_x failed: JSON error: invalid type: null, expected u32",
+      ]);
+      expect(await returned.text()).toBe(
+        "JSON error: invalid type: null, expected u32",
+      );
+    });
+
+    it("names the command on the ipc:// scheme too", async () => {
+      const { page } = await call(
+        new Response("JSON error: x", { status: 500 }),
+        "ipc://localhost/open_repo?a=1",
+      );
+      expect(page.window.__gitcanvasE2EErrors).toEqual([
+        "IPC open_repo failed: JSON error: x",
+      ]);
+    });
+
+    it("does not record a failed call without JSON error", async () => {
+      const { page, returned } = await call(
+        new Response("repository not found", { status: 500 }),
+      );
+      expect(page.window.__gitcanvasE2EErrors).toEqual([]);
+      expect(await returned.text()).toBe("repository not found");
+    });
+
+    it("does not record a successful call", async () => {
+      const { page } = await call(new Response("JSON error", { status: 200 }));
+      expect(page.window.__gitcanvasE2EErrors).toEqual([]);
+    });
+
+    it("ignores fetches that are not IPC calls", async () => {
+      const { page } = await call(
+        new Response("JSON error", { status: 500 }),
+        "https://example.com/x",
+      );
+      expect(page.window.__gitcanvasE2EErrors).toEqual([]);
+    });
   });
 
   it("stops recording at 50 messages", () => {

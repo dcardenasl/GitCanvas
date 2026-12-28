@@ -37,6 +37,54 @@
   window.addEventListener("unhandledrejection", function (event) {
     record(event.reason);
   });
+  // Tauri sends every command as a `fetch` to `ipc://localhost/<command>`
+  // (`http://ipc.localhost/<command>` on Windows). A serialization failure
+  // there reads only "JSON error: ..." and names no command, so the wrapper
+  // records the command with it. Only failed responses carrying that text are
+  // recorded: expected application errors are not. The response is read from
+  // a clone, so the caller still gets the original untouched.
+  var IPC_URL = /^(?:ipc:\/\/localhost|https?:\/\/ipc\.localhost)\/([^/?#]+)/;
+  var originalFetch = window.fetch;
+  if (typeof originalFetch === "function") {
+    window.fetch = function (input) {
+      var result = originalFetch.apply(this, arguments);
+      try {
+        var url = typeof input === "string" ? input : input && input.url;
+        var match = IPC_URL.exec(String(url));
+        if (match) {
+          var command = match[1];
+          result.then(
+            function (response) {
+              if (
+                !response ||
+                response.ok ||
+                typeof response.clone !== "function"
+              )
+                return;
+              response
+                .clone()
+                .text()
+                .then(function (text) {
+                  if (text.indexOf("JSON error") !== -1) {
+                    record("IPC " + command + " failed: " + text);
+                  }
+                })
+                .catch(function () {
+                  // An unreadable body is simply not recorded.
+                });
+            },
+            function () {
+              // A rejected fetch is the caller's to handle.
+            },
+          );
+        }
+      } catch {
+        // Capturing must never break the call itself.
+      }
+      return result;
+    };
+  }
+
   ["error", "warn"].forEach(function (level) {
     var original = console[level];
     console[level] = function () {
