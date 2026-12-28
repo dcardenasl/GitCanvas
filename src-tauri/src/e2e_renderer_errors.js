@@ -88,10 +88,26 @@
     };
   }
 
+  // On Windows, `tauri-plugin-wdio-webdriver` returns its results through
+  // `window.chrome.webview.postMessage` with `"error": null`. Tauri reads that
+  // message as IPC, fails to find the expected `u32` and calls `console.error`
+  // with this text. It is the driver's own noise, not the application's, so it
+  // is ignored, compared whole, only when `window.chrome.webview` exists.
+  var DRIVER_IPC_NOISE =
+    /^JSON error: invalid type: null, expected u32 at line 1 column \d+$/;
+
+  function isDriverNoise(message) {
+    return (
+      DRIVER_IPC_NOISE.test(message) &&
+      !!(window.chrome && window.chrome.webview)
+    );
+  }
+
   ["error", "warn"].forEach(function (level) {
     var original = console[level];
     console[level] = function () {
-      record(Array.prototype.map.call(arguments, String).join(" "));
+      var message = Array.prototype.map.call(arguments, String).join(" ");
+      if (!(level === "error" && isDriverNoise(message))) record(message);
       return original.apply(console, arguments);
     };
   });

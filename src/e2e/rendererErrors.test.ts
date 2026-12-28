@@ -173,6 +173,48 @@ describe("renderer error capture script", () => {
     });
   });
 
+  describe("WebDriver IPC noise on Windows", () => {
+    const noise =
+      "JSON error: invalid type: null, expected u32 at line 1 column 42";
+
+    function makeWith(webview: boolean) {
+      const listeners = new Map<string, Listener>();
+      const logged: string[] = [];
+      const window = {
+        sessionStorage: { getItem: () => null, setItem: () => undefined },
+        addEventListener: (type: string, l: Listener) => listeners.set(type, l),
+        __gitcanvasE2EErrors: undefined as unknown,
+        chrome: webview ? { webview: {} } : undefined,
+      };
+      const console = {
+        error: (...args: unknown[]) => logged.push(args.join(" ")),
+        warn: (...args: unknown[]) => logged.push(args.join(" ")),
+      };
+      vm.runInNewContext(script, { window, console });
+      return { window, console, logged };
+    }
+
+    it("ignores the message when chrome.webview exists, not other JSON errors", () => {
+      const page = makeWith(true);
+      page.console.error(noise);
+      page.console.error(
+        "JSON error: invalid type: null, expected u64 at line 1 column 42",
+      );
+      page.console.error(`prefix ${noise}`);
+      expect(page.window.__gitcanvasE2EErrors).toEqual([
+        "JSON error: invalid type: null, expected u64 at line 1 column 42",
+        `prefix ${noise}`,
+      ]);
+      expect(page.logged).toHaveLength(3);
+    });
+
+    it("records the same message without chrome.webview", () => {
+      const page = makeWith(false);
+      page.console.error(noise);
+      expect(page.window.__gitcanvasE2EErrors).toEqual([noise]);
+    });
+  });
+
   it("stops recording at 50 messages", () => {
     const storage = new Map<string, string>();
     const first = makeDocument(storage);

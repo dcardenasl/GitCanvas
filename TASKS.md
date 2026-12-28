@@ -97,7 +97,6 @@ bloquean el desarrollo de v0.9.
 
 ### v0.11: arreglos de la CI del release (PR #33)
 
-- [ ] **EL-35: La captura ignora el ruido del canal de WebDriver en Windows.** Carril S. Plan: [v0.11](docs/plan/2026-12-16-v0.11-implementacion.md). Depende de: EL-34. Diseño: `tauri-plugin-wdio-webdriver` devuelve resultados con `window.chrome.webview.postMessage` y `"error": null`; Tauri lee ese mensaje como IPC, falla al esperar un `u32` y llama a `console.error` con `JSON error: invalid type: null, expected u32 at line 1 column N`. La captura no registra ese mensaje, comparado completo, cuando existe `window.chrome.webview`. Cualquier otro mensaje se sigue registrando. El comentario del script explica el origen. Archivos: `src-tauri/src/e2e_renderer_errors.js`, `src/e2e/rendererErrors.test.ts`. Aceptación: (1) con `window.chrome.webview` presente ese `console.error` no se registra y otro `JSON error` distinto sí; sin `chrome.webview` el mismo mensaje sí se registra; Pruebas: `npm test && npm run lint && npm run typecheck`. → `test(e2e): ignore the WebDriver reply Tauri cannot parse on Windows [EL-35]`
 
 ### Entregas posteriores
 
