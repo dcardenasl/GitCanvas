@@ -7,7 +7,7 @@ import { useNavigationActions } from "../../state/workspace";
 import { ChangedFilesBrowser } from "../ChangedFilesBrowser/ChangedFilesBrowser";
 import { ErrorMessage } from "../ErrorMessage";
 import { StashActions } from "./StashActions";
-import { focusStashControl, stashDate } from "./metadata";
+import { focusStashControl, stashDate, stashDisplayDate } from "./metadata";
 import "./StashView.css";
 
 const MODES: readonly StashComparisonMode[] = [
@@ -98,7 +98,9 @@ export function StashDetailPanel({
       </p>
       <dl className="stash-detail__metadata">
         <dt>{t("recorded")}</dt>
-        <dd>{stashDate(view.entry) ?? t("dateInvalid")}</dd>
+        <dd title={stashDate(view.entry) ?? undefined}>
+          {stashDisplayDate(view.entry) ?? t("dateInvalid")}
+        </dd>
         <dt>{t("base")}</dt>
         <dd>
           {view.entry.branch.kind === "named"

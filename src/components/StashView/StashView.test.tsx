@@ -19,7 +19,8 @@ import { navigationActionsFor, useNavigation } from "../../state/workspace";
 import { StashSection } from "./StashSection";
 import { StashDetailPanel } from "./StashDetailPanel";
 import { StashFileView } from "./StashFileView";
-import { stashDate } from "./metadata";
+import { formatCommitTime } from "../CommitTable/format";
+import { stashDate, stashDisplayDate } from "./metadata";
 
 const ipc = vi.hoisted(() => ({
   getStashes: vi.fn<typeof Ipc.getStashes>(),
@@ -802,8 +803,49 @@ describe("stash inventory and saved readers", () => {
     ).toBeTruthy();
   });
 
+  it("shows the history date format in the row and the inspector, keeping the offset in the title", async () => {
+    const entry = stashEntry();
+    const shown = formatCommitTime(entry.recorded_at);
+    ipc.getStashes.mockResolvedValue(stashPage({ entries: [entry] }));
+    navigationActionsFor(root).openStash(entry);
+    renderWithQueryClient(
+      <>
+        <StashSection
+          root={root}
+          search=""
+          collapsed={false}
+          onCollapse={() => undefined}
+        />
+        <Inspection />
+      </>,
+    );
+    await screen.findByRole("button", { name: /notes.txt/ });
+    const row = await waitFor(() => {
+      const found = document.querySelector<HTMLElement>("[data-stash-row]");
+      expect(found).not.toBeNull();
+      return found;
+    });
+    expect(row?.textContent).toContain(shown);
+    const titled = await waitFor(() => {
+      const found = document.querySelector<HTMLElement>(
+        ".stash-detail__metadata dd[title]",
+      );
+      expect(found).not.toBeNull();
+      return found;
+    });
+    expect(titled?.textContent).toBe(shown);
+    expect(titled?.getAttribute("title")).toBe(stashDate(entry));
+    expect(titled?.getAttribute("title")).toContain("-03:00");
+  });
+
   it("formats recorded offsets and rejects unrepresentable dates", () => {
     expect(stashDate(stashEntry())).toContain("-03:00");
+    expect(stashDisplayDate(stashEntry())).toBe(
+      formatCommitTime(stashEntry().recorded_at),
+    );
+    expect(
+      stashDisplayDate(stashEntry({ recorded_at: "999999999999999999" })),
+    ).toBeNull();
     expect(
       stashDate(stashEntry({ recorded_at: "999999999999999999" })),
     ).toBeNull();

@@ -4,7 +4,7 @@ import { useStashes } from "../../state/stashes";
 import { useNavigation, useNavigationActions } from "../../state/workspace";
 import { ErrorMessage } from "../ErrorMessage";
 import { StashActions, StashStatus } from "./StashActions";
-import { stashDate } from "./metadata";
+import { stashDisplayDate } from "./metadata";
 import "./StashView.css";
 
 /** Inventory input bound to one verified worktree and its own search. */
@@ -147,7 +147,7 @@ export function StashSection({
                     {entry.branch.kind === "named"
                       ? entry.branch.name
                       : t(entry.branch.kind)}{" "}
-                    · {stashDate(entry) ?? t("dateInvalid")}
+                    · {stashDisplayDate(entry) ?? t("dateInvalid")}
                   </span>
                 </button>
               );
