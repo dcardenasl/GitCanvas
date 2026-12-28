@@ -16,6 +16,7 @@ Subcomandos:
   remediacion-abierto consulta el único ciclo abierto de una tarea
   commit-registrar registra un commit de commit-flow o del integrador (H10)
   commit-check   lista commits de dev sin registro (H10)
+  commit-squash-check evalúa si HEAD es candidato seguro para squash con lo staged
 
 La configuracion vive en .dcl/config.json (generada por process-init desde un perfil)
 o se pasa con --config (JSON, o YAML si PyYAML esta disponible).
@@ -734,6 +735,83 @@ def evaluar_checks(checks: list[dict], requeridos: list[list[str]], skipped_ok: 
     return "ok", []
 
 
+def _catalogo_jobs(paginas) -> tuple[list[dict], bool]:
+    """Une las páginas de `actions/runs/{id}/jobs`. Completo solo si hay jobs y su número iguala `total_count` de todas las páginas."""
+    if not isinstance(paginas, list) or not paginas:
+        return [], False
+    jobs: dict = {}
+    totales = set()
+    for pag in paginas:
+        if not isinstance(pag, dict) or not isinstance(pag.get("jobs"), list) or not isinstance(pag.get("total_count"), int):
+            return [], False
+        totales.add(pag["total_count"])
+        for j in pag["jobs"]:
+            if not isinstance(j, dict) or j.get("id") is None:
+                return [], False
+            jobs[j["id"]] = j
+    return list(jobs.values()), len(totales) == 1 and bool(jobs) and len(jobs) == next(iter(totales))
+
+
+def _id_check_de_job(job: dict):
+    m = re.search(r"/check-runs/(\d+)$", job.get("check_run_url") or "")
+    return int(m.group(1)) if m else None
+
+
+def evaluar_run(run: dict | None, jobs: list[dict], completo: bool, checks: list[dict], requeridos: list[list[str]],
+                skipped_ok: tuple[str, ...], repo: str, sha: str, ruta: str) -> tuple[str, list[str]]:
+    """Exige una ejecución de `quality` identificada por repo, ruta, SHA y run ID, con su catálogo completo de jobs latest.
+
+    Devuelve (`ok` | `espera` | `bloquea`, motivos). Los jobs y sus checks se enlazan por ID; los grupos requeridos solo se
+    buscan entre los jobs de ese run. Un run completado en `success` con un grupo ausente bloquea: ya no puede aparecer."""
+    if run is None:
+        return "espera", ["no hay ninguna ejecución de quality sobre el commit"]
+    rid = run.get("id")
+    bloqueos, esperas = [], []
+    if run.get("head_sha") != sha or (run.get("repository") or {}).get("full_name") != repo or not isinstance(rid, int):
+        return "bloquea", [f"la ejecución {rid} de quality no se identifica con {repo}@{sha[:12]}"]
+    if run.get("status") != "completed" or run.get("conclusion") == "action_required":
+        esperas.append(f"ejecución {rid} de quality: {run.get('conclusion') if run.get('status') == 'completed' else run.get('status') or 'pendiente'}")
+    elif run.get("conclusion") != "success":
+        bloqueos.append(f"ejecución {rid} de quality: {run.get('conclusion') or 'sin resultado'}")
+    if not completo:
+        esperas.append(f"catálogo de jobs de la ejecución {rid} incompleto o vacío")
+    por_id = {c.get("id"): c for c in checks if c.get("id") is not None}
+    for j in jobs:
+        nombre = j.get("name", "?")
+        if j.get("run_id") != rid or j.get("head_sha") != sha:
+            bloqueos.append(f"{nombre}: el job no pertenece a la ejecución {rid} de {sha[:12]}")
+            continue
+        estado, concl = j.get("status"), j.get("conclusion")
+        if estado != "completed":
+            esperas.append(f"{nombre}: {estado or 'pendiente'}")
+        elif concl == "skipped":
+            if nombre not in skipped_ok:
+                bloqueos.append(f"{nombre}: skipped no declarado")
+        elif concl != "success":
+            bloqueos.append(f"{nombre}: {concl or 'sin resultado'}")
+        cid = _id_check_de_job(j)
+        if cid is None:
+            bloqueos.append(f"{nombre}: el job no enlaza con ningún check")
+            continue
+        c = por_id.get(cid)
+        if c is None:
+            esperas.append(f"{nombre}: su check {cid} aún no aparece en el commit")
+        elif c.get("name") != nombre:
+            bloqueos.append(f"{nombre}: el check {cid} se llama {c.get('name')}")
+        elif (c.get("status"), c.get("conclusion")) != (estado, concl):
+            esperas.append(f"{nombre}: el check {cid} no coincide aún con el job")
+    if completo:
+        for grupo in requeridos:
+            if not any(_coincide_job(j.get("name", ""), g) for j in jobs for g in grupo):
+                (bloqueos if run.get("status") == "completed" and run.get("conclusion") == "success" else esperas).append(
+                    f"falta el job de quality `{grupo[-1]}` en la ejecución {rid}")
+    if bloqueos:
+        return "bloquea", bloqueos
+    if esperas:
+        return "espera", esperas
+    return "ok", []
+
+
 def release_merge(root: Path, cfg: dict, pr: str, skipped_ok: tuple[str, ...] = (), gh=None, dormir=None, reloj=None,
                   espera: int = ESPERA_MERGE_SEG, info=None) -> Report:
     """Fusiona el PR solo con todos los checks y estados de commit del SHA exacto de su head en `success` (plan release-en-verde, punto 2)."""
@@ -746,6 +824,7 @@ def release_merge(root: Path, cfg: dict, pr: str, skipped_ok: tuple[str, ...] = 
     info = info or (lambda m: print(m, flush=True))
     espera = min(espera, ESPERA_MERGE_SEG)
     wf_nombre = (cfg.get("release_merge") or {}).get("workflow", "quality.yml")
+    ruta = f".github/workflows/{wf_nombre}"
     wf = root / ".github" / "workflows" / wf_nombre
     if not wf.is_file():
         rep.err("RM1", f"no existe .github/workflows/{wf_nombre}: no hay puerta `quality` que comprobar")
@@ -781,7 +860,16 @@ def release_merge(root: Path, cfg: dict, pr: str, skipped_ok: tuple[str, ...] = 
             checks = [c for pag in paginas if isinstance(pag, dict) for c in pag.get("check_runs", [])]
             suites = json_gh(["api", f"repos/{repo}/commits/{sha}/check-suites?per_page=100"]) or {}
             estados = (json_gh(["api", f"repos/{repo}/commits/{sha}/status?per_page=100"]) or {}).get("statuses", [])
-            runs = (json_gh(["api", f"repos/{repo}/actions/runs?head_sha={sha}&per_page=100"]) or {}).get("workflow_runs", [])
+            paginas_runs = json_gh(["api", f"repos/{repo}/actions/runs?head_sha={sha}&per_page=100", "--paginate", "--slurp"])
+            if not isinstance(paginas_runs, list) or not paginas_runs or not all(isinstance(p, dict) and isinstance(p.get("workflow_runs"), list) for p in paginas_runs):
+                raise ValueError("respuesta incompleta del catálogo de ejecuciones")
+            runs = [r for p in paginas_runs for r in p["workflow_runs"]]
+            candidatas = [r for r in runs if (r.get("path") or "") == ruta or (r.get("path") or "").startswith(ruta + "@")]
+            run = max(candidatas, key=lambda r: r.get("id") or 0) if candidatas else None
+            jobs, completo = [], False
+            if run is not None and isinstance(run.get("id"), int):
+                jobs, completo = _catalogo_jobs(json_gh(["api", f"repos/{repo}/actions/runs/{run['id']}/jobs?filter=latest&per_page=100",
+                                                         "--paginate", "--slurp"]))
         except (RuntimeError, ValueError) as e:
             rep.err("RM2", f"no se pudieron leer los checks de {sha[:12]}: {e}")
             return rep
@@ -793,7 +881,11 @@ def release_merge(root: Path, cfg: dict, pr: str, skipped_ok: tuple[str, ...] = 
                 aprobados.add(r["id"])
                 rc, out = gh(["api", "-X", "POST", f"repos/{repo}/actions/runs/{r['id']}/approve"])
                 info(f"release-merge: aprobación de la ejecución {r['id']}: {'ok' if rc == 0 else out.strip()[:120]}")
-        if not lanzado and not any((r.get("path") or "").endswith(wf_nombre) for r in runs):  # lo no disparado se lanza
+        ajenas = [r for r in candidatas if r.get("head_sha") != sha]
+        if ajenas:
+            rep.err("RM4", f"la ejecución {ajenas[0].get('id')} de {wf_nombre} es de otro commit ({str(ajenas[0].get('head_sha'))[:12]}); no se fusiona")
+            return rep
+        if not lanzado and not candidatas:  # lo no disparado se lanza
             lanzado = True
             # `workflow_dispatch` solo admite rama o tag como --ref, no un SHA: se fija al SHA comprobando, justo antes,
             # que la rama sigue en él; las consultas posteriores filtran por ese SHA, así que una ejecución sobre otro
@@ -811,7 +903,14 @@ def release_merge(root: Path, cfg: dict, pr: str, skipped_ok: tuple[str, ...] = 
                 rep.err("RM3", f"{wf_nombre} no se disparó sobre {sha[:12]} y no se pudo lanzar con workflow_dispatch: {out.strip()[:160]}")
                 return rep
             info(f"release-merge: {wf_nombre} no se había disparado; lanzado con workflow_dispatch sobre {rama} (verificado en {sha[:12]})")
-        estado, motivos = evaluar_checks(checks, requeridos, skipped_ok, estados)
+        e1, m1 = evaluar_checks(checks, [], skipped_ok, estados)
+        e2, m2 = evaluar_run(run, jobs, completo, checks, requeridos, skipped_ok, repo, sha, ruta)
+        if "bloquea" in (e1, e2):
+            estado, motivos = "bloquea", [m for e, ms in ((e1, m1), (e2, m2)) if e == "bloquea" for m in ms]
+        elif "espera" in (e1, e2):
+            estado, motivos = "espera", [m for e, ms in ((e1, m1), (e2, m2)) if e == "espera" for m in ms]
+        else:
+            estado, motivos = "ok", []
         if estado == "bloquea":
             for m in motivos:
                 rep.err("RM4", f"{m} (head {sha[:12]})")
@@ -2074,6 +2173,127 @@ def commit_clasificar(root, rama="dev", ventana=30):
     return excepciones, faltan
 
 
+def _squash_resultado(candidato, motivo, rama, head_sha="", head_asunto="",
+                      archivos_head=None, archivos_staged=None, archivos_comunes=None):
+    return {
+        "candidato": candidato,
+        "motivo": motivo,
+        "rama": rama,
+        "head_sha": head_sha,
+        "head_asunto": head_asunto,
+        "archivos_head": archivos_head or [],
+        "archivos_staged": archivos_staged or [],
+        "archivos_comunes": archivos_comunes or [],
+    }
+
+
+def _citado_en_verificaciones(root, head_sha):
+    carpeta = Path(root) / "docs" / "verification"
+    if not carpeta.is_dir():
+        return None
+    patron = re.compile(rf"\b({re.escape(head_sha[:7])}[0-9a-f]*)\b")
+    for archivo in sorted(carpeta.rglob("*.md")):
+        try:
+            texto = archivo.read_text(encoding="utf-8", errors="ignore")
+        except OSError:
+            continue
+        for m in patron.finditer(texto):
+            if head_sha.startswith(m.group(1)):
+                return archivo.relative_to(root).as_posix()
+    return None
+
+
+def commit_squash_check(root, rama="dev"):
+    """Evalúa de solo lectura si HEAD en `rama` es candidato seguro para squash con lo staged."""
+    root = Path(root)
+    rama_actual = _commit_git(root, "branch", "--show-current")
+    if not rama_actual or rama_actual != rama:
+        return _squash_resultado(
+            False, f"la rama actual ({rama_actual or 'detached'}) no es {rama}", rama
+        )
+    r_head = subprocess.run(
+        ["git", "-C", str(root), "rev-parse", "--verify", "HEAD"],
+        capture_output=True, text=True, check=False,
+    )
+    if r_head.returncode != 0:
+        return _squash_resultado(False, "el repositorio no tiene HEAD", rama)
+    head_sha = r_head.stdout.strip()
+    head_asunto = _commit_git(root, "log", "-1", "--format=%s", "HEAD")
+
+    padres = _commit_git(root, "rev-list", "--parents", "-n", "1", "HEAD").split()
+    if len(padres) > 2:
+        return _squash_resultado(False, "HEAD es un commit de merge", rama, head_sha, head_asunto)
+
+    remotas = [line.strip() for line in _commit_git(root, "branch", "-r", "--contains", "HEAD").splitlines() if line.strip()]
+    if remotas:
+        return _squash_resultado(
+            False, f"HEAD ya está publicado en remoto ({remotas[0]})", rama, head_sha, head_asunto
+        )
+
+    tags = [line.strip() for line in _commit_git(root, "tag", "--points-at", "HEAD").splitlines() if line.strip()]
+    if tags or re.match(r"^chore(\([^)]*\))?:\s*release\b", head_asunto, re.I):
+        return _squash_resultado(
+            False, "HEAD es un commit de release o tiene un tag", rama, head_sha, head_asunto
+        )
+
+    carpeta_commits = Path(root) / _commit_git(root, "rev-parse", "--git-path", COMMIT_CARPETA)
+    reg_head = carpeta_commits / f"{head_sha}.json"
+    if reg_head.is_file():
+        try:
+            if json.loads(reg_head.read_text(encoding="utf-8")).get("origen") == "integrador":
+                return _squash_resultado(
+                    False, "HEAD es una integración de tarea (integrador)", rama, head_sha, head_asunto
+                )
+        except (OSError, ValueError):
+            pass
+
+    archivos_head = sorted(
+        filter(None, _commit_git(root, "diff-tree", "--no-commit-id", "--name-only", "-r", "--root", "HEAD").splitlines())
+    )
+    if "TASKS.md" in archivos_head:
+        r_head_tasks = subprocess.run(
+            ["git", "-C", str(root), "show", "--format=", "-U0", "HEAD", "--", "TASKS.md"],
+            capture_output=True, text=True, check=False,
+        )
+        if r_head_tasks.returncode == 0 and re.search(r"^\+(?!\+\+).*\[x\]", r_head_tasks.stdout, re.M):
+            return _squash_resultado(
+                False, "HEAD cierra una tarea ([x] en TASKS.md)", rama, head_sha, head_asunto
+            )
+
+    citado_en = _citado_en_verificaciones(root, head_sha)
+    if citado_en:
+        return _squash_resultado(False, f"HEAD está citado en {citado_en}", rama, head_sha, head_asunto)
+
+    archivos_staged = sorted(
+        filter(None, _commit_git(root, "diff", "--cached", "--name-only").splitlines())
+    )
+    if not archivos_staged:
+        return _squash_resultado(
+            False, "no hay archivos en stage (ejecuta git add antes de comprobar)",
+            rama, head_sha, head_asunto,
+        )
+
+    if "TASKS.md" in archivos_staged:
+        diff_tasks = _commit_git(root, "diff", "--cached", "-U0", "--", "TASKS.md")
+        if re.search(r"^\+(?!\+\+).*\[x\]", diff_tasks, re.M):
+            return _squash_resultado(
+                False, "el cambio en stage cierra una tarea ([x] en TASKS.md)",
+                rama, head_sha, head_asunto, archivos_staged=archivos_staged,
+            )
+
+    archivos_comunes = sorted(set(archivos_staged) & set(archivos_head))
+    if not archivos_comunes:
+        return _squash_resultado(
+            False, "los archivos en stage no coinciden con los de HEAD",
+            rama, head_sha, head_asunto, archivos_head, archivos_staged,
+        )
+    return _squash_resultado(
+        True,
+        f"HEAD es local y comparte {len(archivos_comunes)} archivo(s) con stage",
+        rama, head_sha, head_asunto, archivos_head, archivos_staged, archivos_comunes,
+    )
+
+
 # ----------------------------------------------------------------------- main
 def print_report(rep: Report, ok_msg: str) -> int:
     for w in rep.warnings:
@@ -2308,6 +2528,8 @@ def main(argv=None) -> int:
     p.add_argument("--evidencia", required=True)
     p = sub.add_parser("commit-check", help="clasifica commits H10 registrados, exceptuados y pendientes")
     p.add_argument("--cwd", required=True); p.add_argument("--rama", default="dev"); p.add_argument("--ventana", type=int, default=30)
+    p = sub.add_parser("commit-squash-check", help="evalúa si HEAD en la rama actual es candidato seguro para squash")
+    p.add_argument("--cwd", default="."); p.add_argument("--rama", default="dev")
 
     a = ap.parse_args(argv)
     if a.cmd == "commit-registrar":
@@ -2336,6 +2558,14 @@ def main(argv=None) -> int:
         print(json.dumps({"estado": estado, "excepciones": excepciones, "commits": faltan},
                          ensure_ascii=False, indent=2))
         return 0 if not faltan else 1
+    if a.cmd == "commit-squash-check":
+        try:
+            res = commit_squash_check(Path(a.cwd).resolve(), a.rama)
+        except ErrorCommits as e:
+            print(json.dumps({"estado": "fallido", "error": str(e)}, ensure_ascii=False))
+            return 2
+        print(json.dumps(res, ensure_ascii=False, indent=2))
+        return 0
     if a.cmd == "tarea-check":
         try:
             root = Path(a.root).resolve()
