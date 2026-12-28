@@ -307,6 +307,22 @@ describe("delete a branch", () => {
     );
   });
 
+  it("explains a branch open in another worktree without previewing or offering to delete", async () => {
+    mocks.previewBranchDeletion.mockClear();
+    renderWithQueryClient(<Harness />);
+    act(() => {
+      openDeleteBranch("topic", TIP, "feature-wt");
+    });
+
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.textContent).toContain("feature-wt");
+    expect(dialog.textContent).toContain("topic");
+    expect(mocks.previewBranchDeletion).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: /Eliminar/ })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Cerrar" }));
+    expect(useBranchUi.getState().dialog).toBeNull();
+  });
+
   it("asks only a simple confirmation for a reachable branch and says so at the limit", async () => {
     mocks.previewBranchDeletion.mockReturnValue(
       ok(preview({ unmerged: false, unmerged_commits: 0 })),

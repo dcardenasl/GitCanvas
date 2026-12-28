@@ -286,6 +286,48 @@ function RenameBranchDialog({
   );
 }
 
+/** The branch is checked out elsewhere: explain, and only offer to close. */
+function BranchInWorktreeDialog({
+  branch,
+  worktree,
+  onClose,
+}: {
+  readonly branch: string;
+  readonly worktree: string;
+  readonly onClose: () => void;
+}) {
+  const { t } = useTranslation("refs", { keyPrefix: "branch" });
+  const { t: tc } = useTranslation("common");
+  const titleId = useId();
+  const closeRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    closeRef.current?.focus();
+  }, []);
+
+  return (
+    <ModalFrame
+      title={t("deleteDialog.title", { branch })}
+      titleId={titleId}
+      onClose={onClose}
+    >
+      <div className="confirm__body">
+        <p>{t("deleteDialog.inWorktree", { branch, worktree })}</p>
+      </div>
+      <div className="confirm__actions">
+        <button
+          ref={closeRef}
+          type="button"
+          className="button"
+          onClick={onClose}
+        >
+          {tc("actions.close")}
+        </button>
+      </div>
+    </ModalFrame>
+  );
+}
+
 function DeleteBranchDialog({
   branch,
   actions,
@@ -550,7 +592,15 @@ export function BranchActions({ actions }: { readonly actions: GitActions }) {
           onClose={close}
         />
       )}
-      {dialog?.kind === "delete" && (
+      {dialog?.kind === "delete" && dialog.worktree !== undefined && (
+        <BranchInWorktreeDialog
+          key={dialog.branch}
+          branch={dialog.branch}
+          worktree={dialog.worktree}
+          onClose={close}
+        />
+      )}
+      {dialog?.kind === "delete" && dialog.worktree === undefined && (
         <DeleteBranchDialog
           key={dialog.branch}
           branch={dialog.branch}

@@ -317,8 +317,13 @@ export function Sidebar({ hidden = false, onCheckout }: SidebarProps) {
           {
             label: t("branch.delete"),
             onSelect: () => {
-              if (branch.target !== null)
-                openDeleteBranch(branch.name, branch.target);
+              if (branch.target === null) return;
+              const occupied = worktrees?.find(
+                (tree) =>
+                  tree.root !== path &&
+                  worktreeUsesBranch(tree, branch.full_name),
+              );
+              openDeleteBranch(branch.name, branch.target, occupied?.name);
             },
           },
         ]),

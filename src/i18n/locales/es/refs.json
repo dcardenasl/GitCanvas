@@ -123,6 +123,7 @@
     },
     "deleteDialog": {
       "title": "¿Eliminar {{branch}}?",
+      "inWorktree": "«{{branch}}» está abierta en el worktree «{{worktree}}», así que no se puede eliminar desde aquí. Cambia ese worktree a otra rama y luego elimínala.",
       "checking": "Comprobando qué se perdería…",
       "tip": "Punta: {{id}}",
       "reachable": "Todos los commits de esta rama también son alcanzables desde otra referencia.",

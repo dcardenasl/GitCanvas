@@ -516,6 +516,81 @@ describe("Sidebar", () => {
       });
     });
 
+    function worktreesHolding(otherRef: string, currentRef: string) {
+      const base = {
+        is_main: false,
+        availability: "available" as const,
+        locked: false,
+        lock_reason: null,
+      };
+      mockIpc.getRepositoryWorktrees.mockResolvedValue({
+        repository_id: "/common/repo.git",
+        current_root: "/tmp/repo",
+        worktrees: [
+          {
+            ...base,
+            name: "repo",
+            root: "/tmp/repo",
+            is_main: true,
+            is_active: true,
+            head: { kind: "branch", reference: currentRef },
+          },
+          {
+            ...base,
+            name: "feature-wt",
+            root: "/tmp/feature-wt",
+            is_active: false,
+            head: { kind: "branch", reference: otherRef },
+          },
+        ],
+      });
+    }
+
+    it("names the worktree that has the branch checked out when deleting", async () => {
+      useBranchUi.setState({ dialog: null });
+      worktreesHolding("refs/heads/main", "refs/heads/dev");
+      renderSidebar();
+
+      await waitFor(() => {
+        expect(mockIpc.getRepositoryWorktrees).toHaveBeenCalled();
+      });
+      fireEvent.contextMenu(
+        await screen.findByRole("button", { name: /^main/ }),
+      );
+      await userEvent.click(
+        await screen.findByRole("menuitem", { name: "Eliminar rama…" }),
+      );
+      await waitFor(() => {
+        expect(useBranchUi.getState().dialog).toEqual({
+          kind: "delete",
+          branch: "main",
+          tip: MAIN_TIP,
+          worktree: "feature-wt",
+        });
+      });
+    });
+
+    it("does not blame the current worktree for its own branch", async () => {
+      useBranchUi.setState({ dialog: null });
+      worktreesHolding("refs/heads/dev", "refs/heads/main");
+      renderSidebar();
+
+      await waitFor(() => {
+        expect(mockIpc.getRepositoryWorktrees).toHaveBeenCalled();
+      });
+      fireEvent.contextMenu(
+        await screen.findByRole("button", { name: /^main/ }),
+      );
+      await userEvent.click(
+        await screen.findByRole("menuitem", { name: "Eliminar rama…" }),
+      );
+      expect(useBranchUi.getState().dialog).toEqual({
+        kind: "delete",
+        branch: "main",
+        tip: MAIN_TIP,
+      });
+    });
+
     it("offers no write on a remote branch", async () => {
       getBranches.mockResolvedValue([
         branch({

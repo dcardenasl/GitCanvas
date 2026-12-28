@@ -123,6 +123,7 @@
     },
     "deleteDialog": {
       "title": "Delete {{branch}}?",
+      "inWorktree": "“{{branch}}” is checked out in the worktree “{{worktree}}”, so it can’t be deleted from here. Switch that worktree to another branch first, then delete it.",
       "checking": "Checking what would be lost…",
       "tip": "Tip: {{id}}",
       "reachable": "Every commit of this branch is also reachable from another reference.",

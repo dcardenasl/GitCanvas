@@ -67,6 +67,8 @@ export type BranchDialog =
       readonly kind: "delete";
       readonly branch: string;
       readonly tip: string;
+      /** Name of another worktree that has the branch checked out, if any. */
+      readonly worktree?: string;
     };
 
 /** What the last branch write left to read; text is composed when rendered. */
@@ -140,8 +142,17 @@ export function openRenameBranch(branch: string): void {
 }
 
 /** Opens the delete confirmation for a local branch at the tip the person saw. */
-export function openDeleteBranch(branch: string, tip: string): void {
-  useBranchUi.getState().open({ kind: "delete", branch, tip });
+export function openDeleteBranch(
+  branch: string,
+  tip: string,
+  worktree?: string,
+): void {
+  useBranchUi.getState().open({
+    kind: "delete",
+    branch,
+    tip,
+    ...(worktree === undefined ? {} : { worktree }),
+  });
 }
 
 /** The branch writes of one project, with the failure of the last attempt. */
