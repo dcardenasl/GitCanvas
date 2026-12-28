@@ -155,6 +155,30 @@ describe("RemoteControls", () => {
     });
   });
 
+  it("invalidates the release queries after connecting origin", async () => {
+    const user = userEvent.setup();
+    mocks.connectOrigin.mockResolvedValue({
+      status: "ok",
+      data: { status: "Connected", url: ORIGIN },
+    });
+    const queryClient = createTestQueryClient();
+    queryClient.setQueryData(["releases", "/r"], { entries: [] });
+    renderWithQueryClient(
+      <RemoteControls path="/r" originUrl={null} onChanged={vi.fn()} />,
+      queryClient,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Connect remote" }));
+    await user.type(await screen.findByLabelText(/Remote address/), ORIGIN);
+    await user.click(screen.getByRole("button", { name: "Connect" }));
+
+    await waitFor(() => {
+      expect(queryClient.getQueryState(["releases", "/r"])?.isInvalidated).toBe(
+        true,
+      );
+    });
+  });
+
   it("lets the user pick a GitHub repository when signed in", async () => {
     const user = userEvent.setup();
     ipcMocks.hasGithubToken.mockResolvedValue(true);

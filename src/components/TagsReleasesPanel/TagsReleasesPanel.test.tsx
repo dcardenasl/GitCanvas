@@ -216,4 +216,17 @@ describe("TagsReleasesPanel", () => {
     renderWithQueryClient(<TagsReleasesPanel />);
     expect(screen.getByText("El dispositivo está sin conexión")).toBeTruthy();
   });
+
+  it("shows a neutral status instead of an error for an unsupported source", () => {
+    mocks.releases = null;
+    mocks.error = Object.assign(new Error("unsupported"), {
+      kind: "UnsupportedSource",
+    });
+    renderWithQueryClient(<TagsReleasesPanel />);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Reintentar/ })).toBeNull();
+    expect(
+      screen.getByText(/no tiene un proveedor de releases compatible/),
+    ).toBeTruthy();
+  });
 });
