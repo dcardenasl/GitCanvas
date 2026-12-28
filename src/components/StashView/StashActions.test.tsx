@@ -392,3 +392,25 @@ describe("strings", () => {
     expect(keys(esStash.actions).sort()).toEqual(keys(enStash.actions).sort());
   });
 });
+
+describe("dialogs outside the section header", () => {
+  it("mounts the save dialog outside .sidebar__label", async () => {
+    const user = userEvent.setup();
+    renderWithQueryClient(
+      <div className="sidebar__label">
+        <StashActions root={ROOT} variant="header" />
+      </div>,
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Acciones del stash" }),
+    );
+    await user.click(
+      screen.getByRole("menuitem", { name: "Guardar cambios como stash" }),
+    );
+    const dialog = screen.getByRole("dialog");
+    expect(dialog.closest(".sidebar__label")).toBeNull();
+    expect(screen.getByLabelText("Mensaje").className).toContain(
+      "remote-dialog__input",
+    );
+  });
+});

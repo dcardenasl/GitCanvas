@@ -1,4 +1,5 @@
 import { useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { ContextMenu, type MenuItem } from "../ContextMenu";
 import { ConfirmDialog } from "../Toolbar/ConfirmDialog";
@@ -144,38 +145,43 @@ export function StashActions({
           }}
         />
       )}
-      {dialog === "save" && (
-        <SaveStashDialog
-          defaultMessage={defaultMessage}
-          busy={writes.busy}
-          onCancel={close}
-          onSave={(message, includeUntracked) => {
-            void writes.save(message, includeUntracked).then(close);
-          }}
-        />
-      )}
-      {dialog === "drop" && target !== null && (
-        <ConfirmDialog
-          title={t("actions.dropTitle")}
-          destructive
-          confirmLabel={t("actions.dropConfirm")}
-          body={
-            <>
-              <p>{target.message ?? t("noMessage")}</p>
-              <p>
-                <code title={target.id}>
-                  {t("actions.dropSha", { sha: shortSha(target.id) })}
-                </code>
-              </p>
-              <p>{t("actions.dropHint")}</p>
-            </>
-          }
-          onCancel={close}
-          onConfirm={() => {
-            void writes.drop(target).then(close);
-          }}
-        />
-      )}
+      {dialog === "save" &&
+        createPortal(
+          <SaveStashDialog
+            defaultMessage={defaultMessage}
+            busy={writes.busy}
+            onCancel={close}
+            onSave={(message, includeUntracked) => {
+              void writes.save(message, includeUntracked).then(close);
+            }}
+          />,
+          document.body,
+        )}
+      {dialog === "drop" &&
+        target !== null &&
+        createPortal(
+          <ConfirmDialog
+            title={t("actions.dropTitle")}
+            destructive
+            confirmLabel={t("actions.dropConfirm")}
+            body={
+              <>
+                <p>{target.message ?? t("noMessage")}</p>
+                <p>
+                  <code title={target.id}>
+                    {t("actions.dropSha", { sha: shortSha(target.id) })}
+                  </code>
+                </p>
+                <p>{t("actions.dropHint")}</p>
+              </>
+            }
+            onCancel={close}
+            onConfirm={() => {
+              void writes.drop(target).then(close);
+            }}
+          />,
+          document.body,
+        )}
       {showStatus && <StashStatus root={root} />}
     </>
   );

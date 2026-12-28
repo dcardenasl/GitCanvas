@@ -51,19 +51,18 @@ export function SaveStashDialog({
           {t("actions.saveTitle")}
         </h2>
         <div className="confirm__body">
-          <p>
-            <label>
-              {t("actions.saveMessage")}
-              <input
-                ref={input}
-                type="text"
-                value={message}
-                onChange={(event) => {
-                  setMessage(event.target.value);
-                }}
-              />
-            </label>
-          </p>
+          <label className="remote-dialog__field">
+            {t("actions.saveMessage")}
+            <input
+              ref={input}
+              type="text"
+              className="remote-dialog__input"
+              value={message}
+              onChange={(event) => {
+                setMessage(event.target.value);
+              }}
+            />
+          </label>
           <p>
             <label>
               <input
