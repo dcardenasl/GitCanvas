@@ -13,7 +13,7 @@ crear tags ni publicar como parte de la implementación; los bumps son del flujo
 
 ## Siguiente paso
 
-Cerrar v0.11: David decide qué mejoras de coherencia entran antes de publicar; después corre la suite E2E nativa completa una sola vez y se pide la aprobación para publicar.
+Cerrar v0.11: las cuatro mejoras de coherencia (EL-27 a EL-30) y la suite E2E nativa completa están hechas; falta la aprobación de David para publicar.
 
 ## Gates abiertos y seguimiento histórico
 
