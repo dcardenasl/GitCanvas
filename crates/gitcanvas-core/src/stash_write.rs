@@ -428,7 +428,7 @@ fn apply_checked(
         let mut checkout = CheckoutBuilder::new();
         checkout.force().update_index(false);
         for path in &written {
-            checkout.path(path);
+            checkout.path(path)?;
         }
         repo.checkout_index(Some(&mut files), Some(&mut checkout))?;
     }

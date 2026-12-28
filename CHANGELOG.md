@@ -27,6 +27,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Stash dialogs, filters and the message for a branch held by a worktree.
 - Looking up saved account tokens no longer blocks history loading.
 
+### Security
+
+- Updated `zbus` to 5.19.1 (RUSTSEC-2026-0724) and `git2` to 0.22 (RUSTSEC-2026-0706).
+
 ### Verification
 
 - Verified on macOS only. One end-to-end case (stash reading at 940 by 600) failed intermittently in the past and its cause is not identified; Windows and Linux have only the CI run. See the [verification](docs/verification/v0.11.md).

@@ -60,7 +60,7 @@ fn branch_names(fixture: &Fixture) -> Vec<String> {
         .repo
         .branches(Some(BranchType::Local))
         .unwrap()
-        .map(|entry| entry.unwrap().0.name().unwrap().unwrap().to_owned())
+        .map(|entry| entry.unwrap().0.name().unwrap().to_owned())
         .collect();
     names.sort();
     names
@@ -216,7 +216,7 @@ fn rename_keeps_the_upstream() {
         .find_branch("renamed", BranchType::Local)
         .unwrap();
     let upstream = branch.upstream().unwrap();
-    assert_eq!(upstream.name().unwrap(), Some("origin/side"));
+    assert_eq!(upstream.name().unwrap(), "origin/side");
     let config = fixture.repo.config().unwrap();
     assert_eq!(
         config.get_string("branch.renamed.remote").unwrap(),

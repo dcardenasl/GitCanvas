@@ -74,7 +74,7 @@ fn read_branches(repo: &Repository) -> Result<Vec<BranchInfo>, AppError> {
             None
         };
         branches.push(BranchInfo {
-            name: branch.name()?.ok_or_else(invalid_ref_name)?.into(),
+            name: branch.name()?.into(),
             full_name: reference.name()?.into(),
             target,
             upstream,

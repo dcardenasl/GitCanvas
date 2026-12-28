@@ -411,7 +411,9 @@ pub fn init_repository_with(path: &Path, config: Option<&Config>) -> Result<Init
         .unwrap_or_else(|| FALLBACK_BRANCH.to_owned());
 
     let mut options = RepositoryInitOptions::new();
-    options.initial_head(&branch);
+    options
+        .initial_head(&branch)
+        .map_err(|error| AppError::Git(error.message().to_owned()))?;
     Repository::init_opts(path, &options)
         .map_err(|error| AppError::Git(error.message().to_owned()))?;
     Ok(InitOutcome { branch })

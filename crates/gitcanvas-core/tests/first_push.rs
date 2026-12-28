@@ -75,10 +75,7 @@ fn first_push_sets_upstream() {
         "refs/heads/work"
     );
     let branch = local.repo.find_branch("work", BranchType::Local).unwrap();
-    assert_eq!(
-        branch.upstream().unwrap().name().unwrap(),
-        Some("origin/work")
-    );
+    assert_eq!(branch.upstream().unwrap().name().unwrap(), "origin/work");
 }
 
 #[test]
