@@ -141,6 +141,29 @@ describe("renderer error capture script", () => {
       expect(page.window.__gitcanvasE2EErrors).toEqual([]);
     });
 
+    it("records a 200 response marked Tauri-Response: error", async () => {
+      const { page, returned } = await call(
+        new Response("JSON error: bad", {
+          status: 200,
+          headers: { "Tauri-Response": "error" },
+        }),
+      );
+      expect(page.window.__gitcanvasE2EErrors).toEqual([
+        "IPC get_x failed: JSON error: bad",
+      ]);
+      expect(await returned.text()).toBe("JSON error: bad");
+    });
+
+    it("does not record a 200 response marked Tauri-Response: ok", async () => {
+      const { page } = await call(
+        new Response("JSON error: bad", {
+          status: 200,
+          headers: { "Tauri-Response": "ok" },
+        }),
+      );
+      expect(page.window.__gitcanvasE2EErrors).toEqual([]);
+    });
+
     it("ignores fetches that are not IPC calls", async () => {
       const { page } = await call(
         new Response("JSON error", { status: 500 }),

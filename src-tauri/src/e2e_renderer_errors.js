@@ -40,8 +40,9 @@
   // Tauri sends every command as a `fetch` to `ipc://localhost/<command>`
   // (`http://ipc.localhost/<command>` on Windows). A serialization failure
   // there reads only "JSON error: ..." and names no command, so the wrapper
-  // records the command with it. Only failed responses carrying that text are
-  // recorded: expected application errors are not. The response is read from
+  // records the command with it. A response failed when it is not `ok` or
+  // carries `Tauri-Response: error`. Only failed responses carrying that text
+  // are recorded: expected application errors are not. The response is read from
   // a clone, so the caller still gets the original untouched.
   var IPC_URL = /^(?:ipc:\/\/localhost|https?:\/\/ipc\.localhost)\/([^/?#]+)/;
   var originalFetch = window.fetch;
@@ -55,12 +56,14 @@
           var command = match[1];
           result.then(
             function (response) {
-              if (
-                !response ||
-                response.ok ||
-                typeof response.clone !== "function"
-              )
-                return;
+              if (!response || typeof response.clone !== "function") return;
+              // Tauri answers a failed command with status 200 and the
+              // `Tauri-Response: error` header, so `ok` alone is not enough.
+              var tauriError =
+                response.headers &&
+                typeof response.headers.get === "function" &&
+                response.headers.get("Tauri-Response") === "error";
+              if (response.ok && !tauriError) return;
               response
                 .clone()
                 .text()
