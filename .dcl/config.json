@@ -38,7 +38,8 @@
     "GITCANVAS_E2E_FIXTURE_KIND=remote-setup npx wdio run ./wdio.conf.ts --spec e2e/remote-setup.spec.ts",
     "npm run test:e2e",
     "npm run test:e2e:writes",
-    "npx vitest run src/docs"
+    "npx vitest run src/docs",
+    "PATH=\"$HOME/.cargo/bin:$PATH\" cargo deny check"
   ],
   "changelog": "CHANGELOG.md",
   "readme_latest": true,
