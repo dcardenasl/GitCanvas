@@ -5,7 +5,7 @@
 
 use gitcanvas_core::{error::AppError, provider::credentials};
 
-use super::runtime::{read, write};
+use super::runtime::{credential_read, write};
 
 /// Stores a GitLab token in the GitLab keychain entry.
 #[tauri::command]
@@ -21,7 +21,7 @@ pub async fn store_gitlab_token(token: String) -> Result<(), AppError> {
 #[tauri::command]
 #[specta::specta]
 pub async fn has_gitlab_token() -> Result<bool, AppError> {
-    read("has_gitlab_token", credentials::has_gitlab_token).await
+    credential_read("has_gitlab_token", credentials::has_gitlab_token).await
 }
 
 /// Removes the GitLab token without affecting the GitHub keychain entry.

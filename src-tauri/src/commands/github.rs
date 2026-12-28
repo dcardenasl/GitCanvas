@@ -19,7 +19,7 @@ use std::{path::PathBuf, sync::Arc};
 use super::{
     open_repos::OpenRepos,
     repo_access::AllowedRepos,
-    runtime::{read, write},
+    runtime::{credential_read, write},
 };
 
 /// Progress for an in-flight clone, emitted as it advances.
@@ -104,7 +104,7 @@ pub async fn has_github_token(
     service: tauri::State<'_, crate::commands::github::CredentialService>,
 ) -> Result<bool, AppError> {
     let service = Arc::clone(&service.0);
-    read("has_github_token", move || service.has()).await
+    credential_read("has_github_token", move || service.has()).await
 }
 
 /// Removes the stored token.
@@ -121,7 +121,7 @@ pub async fn forget_github_token(
 #[tauri::command]
 #[specta::specta]
 pub async fn list_github_repositories() -> Result<GitHubRepositoryList, AppError> {
-    read("list_github_repositories", || {
+    credential_read("list_github_repositories", || {
         GitHubClient::from_stored_token()?.list_repositories()
     })
     .await

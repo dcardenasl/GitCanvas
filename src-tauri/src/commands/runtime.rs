@@ -21,6 +21,7 @@ use std::{
 use gitcanvas_core::{error::AppError, retry::retry_transient};
 
 const MAX_CONCURRENT_READS: usize = 2;
+const MAX_CONCURRENT_CREDENTIAL_READS: usize = 2;
 const MAX_CONCURRENT_WRITES: usize = 2;
 const MAX_CONCURRENT_TRANSFERS: usize = 2;
 const READ_RETRIES: u32 = 3;
@@ -105,6 +106,11 @@ fn read_gate() -> &'static Gate {
     GATE.get_or_init(|| Gate::new(MAX_CONCURRENT_READS))
 }
 
+fn credential_read_gate() -> &'static Gate {
+    static GATE: OnceLock<Gate> = OnceLock::new();
+    GATE.get_or_init(|| Gate::new(MAX_CONCURRENT_CREDENTIAL_READS))
+}
+
 fn write_gate() -> &'static Gate {
     static GATE: OnceLock<Gate> = OnceLock::new();
     GATE.get_or_init(|| Gate::new(MAX_CONCURRENT_WRITES))
@@ -143,6 +149,22 @@ pub(crate) async fn read<T: Send + 'static>(
     mut work: impl FnMut() -> Result<T, AppError> + Send + 'static,
 ) -> Result<T, AppError> {
     run(operation, read_gate, move || {
+        retry_transient(READ_RETRIES, READ_BACKOFF, &mut work)
+    })
+    .await
+}
+
+/// Runs an idempotent read of the stored credential through its own two-permit
+/// gate, with the same retries and wait as [`read`].
+///
+/// The keychain can block on a locked store or an unanswered prompt. Sharing
+/// the Git read gate would let two such queries starve every history read, so
+/// credential queries wait only behind each other.
+pub(crate) async fn credential_read<T: Send + 'static>(
+    operation: &'static str,
+    mut work: impl FnMut() -> Result<T, AppError> + Send + 'static,
+) -> Result<T, AppError> {
+    run(operation, credential_read_gate, move || {
         retry_transient(READ_RETRIES, READ_BACKOFF, &mut work)
     })
     .await

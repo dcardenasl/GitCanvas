@@ -99,6 +99,7 @@ impl<'ast> Visit<'ast> for GateCalls {
         if let Expr::Path(path) = expression.func.as_ref() {
             if let Some(segment) = path.path.segments.last() {
                 if segment.ident == "read"
+                    || segment.ident == "credential_read"
                     || segment.ident == "write"
                     || segment.ident == "transfer"
                 {
@@ -120,7 +121,10 @@ fn runtime_gate_imports(tree: &UseTree, prefix: &mut Vec<String>, gates: &mut BT
         UseTree::Name(name) => {
             let gate = name.ident.to_string();
             if prefix.last().is_some_and(|segment| segment == "runtime")
-                && (gate == "read" || gate == "write" || gate == "transfer")
+                && (gate == "read"
+                    || gate == "credential_read"
+                    || gate == "write"
+                    || gate == "transfer")
             {
                 gates.insert(gate);
             }
@@ -133,7 +137,10 @@ fn runtime_gate_imports(tree: &UseTree, prefix: &mut Vec<String>, gates: &mut BT
         UseTree::Rename(rename) => {
             let original = rename.ident.to_string();
             if prefix.last().is_some_and(|segment| segment == "runtime")
-                && (original == "read" || original == "write" || original == "transfer")
+                && (original == "read"
+                    || original == "credential_read"
+                    || original == "write"
+                    || original == "transfer")
             {
                 gates.insert(rename.rename.to_string());
             }
@@ -339,6 +346,31 @@ fn release_commands_use_the_contract_gate_and_authorize_the_repository() {
     let mut named_calls = NamedCalls::default();
     named_calls.visit_block(&cancel.block);
     assert!(named_calls.called.contains("with_repo"));
+}
+
+#[test]
+fn commands_reading_the_stored_token_use_the_credential_gate() {
+    let (commands, _) = command_functions();
+    for name in [
+        "has_github_token",
+        "has_gitlab_token",
+        "list_github_repositories",
+        "github_repository_owners",
+    ] {
+        let function = commands
+            .get(name)
+            .unwrap_or_else(|| panic!("{name} must be a registered command"));
+        let mut calls = GateCalls::default();
+        calls.visit_block(&function.block);
+        assert!(
+            calls.called.contains("credential_read"),
+            "{name} must use credential_read"
+        );
+        assert!(
+            !calls.called.contains("read"),
+            "{name} must not share the Git read gate"
+        );
+    }
 }
 
 #[test]
