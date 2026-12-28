@@ -75,7 +75,7 @@ git2 = { version = "0.21", default-features = false, features = [
     "ssh",
     "https",
 ] }
-rlimit = "0.11"
+rlimit = "0.12"
 thiserror = "2"
 
 # Filesystem notification, for noticing that a repository changed underneath the
