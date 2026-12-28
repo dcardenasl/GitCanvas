@@ -55,10 +55,10 @@
 }
 
 .toolbar .remote-controls {
-  /* A small basis keeps it on the first row, so the bar does not grow in height;
-     it then shrinks below its text and the line is cut with an ellipsis. */
-  flex: 0 1 20ch;
-  min-inline-size: 8ch;
+  /* Takes only the space left over (zero basis), so it never forces a second
+     row; the line is cut with an ellipsis before the bar wraps. */
+  flex: 1 1 0;
+  min-inline-size: 0;
 }
 
 .toolbar__spacer {

@@ -8,7 +8,7 @@
     "loadingGithub": "Cargando repositorios de GitHub…",
     "modeGithub": "Elegir de GitHub",
     "modeManual": "Dirección manual (HTTPS o SSH)",
-    "originLabel": "Remoto origin",
+    "originLabel": "origin",
     "originNote": "Cambiar el remoto llega en una versión posterior.",
     "originExists": "Este repositorio ya tiene origin configurado como {{url}}. No se cambió.",
     "searchLabel": "Buscar repositorios de GitHub",

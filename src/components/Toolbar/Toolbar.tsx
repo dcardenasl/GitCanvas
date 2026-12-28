@@ -239,6 +239,22 @@ function ConnectRemoteDialog({
 }
 
 /**
+ * `owner/repository` from an HTTPS or SSH remote URL (without `.git`), or the
+ * URL itself when it does not have that shape.
+ */
+function shortRemote(url: string): string {
+  const match =
+    /^(?:https?:\/\/[^/]+\/|ssh:\/\/[^/]+\/|[^@/\s]+@[^:/\s]+:)([^/\s]+)\/([^/\s]+?)(?:\.git)?\/?$/.exec(
+      url.trim(),
+    );
+  const owner = match?.[1];
+  const repository = match?.[2];
+  return owner !== undefined && repository !== undefined
+    ? `${owner}/${repository}`
+    : url;
+}
+
+/**
  * Connect-remote and first-push controls.
  *
  * Without `origin` it offers to connect one; with `origin` it shows the URL
@@ -272,7 +288,7 @@ export function RemoteControls({
           title={`${originUrl ?? ""} — ${t("connect.originNote")}`}
         >
           <span>{t("connect.originLabel")}: </span>
-          <code>{originUrl}</code>
+          <code>{originUrl === null ? "" : shortRemote(originUrl)}</code>
         </p>
       )}
 

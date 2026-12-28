@@ -18,11 +18,31 @@ const LONG_URL =
   "https://github.com/an-organization-with-a-long-name/a-repository-with-an-even-longer-name.git";
 
 describe("RemoteControls origin line", () => {
-  it("puts the full URL and the note in the title", () => {
+  it("shows owner/repository and keeps the full URL in the title", () => {
     render(<RemoteControls path="/r" originUrl={LONG_URL} />);
 
-    const line = screen.getByText(LONG_URL).closest("p");
+    const line = screen
+      .getByText(
+        "an-organization-with-a-long-name/a-repository-with-an-even-longer-name",
+      )
+      .closest("p");
     expect(line?.getAttribute("title")).toContain(LONG_URL);
     expect(line?.className).toContain("remote-controls__origin");
+  });
+
+  it.each([
+    ["https://github.com/acme/app.git", "acme/app"],
+    ["https://github.com/acme/app", "acme/app"],
+    ["git@github.com:acme/app.git", "acme/app"],
+    ["ssh://git@github.com/acme/app.git", "acme/app"],
+  ])("derives owner/repository from %s", (url, short) => {
+    render(<RemoteControls path="/r" originUrl={url} />);
+    const line = screen.getByText(short).closest("p");
+    expect(line?.getAttribute("title")).toContain(url);
+  });
+
+  it("shows a URL without that shape whole", () => {
+    render(<RemoteControls path="/r" originUrl="/srv/git/app.git" />);
+    expect(screen.getByText("/srv/git/app.git")).toBeTruthy();
   });
 });

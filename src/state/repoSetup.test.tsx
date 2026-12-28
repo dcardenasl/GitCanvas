@@ -216,7 +216,7 @@ describe("RemoteControls", () => {
   it("with origin shows its URL without an editable field", () => {
     renderWithQueryClient(<RemoteControls path="/r" originUrl={ORIGIN} />);
 
-    expect(screen.getByText(ORIGIN)).toBeTruthy();
+    expect(screen.getByText("ana/repo")).toBeTruthy();
     expect(screen.queryByRole("textbox")).toBeNull();
     expect(screen.queryByRole("button", { name: "Connect remote" })).toBeNull();
   });
