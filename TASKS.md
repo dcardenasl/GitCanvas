@@ -5,7 +5,7 @@
 > [`ARCHIVES.md`](ARCHIVES.md). Secuencia de versiones:
 > [roadmap](ROADMAP.md).
 
-**Estado al 2026-12-21.** v0.10.2 está en cierre de release tras completar RP-0 a RP-5. David aprobó el 2026-12-27 el plan de escrituras locales y los ADR 0020 y 0021.
+**Estado al 2026-12-28.** v0.11 (stash y ramas locales) está implementada en `dev`, sin push ni publicar. Los límites y gates abiertos están en la [verificación v0.11](docs/verification/v0.11.md).
 
 **Estado de trabajo:** rama `dev`. Se preservan sin seguimiento `docs/audits/evidence/`,
 `docs/media/`, `install-backups/` y `tools/demo/record-v05*`; no agregarlos a commits. No
@@ -13,7 +13,7 @@ crear tags ni publicar como parte de la implementación; los bumps son del flujo
 
 ## Siguiente paso
 
-Ejecutar la cola de v0.11 en el orden listado, empezando por EL-1.
+Cerrar v0.11: David decide qué mejoras de coherencia entran antes de publicar; después corre la suite E2E nativa completa una sola vez y se pide la aprobación para publicar.
 
 ## Gates abiertos y seguimiento histórico
 

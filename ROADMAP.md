@@ -9,7 +9,7 @@
 |---|---|
 | Estrategia aprobada | 2026-10-19, por David |
 | Última revisión | 2026-12-21 (cierre de v0.10.2) |
-| Próxima entrega | Ejecutar v0.11 (plan y ADR 0020–0021 aprobados) |
+| Próxima entrega | Publicar v0.11 (implementada en `dev`; falta la verificación de release y la aprobación) |
 
 Este documento planifica: las funcionalidades futuras no están implementadas por él.
 
