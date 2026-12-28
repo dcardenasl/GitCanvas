@@ -160,10 +160,10 @@ export function AuthorPanel({
         />
         <p className="author-panel__progress" role="status" aria-live="polite">
           {catalog.complete
-            ? t("catalog.complete", { scanned: catalog.scanned })
+            ? t("catalog.complete", { count: catalog.scanned })
             : !autoContinue
-              ? t("catalog.paused", { scanned: catalog.scanned })
-              : t("catalog.progress", { scanned: catalog.scanned })}
+              ? t("catalog.paused", { count: catalog.scanned })
+              : t("catalog.progress", { count: catalog.scanned })}
         </p>
         {catalog.incompleteReason !== null && (
           <p className="author-panel__notice" role="status">

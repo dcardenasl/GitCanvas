@@ -5,9 +5,15 @@
     "placeholder": "Nombre o correo"
   },
   "catalog": {
-    "progress": "Leyendo catálogo de autores: {{scanned, number}} commits leídos",
-    "complete": "Catálogo completo: {{scanned, number}} commits revisados",
-    "paused": "Catálogo pausado después de {{scanned, number}} commits.",
+    "progress_one": "Leyendo catálogo de autores: {{count, number}} commit leído",
+    "progress_many": "Leyendo catálogo de autores: {{count, number}} commits leídos",
+    "progress_other": "Leyendo catálogo de autores: {{count, number}} commits leídos",
+    "complete_one": "Catálogo completo: {{count, number}} commit revisado",
+    "complete_many": "Catálogo completo: {{count, number}} commits revisados",
+    "complete_other": "Catálogo completo: {{count, number}} commits revisados",
+    "paused_one": "Catálogo pausado después de {{count, number}} commit.",
+    "paused_many": "Catálogo pausado después de {{count, number}} commits.",
+    "paused_other": "Catálogo pausado después de {{count, number}} commits.",
     "continue": "Seguir analizando",
     "cancel": "Pausar análisis",
     "failed": "No se pudo cargar el catálogo de autores.",
