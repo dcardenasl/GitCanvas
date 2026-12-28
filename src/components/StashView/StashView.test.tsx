@@ -201,7 +201,11 @@ describe("stash inventory and saved readers", () => {
     expect(activeNavigation().stash?.center).toBe("graph");
     expect(ipc.getStashFileDiff).not.toHaveBeenCalled();
     expect(ipc.getStashFileContent).not.toHaveBeenCalled();
-    await userEvent.click(screen.getByRole("button", { name: "Cerrar stash" }));
+    const closeButton = screen.getByRole("button", { name: "Cerrar stash" });
+    const closeIcon = closeButton.querySelector("svg");
+    expect(closeIcon?.getAttribute("aria-hidden")).toBe("true");
+    expect(closeButton.hasAttribute("data-stash-close")).toBe(true);
+    await userEvent.click(closeButton);
     expect(activeNavigation().stash).toBeNull();
     await waitFor(() => {
       expect(document.activeElement?.hasAttribute("data-stash-row")).toBe(true);

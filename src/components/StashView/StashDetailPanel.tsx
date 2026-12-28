@@ -82,10 +82,13 @@ export function StashDetailPanel({
           )}
           <button
             type="button"
-            className="button"
+            className="button stash-detail__close"
             data-stash-close
             onClick={close}
           >
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <path d="m4 4 8 8m0-8-8 8" />
+            </svg>
             {t("close")}
           </button>
         </span>
