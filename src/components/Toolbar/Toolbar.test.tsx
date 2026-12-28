@@ -30,6 +30,20 @@ describe("RemoteControls origin line", () => {
     expect(line?.className).toContain("remote-controls__origin");
   });
 
+  it("puts the colon and owner/repository in a detail element apart from the label", () => {
+    render(
+      <RemoteControls path="/r" originUrl="https://github.com/acme/app.git" />,
+    );
+
+    const detail = screen
+      .getByText("acme/app")
+      .closest(".remote-controls__detail");
+    expect(detail).not.toBeNull();
+    expect(detail?.textContent).toBe(": acme/app");
+    const label = screen.getByText("origin");
+    expect(label.closest(".remote-controls__detail")).toBeNull();
+  });
+
   it.each([
     ["https://github.com/acme/app.git", "acme/app"],
     ["https://github.com/acme/app", "acme/app"],

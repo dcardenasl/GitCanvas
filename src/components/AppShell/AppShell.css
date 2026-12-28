@@ -61,6 +61,18 @@
   min-inline-size: 0;
 }
 
+/* In narrow windows only the word `origin` stays (the `title` keeps the full
+   URL): the block takes its natural width and the search yields instead. */
+@media (max-width: 1100px) {
+  .toolbar .remote-controls {
+    flex: 0 0 auto;
+  }
+
+  .toolbar .remote-controls__detail {
+    display: none;
+  }
+}
+
 .toolbar__spacer {
   flex: 1;
 }
