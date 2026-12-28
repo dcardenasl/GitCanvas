@@ -54,6 +54,13 @@
   white-space: nowrap;
 }
 
+.toolbar .remote-controls {
+  /* A small basis keeps it on the first row, so the bar does not grow in height;
+     it then shrinks below its text and the line is cut with an ellipsis. */
+  flex: 0 1 20ch;
+  min-inline-size: 8ch;
+}
+
 .toolbar__spacer {
   flex: 1;
 }

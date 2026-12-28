@@ -267,9 +267,12 @@ export function RemoteControls({
           {t("connect.button")}
         </button>
       ) : (
-        <p>
+        <p
+          className="remote-controls__origin"
+          title={`${originUrl ?? ""} — ${t("connect.originNote")}`}
+        >
           <span>{t("connect.originLabel")}: </span>
-          <code title={t("connect.originNote")}>{originUrl}</code>
+          <code>{originUrl}</code>
         </p>
       )}
 
