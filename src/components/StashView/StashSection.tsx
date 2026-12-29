@@ -3,7 +3,8 @@ import { useTranslation } from "react-i18next";
 import { useStashes } from "../../state/stashes";
 import { useNavigation, useNavigationActions } from "../../state/workspace";
 import { ErrorMessage } from "../ErrorMessage";
-import { stashDate } from "./metadata";
+import { StashActions, StashStatus } from "./StashActions";
+import { stashDisplayDate } from "./metadata";
 import "./StashView.css";
 
 /** Inventory input bound to one verified worktree and its own search. */
@@ -84,6 +85,7 @@ export function StashSection({
         >
           ↻
         </button>
+        {root !== null && <StashActions root={root} variant="header" />}
       </div>
       {!folded && (
         <>
@@ -113,9 +115,10 @@ export function StashSection({
                 {t(query.first.total === 0 ? "empty" : "noMatches")}
               </p>
             )}
+          {root !== null && <StashStatus root={root} />}
           <ul className="sidebar__list stash-section__list">
-            {query.entries.map((entry) => (
-              <li key={`${entry.stash_id}:${String(entry.index)}`}>
+            {query.entries.map((entry) => {
+              const row = (
                 <button
                   type="button"
                   className="stash-section__entry"
@@ -144,11 +147,27 @@ export function StashSection({
                     {entry.branch.kind === "named"
                       ? entry.branch.name
                       : t(entry.branch.kind)}{" "}
-                    · {stashDate(entry) ?? t("dateInvalid")}
+                    · {stashDisplayDate(entry) ?? t("dateInvalid")}
                   </span>
                 </button>
-              </li>
-            ))}
+              );
+              return (
+                <li key={`${entry.stash_id}:${String(entry.index)}`}>
+                  {root === null ? (
+                    row
+                  ) : (
+                    <StashActions
+                      root={root}
+                      entry={entry}
+                      showSave={false}
+                      variant="row"
+                    >
+                      {row}
+                    </StashActions>
+                  )}
+                </li>
+              );
+            })}
           </ul>
           {query.hasNextPage && (
             <button

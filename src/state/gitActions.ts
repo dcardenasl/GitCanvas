@@ -7,7 +7,7 @@ import {
   pushCurrentBranch,
   pushFirst,
 } from "../lib/ipc";
-import type { PushPlan } from "../bindings";
+import type { DirtyPath, PushPlan } from "../bindings";
 import {
   IDLE_GIT_ACTIONS,
   type BlockedCheckout,
@@ -16,11 +16,14 @@ import {
   type Notice,
   type RunningAction,
 } from "./gitActionState";
+import { saveAndSwitchTo, switchStatus, useBranchUi } from "./branchWrites";
 import { invalidateLive } from "./queryKeys";
 import { gitActionsOf, tabOf, useWorkspace } from "./workspace";
 
 /** Checkout, pull and push for one project, and the state around them. */
 export interface GitActions {
+  /** Root of the project these actions belong to; `null` when none is open. */
+  readonly root: string | null;
   /**
    * Whether an action must not start: one is running, or the project has not
    * been verified since it was last on screen.
@@ -42,6 +45,18 @@ export interface GitActions {
   /** Switches branch discarding local changes; only after the user confirmed. */
   confirmDiscardAndCheckout: () => void;
   cancelBlocked: () => void;
+  /**
+   * Saves the local changes as a stash and switches to the blocked branch.
+   * The stash stays in the list; nothing is reapplied on the new branch.
+   */
+  saveAndSwitch: (message: string, includeUntracked: boolean) => void;
+  /** Offers to deal with a branch that was created but could not be checked out. */
+  offerBlockedSwitch: (branch: string, conflicts: readonly DirtyPath[]) => void;
+  /**
+   * A branch was created, switched or renamed: the push offer follows its
+   * tracking, so a confirmation prepared for the old state is discarded.
+   */
+  branchChanged: () => void;
 }
 
 /** What an action's outcome does to the state, and whether it moved the repository. */
@@ -118,6 +133,7 @@ export function createGitActionCommands(
   | "confirmingPush"
   | "pendingPushPlan"
   | "blocked"
+  | "root"
 > {
   const update = (transition: GitTransition) => {
     useWorkspace.getState().updateGitActions(root, transition);
@@ -142,6 +158,7 @@ export function createGitActionCommands(
               transition: (state) => ({
                 ...info({ code: "checkedOut", branch: outcome.branch })(state),
                 blocked: null,
+                pendingPushPlan: null,
               }),
               refresh: true,
             },
@@ -249,6 +266,38 @@ export function createGitActionCommands(
     cancelBlocked: () => {
       update((state) => ({ ...state, blocked: null }));
     },
+    saveAndSwitch: (message, includeUntracked) => {
+      const blocked = gitActionsOf(useWorkspace.getState(), root)?.blocked;
+      if (blocked === null || blocked === undefined) return;
+      void run(
+        root,
+        queryClient,
+        "checkout",
+        (state) => ({ ...state, blocked: null, notice: null }),
+        () =>
+          saveAndSwitchTo(root, {
+            branch: blocked.branch,
+            message,
+            include_untracked: includeUntracked,
+          }),
+        (outcome): Settled => {
+          useBranchUi.getState().setStatus(switchStatus(outcome));
+          return {
+            // The save happened even when the switch did not: either way the
+            // push confirmation prepared for the old branch is stale.
+            transition: (state) => ({ ...state, pendingPushPlan: null }),
+            refresh: true,
+          };
+        },
+      );
+    },
+    offerBlockedSwitch: (branch, conflicts) => {
+      update((state) => ({ ...state, blocked: { branch, conflicts } }));
+    },
+    branchChanged: () => {
+      update((state) => ({ ...state, pendingPushPlan: null }));
+      void invalidateLive(queryClient, root);
+    },
   };
 }
 
@@ -273,6 +322,7 @@ export function useGitActions(path: string | null): GitActions {
   );
 
   return {
+    root: path,
     // A project that has not been checked since it was last on screen is not
     // written to: what the buttons would act on may no longer be there.
     busy: state.running !== null || tab?.verification.status !== "verified",
@@ -295,4 +345,7 @@ const NO_COMMANDS: ReturnType<typeof createGitActionCommands> = {
   checkout: () => undefined,
   confirmDiscardAndCheckout: () => undefined,
   cancelBlocked: () => undefined,
+  saveAndSwitch: () => undefined,
+  offerBlockedSwitch: () => undefined,
+  branchChanged: () => undefined,
 };

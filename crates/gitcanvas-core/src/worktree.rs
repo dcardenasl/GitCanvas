@@ -721,7 +721,7 @@ fn ensure_visible_worktree_file(
             .recurse_untracked_dirs(true)
             .include_ignored(false)
             .exclude_submodules(true)
-            .pathspec(path);
+            .pathspec(path)?;
         if repo
             .statuses(Some(&mut statuses))?
             .iter()

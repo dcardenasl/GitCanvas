@@ -54,6 +54,25 @@
   white-space: nowrap;
 }
 
+.toolbar .remote-controls {
+  /* Takes only the space left over (zero basis), so it never forces a second
+     row; the line is cut with an ellipsis before the bar wraps. */
+  flex: 1 1 0;
+  min-inline-size: 0;
+}
+
+/* In narrow windows only the word `origin` stays (the `title` keeps the full
+   URL): the block takes its natural width and the search yields instead. */
+@media (max-width: 1100px) {
+  .toolbar .remote-controls {
+    flex: 0 0 auto;
+  }
+
+  .toolbar .remote-controls__detail {
+    display: none;
+  }
+}
+
 .toolbar__spacer {
   flex: 1;
 }

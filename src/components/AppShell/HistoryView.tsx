@@ -109,8 +109,12 @@ export function HistoryView({ history }: { readonly history: HistoryData }) {
         <span className="working-tree-row__title">{t("localRow.title")}</span>
         <span className="working-tree-row__summary">
           {t("localRow.summary", {
-            staged: local.data.staged.total_files,
-            unstaged: local.data.unstaged.total_files,
+            staged: t("localRow.staged", {
+              count: local.data.staged.total_files,
+            }),
+            unstaged: t("localRow.unstaged", {
+              count: local.data.unstaged.total_files,
+            }),
           })}
         </span>
         <span className="working-tree-row__stats">

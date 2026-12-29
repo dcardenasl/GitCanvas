@@ -27,7 +27,7 @@
     }
   ],
   "comandos": {
-    "rapido": "npm test && npm run lint",
+    "rapido": "npm test && npm run lint && npm run typecheck",
     "completo": "npm test && PATH=\"$HOME/.cargo/bin:$PATH\" cargo test --workspace",
     "build": "npm run tauri build"
   },
@@ -37,7 +37,9 @@
     "PATH=\"$HOME/.cargo/bin:$PATH\" cargo test --workspace",
     "GITCANVAS_E2E_FIXTURE_KIND=remote-setup npx wdio run ./wdio.conf.ts --spec e2e/remote-setup.spec.ts",
     "npm run test:e2e",
-    "npx vitest run src/docs"
+    "npm run test:e2e:writes",
+    "npx vitest run src/docs",
+    "PATH=\"$HOME/.cargo/bin:$PATH\" cargo deny check"
   ],
   "changelog": "CHANGELOG.md",
   "readme_latest": true,

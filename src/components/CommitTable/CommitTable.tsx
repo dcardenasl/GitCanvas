@@ -21,6 +21,7 @@ import {
   ROW_HEIGHT,
   type VisibleWindow,
 } from "../../lib/historyGeometry";
+import { openCreateBranch } from "../../state/branchWrites";
 import { ContextMenu } from "../ContextMenu";
 import { StashAnchor } from "./StashAnchor";
 
@@ -139,6 +140,7 @@ export function CommitTable({
   onSelectStash,
 }: CommitTableProps) {
   const { t } = useTranslation("history");
+  const { t: tBranch } = useTranslation("refs", { keyPrefix: "branch" });
   const commitIndexById = useMemo(() => {
     if (suppliedCommitIndex !== undefined) return suppliedCommitIndex;
     const index = new Map<string, number>();
@@ -539,6 +541,13 @@ export function CommitTable({
                   `${menu.commit.author_name} <${menu.commit.author_email}>`,
                   "author",
                 );
+              },
+            },
+            {
+              label: tBranch("createHere"),
+              startsGroup: true,
+              onSelect: () => {
+                openCreateBranch(menu.commit.id);
               },
             },
           ]}

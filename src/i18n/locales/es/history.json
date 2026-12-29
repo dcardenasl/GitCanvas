@@ -9,12 +9,16 @@
     "mergeNote": "Commit de merge: se muestran los cambios contra el primer padre.",
     "outsideFilter": "Este commit está fuera de las referencias incluidas en el historial.",
     "showAllAndLocate": "Mostrar todas las referencias y localizar commit",
-    "parent": "parent",
+    "parent": "padre",
     "reading": "Leyendo los archivos…"
   },
   "localRow": {
     "readFailed": "No se pudieron leer los cambios locales",
-    "summary": "{{staged, number}} preparados · {{unstaged, number}} sin preparar",
+    "staged_one": "{{count, number}} preparado",
+    "staged_many": "{{count, number}} preparados",
+    "staged_other": "{{count, number}} preparados",
+    "summary": "{{staged}} · {{unstaged}}",
+    "unstaged": "{{count, number}} sin preparar",
     "title": "Cambios locales"
   },
   "search": {

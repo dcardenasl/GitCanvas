@@ -172,9 +172,6 @@ describe("read-only stash inspection", () => {
     await expect(browser.$(PANEL)).toBeDisplayed();
     await expect(browser.$(".commit-table")).toBeDisplayed();
     await expect(browser.$(CENTER)).not.toExist();
-    await expect(browser.$(PANEL)).toHaveText(
-      expect.stringContaining("Solo lectura"),
-    );
     await file("dual.txt");
     await expect(browser.$(CENTER)).toHaveText(
       expect.stringContaining("saved worktree"),
@@ -240,6 +237,8 @@ describe("read-only stash inspection", () => {
       expect.stringContaining("saved states with a deliberately long message"),
     );
     await input.setValue("");
+    await expect(input).toHaveValue("");
+    await expect(browser.$("[data-stash-row]")).toExist();
     expect(snapshot()).toBe(baseline);
   });
 
@@ -253,7 +252,23 @@ describe("read-only stash inspection", () => {
         await setReactSelectValue(".theme-selector__select", theme);
         await setReactSelectValue(".language-selector__select", language);
         await (await browser.$(".preferences-menu__toggle")).click();
-        await browser.$("[data-stash-row]").waitForExist({ timeout: 20_000 });
+        try {
+          await browser.$("[data-stash-row]").waitForExist({ timeout: 20_000 });
+        } catch (error) {
+          const state = await browser.execute(() => ({
+            search:
+              document.querySelector<HTMLInputElement>(
+                ".sidebar input[type=search]",
+              )?.value ?? null,
+            section:
+              document.querySelector(".stash-section")?.textContent?.trim() ??
+              null,
+          }));
+          console.log(
+            `stash-row-missing theme=${theme} language=${language} search=${JSON.stringify(state.search)} section=${JSON.stringify(state.section)}`,
+          );
+          throw error;
+        }
         await browser.execute(() => window.scrollTo(0, 0));
         await browser.pause(100);
         const windowYBeforeWheel = await browser.execute(() => window.scrollY);

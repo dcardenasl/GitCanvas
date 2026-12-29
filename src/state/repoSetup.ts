@@ -1,4 +1,9 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
+import {
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+} from "@tanstack/react-query";
 
 import { commands } from "../bindings";
 import type {
@@ -213,8 +218,26 @@ export function useCreateRepository(path: string) {
   });
 }
 
+/**
+ * Drops the release queries of a repository. The keys mirror `releaseKeys` and
+ * the release-source query in `releases.ts`.
+ */
+function invalidateReleaseQueries(
+  queryClient: QueryClient,
+  repositoryPath: string,
+): void {
+  for (const queryKey of [
+    ["releases", repositoryPath],
+    ["cached-releases", repositoryPath],
+    ["release-source", repositoryPath],
+  ]) {
+    void queryClient.invalidateQueries({ queryKey });
+  }
+}
+
 /** Connecting `origin` to an address as a mutation. */
 export function useConnectOrigin(path: string) {
+  const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (
       request: string | { readonly path: string; readonly url: string },
@@ -222,6 +245,14 @@ export function useConnectOrigin(path: string) {
       typeof request === "string"
         ? connectOrigin(path, request)
         : connectOrigin(request.path, request.url),
+    onSuccess: (_outcome, request) => {
+      // A new `origin` changes which provider the releases come from. Not
+      // awaited: the refetch must not delay the connection result.
+      invalidateReleaseQueries(
+        queryClient,
+        typeof request === "string" ? path : request.path,
+      );
+    },
     retry: false,
   });
 }

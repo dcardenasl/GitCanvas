@@ -80,3 +80,22 @@
   color: var(--ink-faint);
   font-family: inherit;
 }
+
+/* The origin URL is one line at the toolbar's own text size, cut with an
+   ellipsis; the full address is in the `title`. A long URL must not make the
+   toolbar taller than a project without a remote. */
+.remote-controls {
+  min-inline-size: 0;
+}
+
+.remote-controls__origin {
+  margin: 0;
+  overflow: hidden;
+  font-size: var(--font-size-ui);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.remote-controls__origin code {
+  font-size: inherit;
+}

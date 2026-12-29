@@ -19,7 +19,8 @@ import { navigationActionsFor, useNavigation } from "../../state/workspace";
 import { StashSection } from "./StashSection";
 import { StashDetailPanel } from "./StashDetailPanel";
 import { StashFileView } from "./StashFileView";
-import { stashDate } from "./metadata";
+import { formatCommitTime } from "../CommitTable/format";
+import { stashDate, stashDisplayDate } from "./metadata";
 
 const ipc = vi.hoisted(() => ({
   getStashes: vi.fn<typeof Ipc.getStashes>(),
@@ -192,17 +193,59 @@ describe("stash inventory and saved readers", () => {
     );
     expect(await screen.findByText("stash@{51}")).toBeTruthy();
     await userEvent.click(screen.getByText("stash@{0}"));
-    expect(await screen.findByText("Solo lectura")).toBeTruthy();
+    expect(await screen.findByRole("complementary")).toBeTruthy();
+    expect(screen.queryByText("Solo lectura")).toBeNull();
     await waitFor(() => {
       expect(activeNavigation().stash?.entry.index).toBe(4);
     });
     expect(activeNavigation().stash?.center).toBe("graph");
     expect(ipc.getStashFileDiff).not.toHaveBeenCalled();
     expect(ipc.getStashFileContent).not.toHaveBeenCalled();
-    await userEvent.click(screen.getByRole("button", { name: "Cerrar stash" }));
+    const closeButton = screen.getByRole("button", { name: "Cerrar stash" });
+    const closeIcon = closeButton.querySelector("svg");
+    expect(closeIcon?.getAttribute("aria-hidden")).toBe("true");
+    expect(closeButton.hasAttribute("data-stash-close")).toBe(true);
+    await userEvent.click(closeButton);
     expect(activeNavigation().stash).toBeNull();
     await waitFor(() => {
       expect(document.activeElement?.hasAttribute("data-stash-row")).toBe(true);
+    });
+  });
+
+  it("renders the comparison filters as a segmented group with the chosen option pressed", async () => {
+    const entry = stashEntry();
+    ipc.getStashes.mockResolvedValue(stashPage({ entries: [entry] }));
+    renderWithQueryClient(
+      <>
+        <StashSection
+          root={root}
+          search=""
+          collapsed={false}
+          onCollapse={() => undefined}
+        />
+        <Inspection />
+      </>,
+    );
+    await userEvent.click(await screen.findByTitle(entry.message ?? ""));
+    const group = await screen.findByRole("group", {
+      name: "Comparación guardada",
+    });
+    expect(group.classList.contains("segmented")).toBe(true);
+    const options = within(group).getAllByRole("button");
+    expect(options).toHaveLength(4);
+    for (const option of options) {
+      expect(option.classList.contains("segmented__option")).toBe(true);
+    }
+    expect(
+      options.filter((o) => o.getAttribute("aria-pressed") === "true"),
+    ).toHaveLength(1);
+    const other = options.find(
+      (o) => o.getAttribute("aria-pressed") === "false",
+    );
+    if (other === undefined) throw new Error("no unpressed option");
+    await userEvent.click(other);
+    await waitFor(() => {
+      expect(other.getAttribute("aria-pressed")).toBe("true");
     });
   });
 
@@ -685,8 +728,128 @@ describe("stash inventory and saved readers", () => {
     expect(activeNavigation().stash).toBeNull();
   });
 
+  it("offers the stash writes on the row and in the inspector, operable by keyboard", async () => {
+    const entry = stashEntry();
+    ipc.getStashes.mockResolvedValue(stashPage({ entries: [entry] }));
+    renderWithQueryClient(
+      <>
+        <StashSection
+          root={root}
+          search=""
+          collapsed={false}
+          onCollapse={vi.fn()}
+        />
+        <Inspection />
+      </>,
+    );
+    const row = await screen.findByTitle(entry.message ?? "");
+    const rowItem = row.closest("li");
+    if (rowItem === null) throw new Error("row item missing");
+    // One three-dot button per row; no text buttons for the writes.
+    expect(within(rowItem).getAllByRole("button")).toHaveLength(2);
+    for (const name of ["Aplicar", "Aplicar y quitar", "Descartar"])
+      expect(within(rowItem).queryByRole("button", { name })).toBeNull();
+    await userEvent.click(
+      within(rowItem).getByRole("button", { name: "Acciones de stash@{0}" }),
+    );
+    expect(
+      screen.getAllByRole("menuitem").map((item) => item.textContent),
+    ).toEqual(["Aplicar", "Aplicar y quitar", "Descartar"]);
+    await userEvent.keyboard("{Escape}");
+    // The section header offers save once for the list.
+    await userEvent.click(
+      screen.getByRole("button", { name: "Acciones del stash" }),
+    );
+    expect(
+      screen.getAllByRole("menuitem").map((item) => item.textContent),
+    ).toEqual(["Guardar cambios como stash"]);
+    await userEvent.keyboard("{Escape}");
+
+    act(() => {
+      navigationActionsFor(root).openStash(entry);
+    });
+    const detail = await screen.findByRole("complementary");
+    for (const name of [
+      "Guardar cambios como stash",
+      "Aplicar",
+      "Aplicar y quitar",
+      "Descartar",
+    ])
+      expect(within(detail).queryByRole("button", { name })).toBeNull();
+    const detailDots = within(detail).getByRole("button", {
+      name: "Acciones del stash",
+    });
+    expect(detailDots.getAttribute("aria-haspopup")).toBe("menu");
+    expect(
+      detailDots.compareDocumentPosition(
+        within(detail).getByRole("button", { name: "Cerrar stash" }),
+      ) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    await userEvent.click(detailDots);
+    expect(
+      screen.getAllByRole("menuitem").map((item) => item.textContent),
+    ).toEqual([
+      "Guardar cambios como stash",
+      "Aplicar",
+      "Aplicar y quitar",
+      "Descartar",
+    ]);
+    await userEvent.keyboard("{Escape}");
+    HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) {
+      this.setAttribute("open", "");
+    };
+    detailDots.focus();
+    await userEvent.keyboard("{Enter}");
+    await userEvent.click(screen.getByRole("menuitem", { name: "Descartar" }));
+    expect(await screen.findByRole("dialog")).toBeTruthy();
+    expect(
+      within(screen.getByRole("dialog")).getByText(/Commit /),
+    ).toBeTruthy();
+  });
+
+  it("shows the history date format in the row and the inspector, keeping the offset in the title", async () => {
+    const entry = stashEntry();
+    const shown = formatCommitTime(entry.recorded_at);
+    ipc.getStashes.mockResolvedValue(stashPage({ entries: [entry] }));
+    navigationActionsFor(root).openStash(entry);
+    renderWithQueryClient(
+      <>
+        <StashSection
+          root={root}
+          search=""
+          collapsed={false}
+          onCollapse={() => undefined}
+        />
+        <Inspection />
+      </>,
+    );
+    await screen.findByRole("button", { name: /notes.txt/ });
+    const row = await waitFor(() => {
+      const found = document.querySelector<HTMLElement>("[data-stash-row]");
+      expect(found).not.toBeNull();
+      return found;
+    });
+    expect(row?.textContent).toContain(shown);
+    const titled = await waitFor(() => {
+      const found = document.querySelector<HTMLElement>(
+        ".stash-detail__metadata dd[title]",
+      );
+      expect(found).not.toBeNull();
+      return found;
+    });
+    expect(titled?.textContent).toBe(shown);
+    expect(titled?.getAttribute("title")).toBe(stashDate(entry));
+    expect(titled?.getAttribute("title")).toContain("-03:00");
+  });
+
   it("formats recorded offsets and rejects unrepresentable dates", () => {
     expect(stashDate(stashEntry())).toContain("-03:00");
+    expect(stashDisplayDate(stashEntry())).toBe(
+      formatCommitTime(stashEntry().recorded_at),
+    );
+    expect(
+      stashDisplayDate(stashEntry({ recorded_at: "999999999999999999" })),
+    ).toBeNull();
     expect(
       stashDate(stashEntry({ recorded_at: "999999999999999999" })),
     ).toBeNull();

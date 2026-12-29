@@ -48,13 +48,58 @@
 }
 .stash-detail__header {
   display: flex;
-  justify-content: space-between;
+  justify-content: flex-end;
   align-items: center;
   gap: 8px;
 }
-.stash-detail__readonly {
-  color: var(--ink-muted);
+.stash-detail__actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.stash-section .sidebar__label .sidebar__header-btn {
+  margin-inline-start: auto;
+}
+.stash-section__list > li {
+  list-style: none;
+}
+.stash-actions__status {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: baseline;
+  gap: 8px;
+  padding: 2px 8px;
   font-size: 11px;
+  color: var(--ink-muted);
+}
+.stash-actions__text {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.stash-actions__link {
+  flex: none;
+  white-space: nowrap;
+}
+.stash-actions__link {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.stash-actions__link:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.stash-actions__dismiss {
+  margin-inline-start: auto;
+  color: var(--ink-muted);
+  text-decoration: none;
 }
 .stash-detail__title {
   font-size: 16px;
@@ -78,10 +123,15 @@
   overflow-wrap: anywhere;
 }
 .stash-detail__modes {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 4px;
   margin-top: 14px;
+}
+.stash-detail__modes .segmented__option {
+  flex: 1 1 auto;
+  padding-block: var(--space-1);
+  padding-inline: var(--space-2);
+  font-size: 11px;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
 }
 .stash-detail__hint,
 .stash-detail__notice {
@@ -102,4 +152,20 @@
 .stash-detail h3 {
   font-size: 11px;
   margin: 14px 0 6px;
+}
+
+.stash-detail__close {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.stash-detail__close svg {
+  inline-size: 14px;
+  block-size: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-width: 1.6;
 }

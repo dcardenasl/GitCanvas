@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   selectedAuthor: null as AuthorKey | null,
   catalogComplete: true,
   catalogHasNextPage: false,
+  scanned: 20,
 }));
 
 vi.mock("../../state/authors", () => ({
@@ -33,7 +34,7 @@ vi.mock("../../state/authors", () => ({
         commits: 3,
       },
     ] satisfies AuthorCount[],
-    scanned: 20,
+    scanned: mocks.scanned,
     complete: mocks.catalogComplete,
     incompleteReason: null,
     isFetching: false,
@@ -69,6 +70,7 @@ beforeEach(() => {
   mocks.selectedAuthor = null;
   mocks.catalogComplete = true;
   mocks.catalogHasNextPage = false;
+  mocks.scanned = 20;
   mocks.fetchNextPage.mockReset();
   mocks.adjacentAuthorCommit.mockResolvedValue("next");
   mocks.selectAuthor.mockImplementation((author: AuthorKey | null) => {
@@ -110,6 +112,27 @@ describe("AuthorPanel", () => {
       name: "Grace Hopper",
       email: "grace@example.test",
     });
+  });
+
+  it("uses the singular for a catalog of one commit in every state", async () => {
+    const user = userEvent.setup();
+    mocks.scanned = 1;
+    const view = render(<AuthorPanel />);
+    expect(
+      screen.getByText("Catálogo completo: 1 commit revisado"),
+    ).toBeTruthy();
+    view.unmount();
+
+    mocks.catalogComplete = false;
+    mocks.catalogHasNextPage = true;
+    render(<AuthorPanel />);
+    expect(
+      screen.getByText("Leyendo catálogo de autores: 1 commit leído"),
+    ).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Pausar análisis" }));
+    expect(
+      screen.getByText("Catálogo pausado después de 1 commit."),
+    ).toBeTruthy();
   });
 
   it("navigates to the next author commit from the keyboard accessible control", async () => {

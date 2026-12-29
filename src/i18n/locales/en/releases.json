@@ -3,6 +3,7 @@
   "listLabel": "Tags and releases",
   "loading": "Loading releases…",
   "retryReleases": "Retry release list",
+  "unsupportedSource": "This repository has no supported releases provider, so there are no releases to show.",
   "retrying": "Retrying…",
   "empty": "No published releases found.",
   "latest": "Most recent",

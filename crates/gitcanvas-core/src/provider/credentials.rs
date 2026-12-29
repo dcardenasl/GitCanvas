@@ -1,13 +1,18 @@
 //! Provider-isolated credentials and operation-scoped Git authentication.
 
 use git2::{Cred, CredentialType, Error as GitError, ErrorClass, ErrorCode};
+#[cfg(not(feature = "e2e"))]
 use keyring::Entry;
 use std::sync::Arc;
 
 use crate::{error::AppError, provider::host::is_gitlab_com_https};
 
+// Only the system keyring backend names its entries; E2E builds keep them in memory.
+#[cfg_attr(feature = "e2e", allow(dead_code))]
 const GITHUB_SERVICE: &str = "dev.gitcanvas.github";
+#[cfg_attr(feature = "e2e", allow(dead_code))]
 const GITLAB_SERVICE: &str = "dev.gitcanvas.gitlab";
+#[cfg_attr(feature = "e2e", allow(dead_code))]
 const ACCOUNT: &str = "personal-access-token";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -85,8 +90,10 @@ trait SecretStore: Send + Sync {
     fn delete(&self, provider: Provider) -> Result<(), keyring::Error>;
 }
 
+#[cfg(not(feature = "e2e"))]
 struct KeyringStore;
 
+#[cfg(not(feature = "e2e"))]
 impl SecretStore for KeyringStore {
     fn get(&self, provider: Provider) -> Result<String, keyring::Error> {
         Entry::new(service(provider), ACCOUNT)?.get_password()
@@ -101,6 +108,7 @@ impl SecretStore for KeyringStore {
     }
 }
 
+#[cfg_attr(feature = "e2e", allow(dead_code))]
 fn service(provider: Provider) -> &'static str {
     match provider {
         Provider::Github => GITHUB_SERVICE,
@@ -108,8 +116,59 @@ fn service(provider: Provider) -> &'static str {
     }
 }
 
+/// Backing store kind selected at compile time.
+#[cfg(not(feature = "e2e"))]
+#[cfg_attr(not(test), allow(dead_code))]
+const STORE_BACKEND: &str = "keyring";
+#[cfg(feature = "e2e")]
+#[cfg_attr(not(test), allow(dead_code))]
+const STORE_BACKEND: &str = "memory";
+
+/// Process-wide store used by E2E builds so a rebuilt, re-signed binary never
+/// triggers a system keychain permission prompt.
+#[cfg(feature = "e2e")]
+static E2E_ENTRIES: std::sync::Mutex<Option<std::collections::HashMap<Provider, String>>> =
+    std::sync::Mutex::new(None);
+
+#[cfg(feature = "e2e")]
+struct E2eMemoryStore;
+
+#[cfg(feature = "e2e")]
+impl E2eMemoryStore {
+    fn with<R>(f: impl FnOnce(&mut std::collections::HashMap<Provider, String>) -> R) -> R {
+        let mut guard = E2E_ENTRIES
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        f(guard.get_or_insert_with(std::collections::HashMap::new))
+    }
+}
+
+#[cfg(feature = "e2e")]
+impl SecretStore for E2eMemoryStore {
+    fn get(&self, provider: Provider) -> Result<String, keyring::Error> {
+        Self::with(|entries| entries.get(&provider).cloned()).ok_or(keyring::Error::NoEntry)
+    }
+
+    fn set(&self, provider: Provider, value: &str) -> Result<(), keyring::Error> {
+        Self::with(|entries| entries.insert(provider, value.to_owned()));
+        Ok(())
+    }
+
+    fn delete(&self, provider: Provider) -> Result<(), keyring::Error> {
+        Self::with(|entries| entries.remove(&provider))
+            .map(|_| ())
+            .ok_or(keyring::Error::NoEntry)
+    }
+}
+
+#[cfg(not(feature = "e2e"))]
 fn keyring_store() -> Arc<dyn SecretStore> {
     Arc::new(KeyringStore)
+}
+
+#[cfg(feature = "e2e")]
+fn keyring_store() -> Arc<dyn SecretStore> {
+    Arc::new(E2eMemoryStore)
 }
 
 /// Trims a token and rejects a value that contains only whitespace.
@@ -490,6 +549,38 @@ mod tests {
             read_token_with(&store, Provider::Github).unwrap(),
             GITHUB_PAT
         );
+    }
+
+    #[cfg(feature = "e2e")]
+    #[test]
+    fn e2e_store_is_shared_across_instances_and_isolated_by_provider() {
+        use super::keyring_store;
+
+        assert_eq!(super::STORE_BACKEND, "memory");
+        // Only this test touches the process-wide store.
+        store_token_with(&*keyring_store(), Provider::Github, GITHUB_PAT).unwrap();
+        assert_eq!(
+            read_token_with(&*keyring_store(), Provider::Github).unwrap(),
+            GITHUB_PAT
+        );
+        assert!(!has_token_with(&*keyring_store(), Provider::Gitlab).unwrap());
+
+        store_token_with(&*keyring_store(), Provider::Gitlab, GITLAB_PAT).unwrap();
+        delete_token_with(&*keyring_store(), Provider::Github).unwrap();
+        delete_token_with(&*keyring_store(), Provider::Github).unwrap();
+        assert!(!has_token_with(&*keyring_store(), Provider::Github).unwrap());
+        assert_eq!(
+            read_token_with(&*keyring_store(), Provider::Gitlab).unwrap(),
+            GITLAB_PAT
+        );
+        delete_token_with(&*keyring_store(), Provider::Gitlab).unwrap();
+        assert!(!has_token_with(&*keyring_store(), Provider::Gitlab).unwrap());
+    }
+
+    #[cfg(not(feature = "e2e"))]
+    #[test]
+    fn default_build_uses_the_system_keyring() {
+        assert_eq!(super::STORE_BACKEND, "keyring");
     }
 
     #[test]

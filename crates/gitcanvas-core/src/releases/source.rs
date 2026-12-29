@@ -52,7 +52,7 @@ pub(crate) fn select_source_remote(
     for name in repository
         .remotes()?
         .iter()
-        .filter_map(|name| name.ok().flatten())
+        .filter_map(std::result::Result::ok)
     {
         let remote = repository.find_remote(name)?;
         let Ok(url) = remote.url() else {
@@ -161,11 +161,9 @@ mod tests {
 
     fn repository() -> (TempDir, Repository) {
         let dir = TempDir::new().unwrap();
-        let repository = Repository::init_opts(
-            dir.path(),
-            RepositoryInitOptions::new().initial_head("main"),
-        )
-        .unwrap();
+        let mut options = RepositoryInitOptions::new();
+        options.initial_head("main").unwrap();
+        let repository = Repository::init_opts(dir.path(), &options).unwrap();
         (dir, repository)
     }
 

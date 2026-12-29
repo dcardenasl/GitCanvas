@@ -53,6 +53,7 @@ export function TagsReleasesPanel({
     errorKind(query.error) === "AccessRequired" ||
     (provider === "gitlab" &&
       ["Auth", "NotFound"].includes(errorKind(query.error) ?? ""));
+  const unsupportedSource = errorKind(query.error) === "UnsupportedSource";
   const accessChallenge =
     isAccessRequired && !manualRetryReady && query.error !== null;
   const releases =
@@ -98,12 +99,17 @@ export function TagsReleasesPanel({
             {releaseSourceLabel(source)}
           </p>
         )}
-        {query.isError && (
+        {query.isError && unsupportedSource && (
+          <p className="tags-releases-panel__notice" role="status">
+            {t("unsupportedSource")}
+          </p>
+        )}
+        {query.isError && !unsupportedSource && (
           <div role="alert">
             <ErrorMessage error={query.error} />
           </div>
         )}
-        {query.isError && !accessChallenge && (
+        {query.isError && !unsupportedSource && !accessChallenge && (
           <button
             type="button"
             className="button tags-releases-panel__retry"

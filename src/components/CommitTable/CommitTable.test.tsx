@@ -13,6 +13,7 @@ import type { CommitInfo, StashAnchorEntry } from "../../bindings";
 import { stashEntry } from "../../test/stash";
 
 import { CommitTable } from "./CommitTable";
+import { useBranchUi } from "../../state/branchWrites";
 import { ROW_HEIGHT, graphWidth } from "../../lib/historyGeometry";
 
 afterEach(() => {
@@ -487,6 +488,34 @@ describe("CommitTable", () => {
     expect(
       screen.getByRole("menuitem", { name: "Copiar mensaje" }),
     ).toBeInstanceOf(HTMLElement);
+  });
+
+  it("opens the new-branch dialog from the commit under the pointer", async () => {
+    withViewport(ROW_HEIGHT * 10);
+    const commits = makeCommits(3);
+    const onSelect = vi.fn();
+    useBranchUi.setState({ dialog: null });
+    render(
+      <CommitTable
+        commits={commits}
+        selectedId={null}
+        onSelect={onSelect}
+        maxLanes={1}
+      />,
+    );
+
+    const row = screen.getAllByRole("row")[1];
+    if (row === undefined) throw new Error("no rows rendered");
+    fireEvent.contextMenu(row);
+    await userEvent.click(
+      await screen.findByRole("menuitem", { name: "Crear rama aquí…" }),
+    );
+
+    expect(useBranchUi.getState().dialog).toEqual({
+      kind: "create",
+      from: commits[1]?.id,
+    });
+    expect(onSelect).toHaveBeenCalledWith(commits[1]?.id);
   });
 
   it("copies the selected commit hash and announces success", async () => {

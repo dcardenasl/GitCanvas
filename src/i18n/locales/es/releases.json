@@ -3,6 +3,7 @@
   "listLabel": "Etiquetas y releases",
   "loading": "Cargando releases…",
   "retryReleases": "Reintentar lista de releases",
+  "unsupportedSource": "Este repositorio no tiene un proveedor de releases compatible; no hay releases que mostrar.",
   "retrying": "Reintentando…",
   "empty": "No se encontraron releases publicados.",
   "latest": "Más reciente",

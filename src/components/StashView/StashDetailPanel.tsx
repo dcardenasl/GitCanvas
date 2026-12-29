@@ -6,7 +6,8 @@ import { useStashFiles } from "../../state/stashes";
 import { useNavigationActions } from "../../state/workspace";
 import { ChangedFilesBrowser } from "../ChangedFilesBrowser/ChangedFilesBrowser";
 import { ErrorMessage } from "../ErrorMessage";
-import { focusStashControl, stashDate } from "./metadata";
+import { StashActions } from "./StashActions";
+import { focusStashControl, stashDate, stashDisplayDate } from "./metadata";
 import "./StashView.css";
 
 const MODES: readonly StashComparisonMode[] = [
@@ -75,15 +76,22 @@ export function StashDetailPanel({
   return (
     <aside className="detail-panel stash-detail" aria-label={t("title")}>
       <header className="stash-detail__header">
-        <span className="stash-detail__readonly">{t("readonly")}</span>
-        <button
-          type="button"
-          className="button"
-          data-stash-close
-          onClick={close}
-        >
-          {t("close")}
-        </button>
+        <span className="stash-detail__actions">
+          {!view.removed && (
+            <StashActions root={root} entry={view.entry} variant="inspector" />
+          )}
+          <button
+            type="button"
+            className="button stash-detail__close"
+            data-stash-close
+            onClick={close}
+          >
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <path d="m4 4 8 8m0-8-8 8" />
+            </svg>
+            {t("close")}
+          </button>
+        </span>
       </header>
       <h2 className="stash-detail__title">
         {view.removed ? id.slice(0, 12) : `stash@{${String(view.entry.index)}}`}
@@ -93,7 +101,9 @@ export function StashDetailPanel({
       </p>
       <dl className="stash-detail__metadata">
         <dt>{t("recorded")}</dt>
-        <dd>{stashDate(view.entry) ?? t("dateInvalid")}</dd>
+        <dd title={stashDate(view.entry) ?? undefined}>
+          {stashDisplayDate(view.entry) ?? t("dateInvalid")}
+        </dd>
         <dt>{t("base")}</dt>
         <dd>
           {view.entry.branch.kind === "named"
@@ -119,7 +129,7 @@ export function StashDetailPanel({
         <p className="stash-detail__notice">{t("lossy")}</p>
       )}
       <div
-        className="stash-detail__modes"
+        className="segmented stash-detail__modes"
         role="group"
         aria-label={t("modeLabel")}
       >

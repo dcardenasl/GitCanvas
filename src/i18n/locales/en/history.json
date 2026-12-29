@@ -13,7 +13,10 @@
   },
   "localRow": {
     "readFailed": "Could not read local changes",
-    "summary": "{{staged, number}} staged · {{unstaged, number}} unstaged",
+    "staged_one": "{{count, number}} staged",
+    "staged_other": "{{count, number}} staged",
+    "summary": "{{staged}} · {{unstaged}}",
+    "unstaged": "{{count, number}} unstaged",
     "title": "Local changes"
   },
   "search": {

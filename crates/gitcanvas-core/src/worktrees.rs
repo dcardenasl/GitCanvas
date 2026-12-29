@@ -158,8 +158,7 @@ fn inventory(active: &ActiveRepo) -> Result<RepositoryWorktreesSnapshot, AppErro
     }
     let mut linked = Vec::with_capacity(names.len());
     for entry in &names {
-        let name =
-            entry?.ok_or_else(|| AppError::Git("worktree registry has an invalid name".into()))?;
+        let name = entry?;
         let worktree = main_repo.find_worktree(name)?;
         let path = worktree.path().to_path_buf();
         let lock = worktree.is_locked()?;

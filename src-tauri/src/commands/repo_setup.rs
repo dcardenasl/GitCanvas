@@ -25,7 +25,7 @@ use std::path::Path;
 
 use super::{
     repo_access::{with_repo, AllowedRepos},
-    runtime::{read, write},
+    runtime::{credential_read, read, write},
 };
 
 /// What asking to create a repository ended in.
@@ -178,7 +178,7 @@ pub async fn get_remote_setup(
 #[tauri::command]
 #[specta::specta]
 pub async fn github_repository_owners() -> Result<RepositoryOwners, AppError> {
-    read("github_repository_owners", || {
+    credential_read("github_repository_owners", || {
         GitHubClient::from_stored_token()?.repository_owners()
     })
     .await

@@ -228,7 +228,7 @@ pub fn pull_fast_forward(active: &ActiveRepo) -> Result<PullOutcome, AppError> {
     let Ok(upstream) = branch.upstream() else {
         return Ok(PullOutcome::NoUpstream);
     };
-    let upstream_name = upstream.name()?.unwrap_or("upstream").to_owned();
+    let upstream_name = upstream.name().unwrap_or("upstream").to_owned();
     let upstream_ref_name = upstream.get().name()?.to_owned();
     drop(upstream);
     drop(branch);

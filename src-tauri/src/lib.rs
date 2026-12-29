@@ -17,6 +17,8 @@
 
 mod commands;
 mod data_dir;
+#[cfg(feature = "e2e")]
+mod e2e_renderer;
 mod lifecycle;
 mod logging;
 // The menu bar is installed on macOS only, but what it contains is built and
@@ -76,6 +78,18 @@ fn specta_builder<R: tauri::Runtime>() -> tauri_specta::Builder<R> {
             commands::stash::get_stash_file_content,
             commands::stash::get_stash_image,
             commands::stash::get_stash_fingerprint,
+            commands::stash_write::save_stash,
+            commands::stash_write::apply_stash,
+            commands::stash_write::pop_stash,
+            commands::stash_write::drop_stash,
+            commands::stash_write::undo_drop_stash,
+            commands::stash_write::branch_from_stash,
+            commands::stash_write::save_and_switch,
+            commands::branches::create_branch,
+            commands::branches::rename_branch,
+            commands::branches::preview_branch_deletion,
+            commands::branches::delete_branch,
+            commands::branches::undo_delete_branch,
             commands::repository::get_repository_refs,
             commands::repository::get_repository_worktrees,
             commands::diff::get_commit_diff,
@@ -405,7 +419,9 @@ pub fn run() {
     // server, so nothing can drive it remotely.
     #[cfg(feature = "e2e")]
     {
-        app_builder = app_builder.plugin(tauri_plugin_wdio_webdriver::init());
+        app_builder = app_builder
+            .plugin(tauri_plugin_wdio_webdriver::init())
+            .plugin(e2e_renderer::init());
     }
 
     if let Err(error) = app_builder

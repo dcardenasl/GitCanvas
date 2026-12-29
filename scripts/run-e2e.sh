@@ -60,7 +60,15 @@ run_release_spec() {
     return "${result}"
 }
 
-for spec in e2e/*.spec.ts; do
+# Without arguments every spec runs; with arguments only those, each one still
+# in its own `wdio run` process and with its own fixture.
+if [[ $# -gt 0 ]]; then
+    specs=("$@")
+else
+    specs=(e2e/*.spec.ts)
+fi
+
+for spec in "${specs[@]}"; do
     echo "==> ${spec}"
     if [[ "${spec}" == "e2e/local-changes.spec.ts" ]]; then
         if ! GITCANVAS_E2E_FIXTURE_KIND=local-changes npx wdio run ./wdio.conf.ts --spec "${spec}"; then
@@ -84,6 +92,14 @@ for spec in e2e/*.spec.ts; do
         fi
     elif [[ "${spec}" == "e2e/stash.spec.ts" ]]; then
         if ! GITCANVAS_E2E_FIXTURE_KIND=stash npx wdio run ./wdio.conf.ts --spec "${spec}"; then
+            status=1
+        fi
+    elif [[ "${spec}" == "e2e/stash-writes.spec.ts" ]]; then
+        if ! GITCANVAS_E2E_FIXTURE_KIND=stash-writes npx wdio run ./wdio.conf.ts --spec "${spec}"; then
+            status=1
+        fi
+    elif [[ "${spec}" == "e2e/branch-writes.spec.ts" ]]; then
+        if ! GITCANVAS_E2E_FIXTURE_KIND=branch-writes npx wdio run ./wdio.conf.ts --spec "${spec}"; then
             status=1
         fi
     elif [[ "${spec}" == "e2e/markdown-omissions.spec.ts" ]]; then

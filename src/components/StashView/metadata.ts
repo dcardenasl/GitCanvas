@@ -1,4 +1,10 @@
 import type { StashEntry } from "../../bindings";
+import { formatCommitTime } from "../CommitTable/format";
+
+/** Same display as the history table; null when the time is not representable. */
+export function stashDisplayDate(entry: StashEntry): string | null {
+  return formatCommitTime(entry.recorded_at) || null;
+}
 
 /** Keeps the recorded offset visible instead of silently converting it to local time. */
 export function stashDate(entry: StashEntry): string | null {

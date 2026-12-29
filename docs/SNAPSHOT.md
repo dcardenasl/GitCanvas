@@ -18,6 +18,8 @@ La secuencia objetivo es v0.4 gráfico/colores, v0.5 panel/filtros, v0.6 histori
 archivo, v0.7 stash de solo lectura, v0.8 vista de imágenes, v0.9 contribuyentes/releases, v0.10 proveedores, Markdown y crear/conectar repositorios,
 v0.11 escrituras locales seguras (stash y ramas locales), v0.12 tags, remotos, fetch y diferencias, y v0.13 preparar/crear commits. Sin fechas ni bumps aplicados.
 
+v0.11 (stash y ramas locales) tiene implementación y verificación en macOS: ver [v0.11](verification/v0.11.md). Siguen sin evidencia el E2E nativo completo, Windows y Linux, y un caso intermitente de `e2e/stash.spec.ts`.
+
 ## Estado del trabajo en curso
 
 v0.4 (gráfico y colores) y v0.5 (panel, filtros y worktrees) están publicadas; la parte

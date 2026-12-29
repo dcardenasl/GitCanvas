@@ -922,6 +922,94 @@ fn external_link_command_validates_and_forwards_only_https_destinations() {
 }
 
 #[test]
+fn a_blocked_credential_query_does_not_block_git_reads() {
+    use std::{
+        sync::{mpsc, Arc, Condvar, Mutex},
+        time::Duration,
+    };
+
+    type Latch = Arc<(Mutex<bool>, Condvar)>;
+
+    /// Opens the latch on drop, so blocked queries are released even when the
+    /// test fails before reaching its own release.
+    struct Release(Latch);
+    impl Drop for Release {
+        fn drop(&mut self) {
+            *self.0 .0.lock().unwrap() = true;
+            self.0 .1.notify_all();
+        }
+    }
+
+    struct Blocking {
+        latch: Latch,
+        started: Mutex<mpsc::Sender<()>>,
+    }
+    impl crate::commands::github::CredentialOperations for Blocking {
+        fn store(
+            &self,
+            _token: &str,
+        ) -> Result<gitcanvas_core::github::api::GitHubAccount, gitcanvas_core::error::AppError>
+        {
+            unreachable!("this test never stores a token")
+        }
+        fn has(&self) -> Result<bool, gitcanvas_core::error::AppError> {
+            self.started.lock().unwrap().send(()).unwrap();
+            let (open, changed) = &*self.latch;
+            let (_open, _) = changed
+                .wait_timeout_while(open.lock().unwrap(), Duration::from_secs(30), |open| !*open)
+                .unwrap();
+            Ok(false)
+        }
+        fn forget(&self) -> Result<(), gitcanvas_core::error::AppError> {
+            unreachable!("this test never forgets a token")
+        }
+    }
+
+    let latch: Latch = Arc::new((Mutex::new(false), Condvar::new()));
+    let release = Release(Arc::clone(&latch));
+    let (started_tx, started_rx) = mpsc::channel();
+    let webview = test_webview_with_services(
+        crate::commands::external_links::ExternalUrlOpener::new(|_| Ok(())),
+        crate::commands::github::CredentialService(Arc::new(Blocking {
+            latch,
+            started: Mutex::new(started_tx),
+        })),
+    );
+
+    let queries: Vec<_> = (0..2)
+        .map(|_| {
+            let webview = webview.clone();
+            std::thread::spawn(move || invoke(&webview, "has_github_token", json!({})))
+        })
+        .collect();
+    for _ in 0..2 {
+        started_rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("both credential queries must be blocked inside the service");
+    }
+
+    // On its own thread, so a read that wrongly waits for the credential
+    // queries fails by timeout instead of hanging the suite.
+    let (done_tx, done_rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let value = tauri::async_runtime::block_on(crate::commands::runtime::read(
+            "credential_isolation_probe",
+            || Ok(7),
+        ));
+        let _ = done_tx.send(value);
+    });
+    let value = done_rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("a Git read must not wait behind blocked credential queries");
+    assert_eq!(value.unwrap(), 7);
+
+    drop(release);
+    for query in queries {
+        assert_eq!(query.join().unwrap().unwrap(), json!(false));
+    }
+}
+
+#[test]
 fn cancel_transfer_returns_while_both_transfer_permits_are_occupied() {
     use std::{
         sync::mpsc,

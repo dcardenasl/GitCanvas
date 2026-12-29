@@ -121,6 +121,34 @@ describe("HistoryView", () => {
     });
   });
 
+  it("reads one staged file as «1 preparado»", async () => {
+    getCommits.mockResolvedValue(mergePage());
+    const base = await getWorktreeSnapshot("/tmp/repo", {} as never);
+    getWorktreeSnapshot.mockResolvedValue({
+      ...base,
+      staged: {
+        ...base.staged,
+        files: [
+          {
+            path: "a.ts",
+            old_path: null,
+            change: "Modified",
+            insertions: 1,
+            deletions: 0,
+            omitted: null,
+          },
+        ],
+        total_files: 1,
+      },
+      unstaged: { ...base.unstaged, total_files: 2 },
+    });
+    renderView();
+
+    expect(
+      await screen.findByText("1 preparado · 2 sin preparar"),
+    ).toBeTruthy();
+  });
+
   it("draws a node for every commit and the merge as a curve", async () => {
     getCommits.mockResolvedValue(mergePage());
 

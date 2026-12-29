@@ -17,13 +17,13 @@ on:
       - "v*.*.*"
   workflow_dispatch:
     inputs:
-      release_tag:
+      tag:
         description: Existing release tag to build or retry; it must already be on main.
         required: true
         type: string
 
 env:
-  RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
+  RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
 
 permissions:
   contents: read

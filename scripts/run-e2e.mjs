@@ -43,4 +43,5 @@ const bash =
         "bash.exe",
       )
     : "bash";
-run(bash, ["scripts/run-e2e.sh"]);
+// Spec files named on the command line are the only ones run.
+run(bash, ["scripts/run-e2e.sh", ...process.argv.slice(2)]);

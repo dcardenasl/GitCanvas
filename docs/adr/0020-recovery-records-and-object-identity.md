@@ -2,9 +2,9 @@
 
 ## Status
 
-Proposed — 2026-12-16. Becomes Accepted when David approves the
+Accepted and implemented — 2026-12-28. Published in v0.11.0. Accepted 2026-12-27. Proposed 2026-12-16. David approved the
 [v0.11 implementation plan](../plan/2026-12-16-v0.11-implementacion.md) (decisions EL-D3,
-EL-D6, EL-D14).
+EL-D6, EL-D14, EL-D20). Revised 2026-12-27, before acceptance.
 
 ## Context
 
@@ -26,21 +26,27 @@ the user was shown. Inside the write lock the operation re-reads the object at t
 or name and compares. A mismatch is rejected as `Changed` with nothing written. The v0.7 stash
 fingerprint is checked in the same critical section.
 
-**Local recovery record.** Dropping a stash or deleting a branch appends an entry to a record
+**Local recovery record.** Dropping a stash, removing it on pop, or deleting a branch appends an entry to a record
 kept per repository: kind, SHA, stash message or branch name, and date. The record keeps the
 latest 20 entries. It lives in the app data directory, keyed by the Git common directory so
 worktrees of one repository share it, and carries a schema version. Writes are atomic
 (temporary file and rename). It holds no credentials and no file contents.
 
-**Honest undo.** Undo is offered only while the object still exists. If Git has collected it,
+**Guaranteed undo.** Each entry keeps its object reachable through a private reference under
+`refs/gitcanvas/recovery/`. The reference and the entry are written before the destructive
+step; if either cannot be written, the operation is refused. The reference is removed when the
+entry is evicted or undone. These references are excluded from the graph, history, reference
+lists and the unmerged check. If one is removed outside the app and Git collects the object,
 the entry is marked not recoverable and the interface does not offer an action that would fail.
-An unreadable record is ignored, reported, and never blocks the operation it accompanies.
+An unreadable record is set aside, reported, and replaced by a new one.
 
 **External operations.** A `index.lock` held by another process is reported as another Git
 operation in progress and is never removed.
 
 ## Alternatives considered
 
+- **Record the SHA without a reference:** rejected; Git may collect the object and undo would
+  fail when it matters.
 - **Undo only in memory:** rejected; it is lost on restart, which is when mistakes surface.
 - **Rely on the reflog alone:** rejected for stash (the entry is removed from the stash reflog
   on drop) and for branches (a deleted branch's reflog is deleted with it).
@@ -50,8 +56,10 @@ operation in progress and is never removed.
 
 ## Consequences
 
-Undo survives a restart for as long as Git keeps the object, which is typically weeks. The app
-gains one small local file per repository with bounded size. A write can be refused because of
+Undo survives a restart and garbage collection while the entry is among the latest 20. The app
+gains one small local file per repository and at most 20 references inside the repository.
+Those references show up in `git log --all` and other tools, and `git push --mirror` would
+copy them. A write can be refused because of
 a change the user did not notice; the message says so and asks for a reload. Repositories
 cloned elsewhere do not share the record.
 

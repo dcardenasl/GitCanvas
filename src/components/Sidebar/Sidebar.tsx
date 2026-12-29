@@ -13,6 +13,11 @@ import { useThemePreferences } from "../../state/themePreferences";
 import { ErrorMessage } from "../ErrorMessage";
 import { BranchColorPicker } from "./BranchColorPicker";
 import { RefGroup } from "./ReferenceTree";
+import {
+  openCreateBranch,
+  openDeleteBranch,
+  openRenameBranch,
+} from "../../state/branchWrites";
 import { SidebarHeader } from "./SidebarHeader";
 import { ContextMenu } from "../ContextMenu";
 import { selectedCommitId as getSelectedCommitId } from "../../state/navigation";
@@ -287,6 +292,42 @@ export function Sidebar({ hidden = false, onCheckout }: SidebarProps) {
       worktrees,
     ],
   );
+  /** Branch writes offered on a local branch; the backend refuses what is not allowed. */
+  const localBranchItems = (branch: BranchInfo) => [
+    ...(branch.target === null
+      ? []
+      : [
+          {
+            label: t("branch.createFrom", { name: branch.name }),
+            startsGroup: true,
+            onSelect: () => {
+              openCreateBranch(branch.target);
+            },
+          },
+        ]),
+    {
+      label: t("branch.rename"),
+      onSelect: () => {
+        openRenameBranch(branch.name);
+      },
+    },
+    ...(branch.target === null
+      ? []
+      : [
+          {
+            label: t("branch.delete"),
+            onSelect: () => {
+              if (branch.target === null) return;
+              const occupied = worktrees?.find(
+                (tree) =>
+                  tree.root !== path &&
+                  worktreeUsesBranch(tree, branch.full_name),
+              );
+              openDeleteBranch(branch.name, branch.target, occupied?.name);
+            },
+          },
+        ]),
+  ];
   const local = useMemo(() => localBranches.map(entry), [entry, localBranches]);
   const remote = useMemo(
     () => remoteBranches.map(entry),
@@ -592,6 +633,10 @@ export function Sidebar({ hidden = false, onCheckout }: SidebarProps) {
                     },
                   },
                 ]),
+            ...(menu.target.branch !== undefined &&
+            !menu.target.branch.is_remote
+              ? localBranchItems(menu.target.branch)
+              : []),
             ...(menu.target.checkoutBranch !== undefined &&
             onCheckout !== undefined
               ? [

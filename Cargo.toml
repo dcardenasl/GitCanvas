@@ -13,7 +13,7 @@ resolver = "2"
 members = ["src-tauri", "crates/gitcanvas-core"]
 
 [workspace.package]
-version = "0.10.2"
+version = "0.11.0"
 edition = "2021"
 rust-version = "1.98"
 authors = ["David Cardenas Lorca"]
@@ -69,7 +69,7 @@ sha2 = "0.10"
 # happens to be installed. Vendoring both libgit2 and OpenSSL is what makes the
 # build identical on this machine, on CI and on any machine that ships the app,
 # instead of depending on system libraries that differ per platform.
-git2 = { version = "0.21", default-features = false, features = [
+git2 = { version = "0.22", default-features = false, features = [
     "vendored-libgit2",
     "vendored-openssl",
     "ssh",

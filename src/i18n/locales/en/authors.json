@@ -5,9 +5,12 @@
     "placeholder": "Name or email"
   },
   "catalog": {
-    "progress": "Scanning author catalog: {{scanned, number}} commits read",
-    "complete": "Author catalog complete: {{scanned, number}} commits scanned",
-    "paused": "Author catalog paused after {{scanned, number}} commits.",
+    "progress_one": "Scanning author catalog: {{count, number}} commit read",
+    "progress_other": "Scanning author catalog: {{count, number}} commits read",
+    "complete_one": "Author catalog complete: {{count, number}} commit scanned",
+    "complete_other": "Author catalog complete: {{count, number}} commits scanned",
+    "paused_one": "Author catalog paused after {{count, number}} commit.",
+    "paused_other": "Author catalog paused after {{count, number}} commits.",
     "continue": "Continue scanning",
     "cancel": "Pause scanning",
     "failed": "Could not load the author catalog.",

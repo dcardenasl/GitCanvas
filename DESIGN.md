@@ -101,6 +101,13 @@ The chip remains visible on narrow rows while the commit message truncates. Its 
 group uses a subtle Orchid fill. Unknown base commits have no canvas marker; the sidebar
 inventory remains complete. See ST-9 in the v0.7 plan.
 
+Actions on a list item live in that item's three-dot menu, never as text buttons beside
+it. A stash row, the section header and the stash inspector each carry one three-dot
+button (`aria-haspopup="menu"`) that opens the same context menu as a right click or
+Shift+F10: apply, apply and remove, and, in a separate group, discard (which still asks
+first); the header offers saving changes as a stash. Results, undo, create-branch and
+dismiss show as one compact line of text links, not block buttons.
+
 ## Image previews (v0.8 in dev)
 
 The selected image occupies the existing centre file viewer, while the inspector and
